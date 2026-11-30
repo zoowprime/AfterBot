@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const config = {
@@ -6,6 +5,37 @@ const config = {
         token: process.env.DISCORD_TOKEN,
         clientId: process.env.CLIENT_ID,
         guildId: process.env.GUILD_ID
+    },
+
+    roles: {
+        admin: process.env.ROLE_ADMIN,
+        respStaff: process.env.ROLE_RESP_STAFF,
+        moderateur: process.env.ROLE_MODERATEUR,
+        recruteur: process.env.ROLE_RECRUTEUR,
+        arrivant: process.env.ROLE_ARRIVANT,
+        oralEnCours: process.env.ROLE_ORAL_EN_COURS,
+        whitelist: process.env.ROLE_WHITELIST,
+        warn1: process.env.ROLE_WARN_1,
+        warn2: process.env.ROLE_WARN_2,
+        nitroBooster: process.env.ROLE_NITRO_BOOSTER
+    },
+
+    channels: {
+        logs: process.env.CHANNEL_LOGS_ID,
+        tickets: process.env.CHANNEL_TICKETS_ID
+    },
+
+    ticketCategories: {
+        open: process.env.CATEGORY_TICKETS_OPEN_ID,
+        closed: process.env.CATEGORY_TICKETS_CLOSE_ID
+    },
+
+    voiceChannels: {
+        entretien: [
+            process.env.VOICE_ENTRETIEN_1,
+            process.env.VOICE_ENTRETIEN_2,
+            process.env.VOICE_ENTRETIEN_3
+        ].filter(Boolean)
     }
 };
 
