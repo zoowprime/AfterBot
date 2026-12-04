@@ -12,6 +12,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
+const { useLoginLink } = require("./loginLinks");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -82,6 +83,11 @@ function createApiServer(client) {
     app.set("trust proxy", 1);
     app.disable("x-powered-by");
     app.use(express.json({ limit: "20kb" }));
+    // Jamais de cache sur les réponses du serveur (sessions, soldes…)
+    app.use((req, res, next) => {
+        res.setHeader("Cache-Control", "no-store");
+        next();
+    });
 
     const cookie = (name, value, maxAgeSeconds) =>
         `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureCookies ? "; Secure" : ""}`;
@@ -143,11 +149,39 @@ function createApiServer(client) {
         res.redirect(url.toString());
     });
 
+    // Ouvre une session pour ce joueur (cookie) puis renvoie sur le téléphone
+    function openSession(res, discordId) {
+        const token = crypto.randomBytes(32).toString("hex");
+        db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES (?, ?, ?)")
+            .run(sha256(token), discordId, Date.now() + SESSION_DAYS * 86400_000);
+        db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+        res.setHeader("Set-Cookie", [
+            cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
+            cookie(STATE_COOKIE, "", 0)
+        ]);
+        res.setHeader("Cache-Control", "no-store");
+        res.redirect(`${phoneUrl}/?login=ok`);
+    }
+
+    // Lien personnel donné par /telephone (bouton « Ouvrir mon téléphone »)
+    app.get("/api/auth/link", (req, res) => {
+        const discordId = useLoginLink(req.query.t);
+        if (!discordId || !bank.getPlayer(discordId)) {
+            console.warn("⚠️ Connexion téléphone : lien invalide ou expiré.");
+            return res.redirect(`${phoneUrl}/?login=link_expired`);
+        }
+        openSession(res, discordId);
+    });
+
     app.get("/api/auth/callback", handle(async (req, res) => {
-        const back = (reason) => res.redirect(`${phoneUrl}/?login=${reason}`);
+        const back = (reason, detail) => {
+            console.warn(`⚠️ Connexion Discord refusée (${reason}) : ${detail}`);
+            return res.redirect(`${phoneUrl}/?login=${reason}`);
+        };
         const { code, state } = req.query;
         const expected = parseCookies(req.headers.cookie)[STATE_COOKIE];
-        if (!code || !state || !expected || state !== expected) return back("error");
+        if (!code || !state) return back("error", "code ou state absent");
+        if (!expected || state !== expected) return back("error", "cookie de state absent ou différent (autre navigateur ?)");
 
         const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
             method: "POST",
@@ -160,28 +194,19 @@ function createApiServer(client) {
                 redirect_uri: redirectUri
             })
         });
-        if (!tokenRes.ok) return back("error");
+        if (!tokenRes.ok) return back("error", `échange du code refusé par Discord (${tokenRes.status})`);
         const { access_token: accessToken } = await tokenRes.json();
 
         const userRes = await fetch("https://discord.com/api/users/@me", {
             headers: { Authorization: `Bearer ${accessToken}` }
         });
-        if (!userRes.ok) return back("error");
+        if (!userRes.ok) return back("error", `profil Discord illisible (${userRes.status})`);
         const user = await userRes.json();
 
         // Le joueur doit avoir fait /telephone sur Discord
-        if (!bank.getPlayer(user.id)) return back("no_phone");
+        if (!bank.getPlayer(user.id)) return back("no_phone", `${user.id} n'a pas fait /telephone`);
 
-        const token = crypto.randomBytes(32).toString("hex");
-        db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES (?, ?, ?)")
-            .run(sha256(token), user.id, Date.now() + SESSION_DAYS * 86400_000);
-        db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
-
-        res.setHeader("Set-Cookie", [
-            cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
-            cookie(STATE_COOKIE, "", 0)
-        ]);
-        res.redirect(`${phoneUrl}/`);
+        openSession(res, user.id);
     }));
 
     app.post("/api/auth/logout", (req, res) => {

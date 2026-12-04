@@ -77,3 +77,17 @@ test("parcours complet", async () => {
     r = await call(cb, "DELETE", `/api/pro/members/A`);
     assert.equal(r.status, 400);
 });
+
+test("lien de connexion personnel : une seule fois", async () => {
+    const { createLoginLink } = require("../src/api/loginLinks");
+    bank.createPlayer({ discordId: "L", firstName: "Lia", lastName: "Mor" });
+    const link = createLoginLink("http://localhost:5173", "L");
+    const path = new URL(link).pathname + new URL(link).search;
+    let res = await fetch(base + path, { redirect: "manual" });
+    assert.equal(res.headers.get("location"), "http://localhost:5173/?login=ok");
+    const cookie = res.headers.get("set-cookie").split(";")[0];
+    const me = await fetch(base + "/api/me", { headers: { cookie } }).then((r) => r.json());
+    assert.equal(me.player.firstName, "Lia");
+    res = await fetch(base + path, { redirect: "manual" });
+    assert.equal(res.headers.get("location"), "http://localhost:5173/?login=link_expired");
+});

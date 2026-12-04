@@ -1,6 +1,7 @@
-const { SlashCommandBuilder } = require("discord.js");
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const bank = require("../economy/bank");
 const ui = require("../utils/embeds");
+const { createLoginLink, LINK_MINUTES } = require("../api/loginLinks");
 
 // /telephone : le joueur reçoit son téléphone.
 // Numéro 555-XXXX et numéro de compte Buckme : uniques et définitifs.
@@ -60,11 +61,24 @@ module.exports = {
                         : "⏳ Verrouillé : un banquier doit ouvrir ton compte.",
                     inline: false
                 },
-                { name: "🔗 Ouvrir le téléphone", value: `${config.api.phoneUrl}\nConnecte-toi avec Discord.`, inline: false }
+                {
+                    name: "🔗 Ouvrir le téléphone",
+                    value: `Touche **Ouvrir mon téléphone** ci-dessous : tu es connecté directement (lien personnel, ${LINK_MINUTES} min, une seule fois).\nSinon : ${config.api.phoneUrl} puis « Se connecter avec Discord ».`,
+                    inline: false
+                }
             ]
         ).setThumbnail(interaction.user.displayAvatarURL({ size: 256 }));
 
-        await ui.replyPrivate(interaction, embed);
+        // Bouton avec un lien de connexion personnel (à ne pas partager)
+        const openButton = new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+                .setStyle(ButtonStyle.Link)
+                .setLabel("Ouvrir mon téléphone")
+                .setEmoji("📱")
+                .setURL(createLoginLink(config.api.phoneUrl, interaction.user.id))
+        );
+
+        await ui.replyPrivate(interaction, embed, { components: [openButton] });
 
         if (created) {
             await ui.sendLog(interaction.client, ui.logEmbed({
