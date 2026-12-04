@@ -13,6 +13,16 @@ test("toutes les commandes sont valides pour Discord", () => {
         const command = require(path.join(dir, file));
         const json = command.data.toJSON(); // lance une erreur si une description est trop longue
         assert.ok(json.description.length <= 100, `${file} : description trop longue`);
+        // Discord refuse une option obligatoire placée après une option facultative
+        const checkOrder = (options = [], where) => {
+            let optionalSeen = false;
+            for (const o of options) {
+                if (o.type === 1 || o.type === 2) { checkOrder(o.options, `${where} ${o.name}`); continue; }
+                if (!o.required) optionalSeen = true;
+                else assert.ok(!optionalSeen, `${where} : l'option obligatoire « ${o.name} » doit venir avant les facultatives`);
+            }
+        };
+        checkOrder(json.options, `/${json.name}`);
     }
 });
 
