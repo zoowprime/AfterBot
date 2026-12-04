@@ -1,0 +1,341 @@
+// =========================================
+// SERVEUR DU TÉLÉPHONE (AfterPhone)
+// -----------------------------------------
+// Tourne dans le même programme qu'AfterBot et lit la même base.
+// Toutes les adresses commencent par /api.
+//
+// Connexion : « Se connecter avec Discord » (OAuth2). Discord confirme
+// l'identité du joueur, puis on pose un cookie de session sécurisé.
+// =========================================
+
+const crypto = require("crypto");
+const express = require("express");
+const { db } = require("../database/db");
+const bank = require("../economy/bank");
+
+const SESSION_COOKIE = "ap_session";
+const STATE_COOKIE = "ap_oauth_state";
+const SESSION_DAYS = 30;
+
+// ---------- Petits outils ----------
+
+function parseCookies(header) {
+    const out = {};
+    for (const part of String(header || "").split(";")) {
+        const i = part.indexOf("=");
+        if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    }
+    return out;
+}
+
+const sha256 = (text) => crypto.createHash("sha256").update(text).digest("hex");
+
+// Limite simple : n essais par fenêtre de temps (en mémoire)
+function makeLimiter(max, windowMs) {
+    const hits = new Map();
+    return (key) => {
+        const now = Date.now();
+        const entry = hits.get(key);
+        if (!entry || entry.resetAt < now) {
+            hits.set(key, { count: 1, resetAt: now + windowMs });
+            return true;
+        }
+        entry.count += 1;
+        return entry.count <= max;
+    };
+}
+
+// ---------- Mise en forme envoyée au téléphone ----------
+
+function txOut(t) {
+    return {
+        id: t.id,
+        at: t.at,
+        type: t.type,
+        amount: t.amount,
+        label: t.label,
+        counterpart: { name: t.counterpart_name, accountNumber: t.counterpart_account },
+        note: t.note,
+        by: t.by_name ? { name: t.by_name, role: t.by_role || undefined } : undefined,
+        balanceAfter: t.balance_after
+    };
+}
+
+function profileOut(p) {
+    return {
+        discordId: p.discord_id,
+        firstName: p.first_name,
+        lastName: p.last_name,
+        phone: p.phone_number,
+        accountNumber: p.account_number
+    };
+}
+
+function createApiServer(client) {
+    const config = client.config;
+    const { phoneUrl, clientSecret } = config.api;
+    const redirectUri = `${phoneUrl}/api/auth/callback`;
+    const secureCookies = phoneUrl.startsWith("https://");
+    const phoneOrigin = new URL(phoneUrl).origin;
+
+    const app = express();
+    app.set("trust proxy", 1);
+    app.disable("x-powered-by");
+    app.use(express.json({ limit: "20kb" }));
+
+    const cookie = (name, value, maxAgeSeconds) =>
+        `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureCookies ? "; Secure" : ""}`;
+
+    // Protection : une action (POST/DELETE) doit venir du téléphone lui-même
+    app.use((req, res, next) => {
+        if (req.method === "GET") return next();
+        const origin = req.get("origin");
+        if (origin && origin !== phoneOrigin) {
+            return res.status(403).json({ error: "Origine refusée." });
+        }
+        next();
+    });
+
+    // ---------- Session ----------
+
+    const findSession = db.prepare("SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?");
+
+    function auth(req, res, next) {
+        const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+        const session = token ? findSession.get(sha256(token), Date.now()) : null;
+        const player = session ? bank.getPlayer(session.discord_id) : null;
+        if (!player) return res.status(401).json({ error: "Non connecté." });
+        req.session = session;
+        req.player = player;
+        next();
+    }
+
+    // Transforme les erreurs de la banque en message lisible
+    const handle = (fn) => async (req, res) => {
+        try {
+            await fn(req, res);
+        } catch (error) {
+            if (error instanceof bank.BankError) {
+                return res.status(400).json({ error: error.message });
+            }
+            console.error("❌ Erreur API :", error);
+            res.status(500).json({ error: "Erreur du serveur, réessayez." });
+        }
+    };
+
+    // ---------- Connexion Discord ----------
+
+    app.get("/api/auth/login", (req, res) => {
+        if (!clientSecret) {
+            return res.status(500).send("CLIENT_SECRET manquant dans le .env d'AfterBot.");
+        }
+        const state = crypto.randomBytes(16).toString("hex");
+        const url = new URL("https://discord.com/oauth2/authorize");
+        url.search = new URLSearchParams({
+            client_id: config.discord.clientId,
+            response_type: "code",
+            redirect_uri: redirectUri,
+            scope: "identify",
+            state,
+            prompt: "none"
+        });
+        res.setHeader("Set-Cookie", cookie(STATE_COOKIE, state, 600));
+        res.redirect(url.toString());
+    });
+
+    app.get("/api/auth/callback", handle(async (req, res) => {
+        const back = (reason) => res.redirect(`${phoneUrl}/?login=${reason}`);
+        const { code, state } = req.query;
+        const expected = parseCookies(req.headers.cookie)[STATE_COOKIE];
+        if (!code || !state || !expected || state !== expected) return back("error");
+
+        const tokenRes = await fetch("https://discord.com/api/oauth2/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+                client_id: config.discord.clientId,
+                client_secret: clientSecret,
+                grant_type: "authorization_code",
+                code: String(code),
+                redirect_uri: redirectUri
+            })
+        });
+        if (!tokenRes.ok) return back("error");
+        const { access_token: accessToken } = await tokenRes.json();
+
+        const userRes = await fetch("https://discord.com/api/users/@me", {
+            headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (!userRes.ok) return back("error");
+        const user = await userRes.json();
+
+        // Le joueur doit avoir fait /telephone sur Discord
+        if (!bank.getPlayer(user.id)) return back("no_phone");
+
+        const token = crypto.randomBytes(32).toString("hex");
+        db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES (?, ?, ?)")
+            .run(sha256(token), user.id, Date.now() + SESSION_DAYS * 86400_000);
+        db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+
+        res.setHeader("Set-Cookie", [
+            cookie(SESSION_COOKIE, token, SESSION_DAYS * 86400),
+            cookie(STATE_COOKIE, "", 0)
+        ]);
+        res.redirect(`${phoneUrl}/`);
+    }));
+
+    app.post("/api/auth/logout", (req, res) => {
+        const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
+        if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
+        res.setHeader("Set-Cookie", cookie(SESSION_COOKIE, "", 0));
+        res.json({ ok: true });
+    });
+
+    app.get("/api/me", auth, (req, res) => {
+        res.json({ player: profileOut(req.player) });
+    });
+
+    // ---------- Buckme ----------
+
+    function buckmeOut(p) {
+        return {
+            accountNumber: p.account_number,
+            holder: bank.fullName(p),
+            unlocked: Boolean(p.buckme_unlocked),
+            savingsUnlocked: Boolean(p.savings_unlocked),
+            currentBalance: p.current_balance,
+            savingsBalance: p.savings_balance,
+            // Même forme que l'ancien stockage du téléphone : un dépôt sur
+            // l'épargne n'apparaît qu'une fois (côté épargne, montant positif)
+            transactions: p.buckme_unlocked
+                ? [
+                    ...bank.getTransactions(p.account_number, "current")
+                        .filter((t) => t.type !== "savings_deposit")
+                        .map((t) => ({ ...txOut(t), account: "current" })),
+                    ...bank.getTransactions(p.account_number, "savings").map((t) => ({ ...txOut(t), account: "savings" }))
+                ].sort((a, b) => b.at - a.at || b.id - a.id)
+                : []
+        };
+    }
+
+    app.get("/api/buckme", auth, (req, res) => {
+        res.json(buckmeOut(req.player));
+    });
+
+    app.post("/api/buckme/transfer", auth, handle((req, res) => {
+        const { toAccount, amountCents, note } = req.body || {};
+        bank.transfer({ discordId: req.player.discord_id, toAccount, amountCents, note });
+        res.json(buckmeOut(bank.getPlayer(req.player.discord_id)));
+    }));
+
+    app.post("/api/buckme/savings", auth, handle((req, res) => {
+        const { amountCents } = req.body || {};
+        const player = bank.depositToSavings({ discordId: req.player.discord_id, amountCents });
+        res.json(buckmeOut(player));
+    }));
+
+    // Nom du titulaire d'un compte (pour confirmer avant un virement)
+    app.get("/api/accounts/:number", auth, (req, res) => {
+        const found = bank.findAccount(req.params.number);
+        if (!found) return res.status(404).json({ error: "Ce numéro de compte n'existe pas." });
+        res.json({ accountNumber: found.row.account_number, name: found.name, kind: found.kind });
+    });
+
+    // ---------- Buckme Pro ----------
+
+    const unlockLimiter = makeLimiter(5, 10 * 60_000);
+
+    function proOut(req) {
+        const link = bank.getCompanyFor(req.player.discord_id);
+        if (!link) return { hasCompany: false };
+        // Le patron tape son code ; les membres entrent directement
+        const unlocked = link.role === "member" || Boolean(req.session.pro_unlocked);
+        if (!unlocked) return { hasCompany: true, role: link.role, unlocked: false };
+        const c = link.company;
+        const owner = bank.getPlayer(c.owner_id);
+        return {
+            hasCompany: true,
+            role: link.role,
+            unlocked: true,
+            company: {
+                name: c.name,
+                accountNumber: c.account_number,
+                balance: c.balance,
+                owner: { name: bank.fullName(owner), phone: owner.phone_number },
+                createdAt: c.created_at
+            },
+            members: bank.getMembers(c.id).map((m) => ({
+                id: m.discord_id,
+                name: `${m.first_name} ${m.last_name}`.trim(),
+                phone: m.phone_number,
+                addedAt: m.added_at
+            })),
+            transactions: bank.getTransactions(c.account_number, "company").map(txOut)
+        };
+    }
+
+    app.get("/api/pro", auth, (req, res) => {
+        res.json(proOut(req));
+    });
+
+    app.post("/api/pro/unlock", auth, handle((req, res) => {
+        const link = bank.getCompanyFor(req.player.discord_id);
+        if (!link) throw new bank.BankError("Aucun compte entreprise.");
+        if (!unlockLimiter(req.player.discord_id)) {
+            throw new bank.BankError("Trop d'essais. Réessayez dans 10 minutes.");
+        }
+        if (link.role === "boss" && !bank.verifyAccessCode(link.company.id, String(req.body?.code || ""))) {
+            throw new bank.BankError("Code incorrect.");
+        }
+        db.prepare("UPDATE sessions SET pro_unlocked = 1 WHERE token_hash = ?").run(req.session.token_hash);
+        req.session.pro_unlocked = 1;
+        res.json(proOut(req));
+    }));
+
+    app.post("/api/pro/lock", auth, (req, res) => {
+        db.prepare("UPDATE sessions SET pro_unlocked = 0 WHERE token_hash = ?").run(req.session.token_hash);
+        req.session.pro_unlocked = 0;
+        res.json(proOut(req));
+    });
+
+    // Les actions Pro demandent que l'app soit ouverte (code tapé pour le patron)
+    function proOpen(req, res, next) {
+        const link = bank.getCompanyFor(req.player.discord_id);
+        if (!link) return res.status(400).json({ error: "Aucun compte entreprise." });
+        if (link.role === "boss" && !req.session.pro_unlocked) {
+            return res.status(403).json({ error: "Tapez d'abord le code d'accès." });
+        }
+        next();
+    }
+
+    app.post("/api/pro/transfer", auth, proOpen, handle((req, res) => {
+        const { toAccount, amountCents, note } = req.body || {};
+        bank.transfer({ discordId: req.player.discord_id, fromCompany: true, toAccount, amountCents, note });
+        res.json(proOut(req));
+    }));
+
+    app.post("/api/pro/members", auth, proOpen, handle((req, res) => {
+        bank.addMember({ bossId: req.player.discord_id, phone: String(req.body?.phone || "") });
+        res.json(proOut(req));
+    }));
+
+    app.delete("/api/pro/members/:id", auth, proOpen, handle((req, res) => {
+        bank.removeMember({ bossId: req.player.discord_id, memberId: req.params.id });
+        res.json(proOut(req));
+    }));
+
+    app.get("/api/health", (req, res) => res.json({ ok: true }));
+    app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));
+
+    return app;
+}
+
+function startApiServer(client) {
+    const app = createApiServer(client);
+    const { port } = client.config.api;
+    return app.listen(port, () => {
+        console.log(`🌐 Serveur du téléphone prêt sur le port ${port}`);
+    });
+}
+
+module.exports = { createApiServer, startApiServer };

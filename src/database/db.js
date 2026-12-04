@@ -1,0 +1,100 @@
+// =========================================
+// BASE DE DONNÉES AFTERBOT (SQLite intégré à Node)
+// -----------------------------------------
+// Un seul fichier partagé entre le bot Discord et le serveur du téléphone.
+// Chemin : DATABASE_PATH dans .env, sinon database/afterbot.db
+// Montants toujours en CENTIMES (nombres entiers).
+// =========================================
+
+const fs = require("fs");
+const path = require("path");
+const { DatabaseSync } = require("node:sqlite");
+
+const dbPath = process.env.DATABASE_PATH
+    || path.join(__dirname, "..", "..", "database", "afterbot.db");
+
+if (dbPath !== ":memory:") {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+}
+
+const db = new DatabaseSync(dbPath);
+
+db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
+    PRAGMA busy_timeout = 5000;
+
+    -- Un joueur = un compte Discord, créé par /telephone
+    CREATE TABLE IF NOT EXISTS players (
+        discord_id        TEXT PRIMARY KEY,
+        first_name        TEXT NOT NULL,
+        last_name         TEXT NOT NULL,
+        phone_number      TEXT NOT NULL UNIQUE,
+        account_number    TEXT NOT NULL UNIQUE,
+        buckme_unlocked   INTEGER NOT NULL DEFAULT 0,
+        savings_unlocked  INTEGER NOT NULL DEFAULT 0,
+        current_balance   INTEGER NOT NULL DEFAULT 0 CHECK (current_balance >= 0),
+        savings_balance   INTEGER NOT NULL DEFAULT 0 CHECK (savings_balance >= 0),
+        created_at        INTEGER NOT NULL
+    );
+
+    -- Comptes entreprise Buckme Pro, créés par le banquier
+    CREATE TABLE IF NOT EXISTS companies (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        name              TEXT NOT NULL,
+        account_number    TEXT NOT NULL UNIQUE,
+        balance           INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        owner_id          TEXT NOT NULL REFERENCES players(discord_id),
+        access_code_hash  TEXT NOT NULL,
+        created_at        INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS company_members (
+        company_id  INTEGER NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+        discord_id  TEXT NOT NULL REFERENCES players(discord_id),
+        added_at    INTEGER NOT NULL,
+        PRIMARY KEY (company_id, discord_id)
+    );
+
+    -- Historique : une ligne par mouvement et par compte concerné
+    CREATE TABLE IF NOT EXISTS transactions (
+        id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_number       TEXT NOT NULL,
+        wallet               TEXT NOT NULL,      -- current | savings | company
+        type                 TEXT NOT NULL,      -- transfer_out | transfer_in | savings_deposit | staff_credit | staff_debit
+        amount               INTEGER NOT NULL,   -- négatif = sortie
+        label                TEXT NOT NULL,
+        counterpart_name     TEXT NOT NULL DEFAULT '',
+        counterpart_account  TEXT NOT NULL DEFAULT '',
+        note                 TEXT NOT NULL DEFAULT '',
+        by_id                TEXT,
+        by_name              TEXT NOT NULL DEFAULT '',
+        by_role              TEXT NOT NULL DEFAULT '',
+        balance_after        INTEGER NOT NULL,
+        at                   INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_tx_account ON transactions(account_number, wallet, at DESC);
+
+    -- Sessions du téléphone (connexion Discord)
+    CREATE TABLE IF NOT EXISTS sessions (
+        token_hash    TEXT PRIMARY KEY,
+        discord_id    TEXT NOT NULL,
+        pro_unlocked  INTEGER NOT NULL DEFAULT 0,
+        expires_at    INTEGER NOT NULL
+    );
+`);
+
+// Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
+function transaction(fn) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+        const result = fn();
+        db.exec("COMMIT");
+        return result;
+    } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+    }
+}
+
+module.exports = { db, transaction };

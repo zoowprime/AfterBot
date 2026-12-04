@@ -17,7 +17,16 @@ const config = {
         whitelist: process.env.ROLE_WHITELIST,
         warn1: process.env.ROLE_WARN_1,
         warn2: process.env.ROLE_WARN_2,
-        nitroBooster: process.env.ROLE_NITRO_BOOSTER
+        nitroBooster: process.env.ROLE_NITRO_BOOSTER,
+        banquier: process.env.ROLE_BANQUIER
+    },
+
+    // Serveur du téléphone (AfterPhone)
+    api: {
+        port: Number(process.env.PORT || process.env.API_PORT || 3001),
+        // Adresse publique du téléphone (dev : Vite ; prod : site Render)
+        phoneUrl: (process.env.PHONE_URL || "http://localhost:5173").replace(/\/+$/, ""),
+        clientSecret: process.env.CLIENT_SECRET
     },
 
     channels: {

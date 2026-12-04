@@ -6,3 +6,5 @@ node_modules/
 database/*.db
 database/*.sqlite
 database/*.sqlite3
+database/*.db-wal
+database/*.db-shm

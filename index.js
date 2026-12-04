@@ -157,4 +157,11 @@ client.on("interactionCreate", async (interaction) => {
     }
 });
 
+// ================================
+// SERVEUR DU TÉLÉPHONE (AfterPhone)
+// ================================
+
+const { startApiServer } = require("./src/api/server");
+startApiServer(client);
+
 client.login(config.discord.token);

@@ -1,0 +1,26 @@
+# Hébergement Render du bot + serveur du téléphone (voir DEPLOIEMENT.md)
+services:
+  - type: web
+    name: afterbot
+    runtime: node
+    plan: starter            # toujours allumé (l'offre gratuite s'endort)
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: afterbot-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_PATH
+        value: /var/data/afterbot.db
+      - key: PHONE_URL
+        sync: false          # ex. https://afterphone.onrender.com
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: CLIENT_ID
+        sync: false
+      - key: CLIENT_SECRET
+        sync: false
+      - key: GUILD_ID
+        sync: false
