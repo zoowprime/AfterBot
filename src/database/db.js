@@ -137,6 +137,48 @@ if (!imperialColumns.includes("account_number")) {
     `);
 }
 
+// Cartes IMPERIAL NOIR : rattachées au compte Imperial d'un client (owner_id).
+//   kind : primary (carte du titulaire) | secondary (personne autorisée : holder_id)
+//   status : active | blocked (bloquée par le client) | suspended (par la banque)
+//            | lost (perdue/compromise, définitif) | disabled (désactivée, définitif)
+//   Plafonds en centimes, calculés sur 30 jours glissants.
+// imperial_requests : demandes du client à son banquier (nouvelle carte, plafonds…)
+db.exec(`
+    CREATE TABLE IF NOT EXISTS imperial_cards (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        owner_id         TEXT NOT NULL REFERENCES imperial_clients(discord_id) ON DELETE CASCADE,
+        holder_id        TEXT NOT NULL REFERENCES players(discord_id) ON DELETE CASCADE,
+        kind             TEXT NOT NULL CHECK (kind IN ('primary', 'secondary')),
+        relation         TEXT NOT NULL DEFAULT '',
+        number           TEXT NOT NULL UNIQUE,
+        expires          TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'active',
+        pay_limit        INTEGER NOT NULL CHECK (pay_limit >= 0),
+        withdraw_limit   INTEGER NOT NULL CHECK (withdraw_limit >= 0),
+        created_at       INTEGER NOT NULL,
+        created_by       TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_cards_owner ON imperial_cards(owner_id);
+    CREATE INDEX IF NOT EXISTS idx_imperial_cards_holder ON imperial_cards(holder_id);
+
+    CREATE TABLE IF NOT EXISTS imperial_requests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id    TEXT NOT NULL REFERENCES imperial_clients(discord_id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        payload      TEXT NOT NULL DEFAULT '{}',
+        status       TEXT NOT NULL DEFAULT 'pending',
+        created_at   INTEGER NOT NULL,
+        handled_by   TEXT NOT NULL DEFAULT '',
+        handled_at   INTEGER,
+        response     TEXT NOT NULL DEFAULT ''
+    );
+`);
+
+const txColumns = db.prepare("PRAGMA table_info(transactions)").all().map((c) => c.name);
+if (!txColumns.includes("card_id")) {
+    db.exec("ALTER TABLE transactions ADD COLUMN card_id INTEGER");
+}
+
 // imperial_unlocked : le client a tapé son code Imperial sur ce téléphone
 const sessionColumns = db.prepare("PRAGMA table_info(sessions)").all().map((c) => c.name);
 if (!sessionColumns.includes("imperial_unlocked")) {

@@ -13,6 +13,8 @@ const express = require("express");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
+const imperialCards = require("../economy/imperialCards");
+const ui = require("../utils/embeds");
 const { useLoginLink } = require("./loginLinks");
 const live = require("./live");
 const { PhoneError } = require("../phone/common");
@@ -65,6 +67,7 @@ function txOut(t) {
         counterpart: { name: t.counterpart_name, accountNumber: t.counterpart_account },
         note: t.note,
         by: t.by_name ? { name: t.by_name, role: t.by_role || undefined } : undefined,
+        cardId: t.card_id || undefined,
         balanceAfter: t.balance_after
     };
 }
@@ -410,7 +413,39 @@ function createApiServer(client) {
                 balance: client.balance,
                 bank: "Winchester Bank"
             },
-            transactions: imperial.getAccountTransactions(p.discord_id).map(txOut)
+            transactions: imperial.getAccountTransactions(p.discord_id).map(txOut),
+            cards: imperialCards.cardsOfOwner(p.discord_id).map(cardOut),
+            requests: imperialCards.requestsOf(p.discord_id).map((r) => ({
+                id: r.id,
+                kind: r.kind,
+                label: imperialCards.REQUEST_LABELS[r.kind],
+                status: r.status,
+                createdAt: r.created_at,
+                response: r.response,
+                payload: r.payload
+            }))
+        };
+    }
+
+    function cardOut(c) {
+        const holder = bank.getPlayer(c.holder_id);
+        const u = imperialCards.usage(c);
+        return {
+            id: c.id,
+            kind: c.kind,
+            holder: holder ? bank.fullName(holder) : "",
+            relation: c.relation,
+            last4: imperialCards.last4(c),
+            expires: c.expires,
+            status: c.status,
+            statusLabel: imperialCards.STATUS_LABELS[c.status],
+            payLimit: c.pay_limit,
+            withdrawLimit: c.withdraw_limit,
+            paid30: u.paid,
+            withdrawn30: u.withdrawn,
+            payLeft: u.payLeft,
+            withdrawLeft: u.withdrawLeft,
+            createdAt: c.created_at
         };
     }
 
@@ -451,6 +486,35 @@ function createApiServer(client) {
         notifyAccount(toAccount);
         res.json(imperialOut(req));
     }));
+
+    // Cartes : blocage temporaire par le client, carte perdue
+    app.post("/api/imperial/cards/:id/block", auth, imperialOpen, handle((req, res) => {
+        imperialCards.clientBlock({ ownerId: req.player.discord_id, cardId: req.params.id, blocked: Boolean(req.body?.blocked) });
+        res.json(imperialOut(req));
+    }));
+
+    app.post("/api/imperial/cards/:id/lost", auth, imperialOpen, handle((req, res) => {
+        imperialCards.reportLost({ ownerId: req.player.discord_id, cardId: req.params.id });
+        notifyBankers(req.player, "Carte perdue ou compromise : remplacement demandé");
+        res.json(imperialOut(req));
+    }));
+
+    // Demandes au banquier (nouvelle carte, carte secondaire, plafonds, désactivation)
+    app.post("/api/imperial/requests", auth, imperialOpen, handle((req, res) => {
+        const { kind, ...data } = req.body || {};
+        const request = imperialCards.createRequest({ ownerId: req.player.discord_id, kind: String(kind || ""), data });
+        notifyBankers(req.player, imperialCards.REQUEST_LABELS[request.kind] + " (demande #" + request.id + ")");
+        res.json(imperialOut(req));
+    }));
+
+    // Prévient les banquiers dans le salon de logs (ne bloque jamais la réponse)
+    function notifyBankers(player, text) {
+        ui.sendLog(client, ui.logEmbed({
+            title: "📥 Nouvelle demande Buck Me Imperial",
+            color: 0xC9A45C,
+            description: `${bank.fullName(player)} : ${text}\nÀ traiter avec /imperial demandes.`
+        })).catch(() => {});
+    }
 
     app.post("/api/imperial/lock", auth, (req, res) => {
         db.prepare("UPDATE sessions SET imperial_unlocked = 0 WHERE token_hash = ?").run(req.session.token_hash);

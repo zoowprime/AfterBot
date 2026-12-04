@@ -186,3 +186,88 @@ test("compte Imperial séparé : dépôt banquier, virements dans les deux sens,
     imperial.changeStatus({ discordId: "I4", action: "revoke", staff });
     assert.throws(() => bank.transfer({ discordId: "I5", toAccount: acc, amountCents: 100 }), /clôturé/);
 });
+
+test("cartes IMPERIAL NOIR : principale, secondaire, plafonds, blocage, perte, demandes", async () => {
+    const cards = require("../src/economy/imperialCards");
+    const inv = require("../src/inventory/inventory");
+    bank.createPlayer({ discordId: "C1", firstName: "Iris", lastName: "Vale" });
+    const spouse = bank.createPlayer({ discordId: "C2", firstName: "Noah", lastName: "Vale" }).player;
+    const shop = bank.createPlayer({ discordId: "C3", firstName: "Shop", lastName: "Owner" }).player;
+    bank.setBuckmeUnlocked("C3", true);
+    const { code } = imperial.activate({ discordId: "C1", staff });
+    const acc = imperial.getClient("C1").account_number;
+    bank.staffMove({ accountNumber: acc, amountCents: 50_000_00, credit: true, staffId: "900", staffName: "B" });
+
+    const main = cards.createCard({ ownerId: "C1", payLimit: 1_000_00, withdrawLimit: 300_00, staff });
+    assert.equal(main.kind, "primary");
+    assert.match(main.number, /^7319\d{12}$/);
+    assert.throws(() => cards.createCard({ ownerId: "C1", staff }), /déjà une carte principale/);
+
+    // Paiement par carte : débit Imperial, crédit marchand, plafond 30 jours
+    cards.pay({ cardId: main.id, holderId: "C1", toAccount: shop.account_number, amountCents: 800_00, note: "Dîner" });
+    assert.equal(imperial.getClient("C1").balance, 49_200_00);
+    assert.equal(bank.getPlayer("C3").current_balance, 800_00);
+    assert.throws(() => cards.pay({ cardId: main.id, holderId: "C1", toAccount: shop.account_number, amountCents: 300_00 }), /Plafond de paiement/);
+    assert.throws(() => cards.pay({ cardId: main.id, holderId: "C2", toAccount: shop.account_number, amountCents: 1 }), /pas à ton nom/);
+
+    // Retrait d'espèces : liquide dans l'inventaire, plafond de retrait
+    const w = inv.withdrawCashImperialCard({ discordId: "C1", cardId: main.id, dollars: 300 });
+    assert.equal(w.cash, 300);
+    assert.throws(() => inv.withdrawCashImperialCard({ discordId: "C1", cardId: main.id, dollars: 1 }), /Plafond de retrait/);
+    assert.equal(imperial.getClient("C1").balance, 48_900_00);
+
+    // Demande de carte secondaire depuis le téléphone, acceptée par le banquier
+    const c = login("C1");
+    await call(c, "POST", "/api/imperial/unlock", { code });
+    let r = await call(c, "POST", "/api/imperial/requests", { kind: "secondary_card", phone: spouse.phone_number, relation: "Conjoint", payLimit: 500_00, withdrawLimit: 0 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.requests[0].status, "pending");
+    r = await call(c, "POST", "/api/imperial/requests", { kind: "secondary_card", phone: spouse.phone_number, relation: "Conjoint", payLimit: 500_00, withdrawLimit: 0 });
+    assert.match(r.body.error, /déjà en cours/);
+    const reqId = cards.pendingRequests()[0].id;
+    const { result: second } = cards.handleRequest({ requestId: reqId, accept: true, staff });
+    assert.equal(second.kind, "secondary");
+    assert.equal(second.holder_id, "C2");
+    assert.equal(second.pay_limit, 500_00);
+
+    // Le conjoint paie avec l'argent du client, sans être propriétaire du compte
+    cards.pay({ cardId: second.id, holderId: "C2", toAccount: shop.account_number, amountCents: 200_00 });
+    assert.equal(imperial.getClient("C1").balance, 48_700_00);
+    assert.equal(bank.getPlayer("C2").current_balance, 0);
+    assert.throws(() => inv.withdrawCashImperialCard({ discordId: "C2", cardId: second.id, dollars: 1 }), /Plafond de retrait/);
+
+    r = await call(c, "GET", "/api/imperial");
+    const sec = r.body.cards.find((x) => x.kind === "secondary");
+    assert.equal(sec.holder, "Noah Vale");
+    assert.equal(sec.paid30, 200_00);
+    assert.equal(sec.payLeft, 300_00);
+    assert.equal(r.body.transactions[0].type, "card_payment");
+    assert.equal(r.body.transactions[0].by.name, "Noah Vale");
+
+    // Blocage par le client, puis déblocage
+    r = await call(c, "POST", `/api/imperial/cards/${sec.id}/block`, { blocked: true });
+    assert.equal(r.body.cards.find((x) => x.id === sec.id).status, "blocked");
+    assert.throws(() => cards.pay({ cardId: second.id, holderId: "C2", toAccount: shop.account_number, amountCents: 1 }), /bloquée/);
+    await call(c, "POST", `/api/imperial/cards/${sec.id}/block`, { blocked: false });
+
+    // Suspendue par la banque : le client ne peut pas la débloquer
+    cards.staffSetStatus({ cardId: second.id, action: "suspend", staff });
+    r = await call(c, "POST", `/api/imperial/cards/${sec.id}/block`, { blocked: false });
+    assert.match(r.body.error, /suspendue par la banque/);
+
+    // Carte perdue : définitive + demande de remplacement créée
+    r = await call(c, "POST", `/api/imperial/cards/${main.id}/lost`);
+    assert.equal(r.body.cards.find((x) => x.id === main.id).status, "lost");
+    assert.equal(r.body.requests[0].kind, "new_card");
+    const replace = cards.handleRequest({ requestId: r.body.requests[0].id, accept: true, staff });
+    assert.equal(replace.result.kind, "primary");
+    assert.notEqual(replace.result.number, main.number);
+    assert.equal(replace.result.pay_limit, 1_000_00); // mêmes plafonds que l'ancienne
+
+    // Plafonds via demande, le banquier fixe un autre montant
+    r = await call(c, "POST", "/api/imperial/requests", { kind: "limits", cardId: replace.result.id, payLimit: 5_000_00 });
+    const lim = cards.handleRequest({ requestId: r.body.requests[0].id, accept: true, staff, payLimit: 3_000_00 });
+    assert.equal(lim.result.pay_limit, 3_000_00);
+    const actions = imperial.getHistory("C1", 30).map((h) => h.action);
+    assert.ok(actions.includes("card_secondary") && actions.includes("card_limits") && actions.includes("card_suspend"));
+});

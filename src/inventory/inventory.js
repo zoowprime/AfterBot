@@ -300,6 +300,18 @@ function depositCash({ discordId, dollars }) {
     });
 }
 
+// Retrait avec une carte IMPERIAL NOIR : compte Imperial rattaché => liquide
+function withdrawCashImperialCard({ discordId, cardId, dollars }) {
+    checkQuantity(dollars);
+    const cards = require("../economy/imperialCards");
+    return transaction(() => {
+        const { card, owner } = cards.withdrawInside({ cardId, holderId: discordId, amountCents: dollars * 100 });
+        addRaw(discordId, "argent", dollars);
+        log(discordId, "cash_withdraw", "argent", dollars);
+        return { cash: countOf(discordId, "argent"), card, owner };
+    });
+}
+
 // ---------- Staff ----------
 
 function staffAdd({ discordId, itemId, quantity, staffId }) {
@@ -399,6 +411,7 @@ module.exports = {
     consume,
     withdrawCash,
     depositCash,
+    withdrawCashImperialCard,
     staffAdd,
     staffRemove,
     staffClear,

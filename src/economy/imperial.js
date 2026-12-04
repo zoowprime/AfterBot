@@ -29,7 +29,14 @@ const ACTION_LABELS = {
     revoke: "Révocation",
     new_code: "Nouveau code",
     staff_credit: "Dépôt par le banquier",
-    staff_debit: "Retrait par le banquier"
+    staff_debit: "Retrait par le banquier",
+    card_create: "Carte principale créée",
+    card_secondary: "Carte secondaire créée",
+    card_limits: "Plafonds de carte modifiés",
+    card_suspend: "Carte suspendue",
+    card_reactivate: "Carte réactivée",
+    card_disable: "Carte désactivée",
+    request_refused: "Demande refusée"
 };
 
 const q = {

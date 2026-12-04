@@ -86,8 +86,8 @@ const q = {
     insertTx: db.prepare(`
         INSERT INTO transactions
             (account_number, wallet, type, amount, label, counterpart_name,
-             counterpart_account, note, by_id, by_name, by_role, balance_after, at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+             counterpart_account, note, by_id, by_name, by_role, balance_after, at, card_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     setCurrent: db.prepare("UPDATE players SET current_balance = ? WHERE discord_id = ?"),
     setSavings: db.prepare("UPDATE players SET savings_balance = ? WHERE discord_id = ?"),
     setCompany: db.prepare("UPDATE companies SET balance = ? WHERE id = ?")
@@ -269,7 +269,7 @@ function writeTx(accountNumber, wallet, amount, balanceAfter, e) {
     q.insertTx.run(
         accountNumber, wallet, e.type, amount, e.label,
         e.counterpartName || "", e.counterpartAccount || "", e.note || "",
-        e.byId || null, e.byName || "", e.byRole || "", balanceAfter, Date.now()
+        e.byId || null, e.byName || "", e.byRole || "", balanceAfter, Date.now(), e.cardId || null
     );
 }
 
@@ -517,6 +517,10 @@ module.exports = {
     getCompanyFor,
     newAccountNumber,
     balanceOf,
+    applyMovement,
+    ceilingError,
+    checkAmount,
+    cleanNote,
     getTransactions,
     findAccount,
     createPlayer,
