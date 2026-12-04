@@ -95,6 +95,43 @@ if (!playerColumns.includes("phone_claimed")) {
     `);
 }
 
+// ---------- Buck Me Imperial (Banque Winchester) ----------
+// imperial_clients : un client = un joueur dont le banquier a activé l'accès.
+//   status : active | suspended | revoked (révoqué = définitif)
+// imperial_audit : journal de TOUTES les interventions des banquiers.
+//   Pas de lien vers players : la trace reste même si le joueur est effacé.
+db.exec(`
+    CREATE TABLE IF NOT EXISTS imperial_clients (
+        discord_id         TEXT PRIMARY KEY REFERENCES players(discord_id) ON DELETE CASCADE,
+        status             TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'revoked')),
+        access_code_hash   TEXT NOT NULL,
+        activated_at       INTEGER NOT NULL,
+        activated_by_id    TEXT NOT NULL,
+        activated_by_name  TEXT NOT NULL,
+        updated_at         INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_audit (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        at           INTEGER NOT NULL,
+        staff_id     TEXT NOT NULL,
+        staff_name   TEXT NOT NULL,
+        action       TEXT NOT NULL,
+        discord_id   TEXT NOT NULL,
+        client_name  TEXT NOT NULL DEFAULT '',
+        old_value    TEXT NOT NULL DEFAULT '',
+        new_value    TEXT NOT NULL DEFAULT '',
+        note         TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_audit ON imperial_audit(discord_id, at DESC);
+`);
+
+// imperial_unlocked : le client a tapé son code Imperial sur ce téléphone
+const sessionColumns = db.prepare("PRAGMA table_info(sessions)").all().map((c) => c.name);
+if (!sessionColumns.includes("imperial_unlocked")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN imperial_unlocked INTEGER NOT NULL DEFAULT 0");
+}
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

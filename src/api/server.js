@@ -12,6 +12,7 @@ const crypto = require("crypto");
 const express = require("express");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
+const imperial = require("../economy/imperial");
 const { useLoginLink } = require("./loginLinks");
 const live = require("./live");
 const { PhoneError } = require("../phone/common");
@@ -380,6 +381,56 @@ function createApiServer(client) {
         bank.removeMember({ bossId: req.player.discord_id, memberId: req.params.id });
         res.json(proOut(req));
     }));
+
+    // ---------- Buck Me Imperial (Banque Winchester) ----------
+    // Accès activé par un banquier (/imperial activer) ; le client tape
+    // son code une fois par téléphone. Suspendu ou révoqué : tout est refusé.
+
+    const imperialLimiter = makeLimiter(5, 10 * 60_000);
+
+    function imperialOut(req) {
+        const client = imperial.getClient(req.player.discord_id);
+        const status = client?.status || "none";
+        const unlocked = status === "active" && Boolean(req.session.imperial_unlocked);
+        if (!unlocked) return { status, unlocked: false };
+        const p = req.player;
+        return {
+            status,
+            unlocked: true,
+            client: {
+                firstName: p.first_name,
+                lastName: p.last_name,
+                holder: bank.fullName(p),
+                activatedAt: client.activated_at,
+                advisor: client.activated_by_name
+            }
+        };
+    }
+
+    app.get("/api/imperial", auth, (req, res) => {
+        res.json(imperialOut(req));
+    });
+
+    app.post("/api/imperial/unlock", auth, handle((req, res) => {
+        const status = imperial.getStatus(req.player.discord_id);
+        if (status === "none") throw new bank.BankError("Aucun accès Buck Me Imperial.");
+        if (status !== "active") throw new bank.BankError("Votre accès Buck Me Imperial n'est pas actif.");
+        if (!imperialLimiter(req.player.discord_id)) {
+            throw new bank.BankError("Trop d'essais. Réessayez dans 10 minutes.");
+        }
+        if (!imperial.verifyCode(req.player.discord_id, String(req.body?.code || ""))) {
+            throw new bank.BankError("Code incorrect.");
+        }
+        db.prepare("UPDATE sessions SET imperial_unlocked = 1 WHERE token_hash = ?").run(req.session.token_hash);
+        req.session.imperial_unlocked = 1;
+        res.json(imperialOut(req));
+    }));
+
+    app.post("/api/imperial/lock", auth, (req, res) => {
+        db.prepare("UPDATE sessions SET imperial_unlocked = 0 WHERE token_hash = ?").run(req.session.token_hash);
+        req.session.imperial_unlocked = 0;
+        res.json(imperialOut(req));
+    });
 
     // ---------- Apps entre joueurs ----------
 
