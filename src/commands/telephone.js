@@ -1,8 +1,9 @@
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
 const bank = require("../economy/bank");
 
-// /telephone : le joueur whitelisté reçoit son téléphone.
+// /telephone : le joueur reçoit son téléphone.
 // Numéro 555-XXXX et numéro de compte Buckme : uniques et définitifs.
+// Qui peut l'utiliser : réglé dans Discord (Paramètres du serveur > Intégrations).
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("telephone")
@@ -17,10 +18,6 @@ module.exports = {
     async execute(interaction) {
         const config = interaction.client.config;
         const ephemeral = { flags: MessageFlags.Ephemeral };
-
-        if (!interaction.member?.roles?.cache?.has(config.roles.whitelist)) {
-            return interaction.reply({ content: "❌ Il faut être whitelisté pour obtenir un téléphone.", ...ephemeral });
-        }
 
         let player = bank.getPlayer(interaction.user.id);
         let created = false;

@@ -1,7 +1,8 @@
 const { SlashCommandBuilder, EmbedBuilder, MessageFlags } = require("discord.js");
 const bank = require("../economy/bank");
 
-// /banque : commandes du banquier (rôle Banquier, ou Admin / Resp. staff)
+// /banque : commandes du banquier.
+// Qui peut les voir/utiliser : réglé dans Discord (Paramètres du serveur > Intégrations).
 
 const userOpt = (o) => o.setName("joueur").setDescription("Le joueur concerné.").setRequired(true);
 const money = (cents) => bank.formatMoney(cents);
@@ -35,12 +36,6 @@ module.exports = {
     async execute(interaction) {
         const config = interaction.client.config;
         const ephemeral = { flags: MessageFlags.Ephemeral };
-        const allowed = [config.roles.banquier, config.roles.admin, config.roles.respStaff].filter(Boolean);
-
-        if (!interaction.member?.roles?.cache?.some(r => allowed.includes(r.id))) {
-            return interaction.reply({ content: "❌ Cette commande est réservée aux banquiers.", ...ephemeral });
-        }
-
         const sub = interaction.options.getSubcommand();
         const target = interaction.options.getUser("joueur");
 

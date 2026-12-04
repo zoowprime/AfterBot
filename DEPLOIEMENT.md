@@ -4,7 +4,6 @@
 
 1. Dans `.env` d'AfterBot, ajoute (modèle complet : `.env.example`) :
    - `CLIENT_SECRET=` → Portail Discord > ton application > **OAuth2** > *Client Secret*
-   - `ROLE_BANQUIER=` → l'ID du rôle Banquier
    - `PHONE_URL=http://localhost:5173`
 2. Portail Discord > **OAuth2** > *Redirects* : ajoute
    `http://localhost:5173/api/auth/callback`
@@ -13,9 +12,15 @@
 
 Tests de la banque : `npm test` (dans `C:\AfterBot`).
 
+## Qui peut utiliser les commandes
+
+Aucune vérification de rôle dans le code : la visibilité de `/telephone` et `/banque`
+se règle dans Discord > Paramètres du serveur > **Intégrations** > AfterBot.
+(Par exemple `/telephone` pour le rôle Whitelist, `/banque` pour le rôle Banquier.)
+
 ## Parcours d'un joueur
 
-1. Le joueur whitelisté tape `/telephone prenom:… nom:…` → numéro 555-XXXX + numéro de compte (définitifs).
+1. Le joueur tape `/telephone prenom:… nom:…` → numéro 555-XXXX + numéro de compte (définitifs).
 2. Il ouvre le téléphone et clique **Se connecter avec Discord**.
 3. Buckme reste verrouillé jusqu'à `/banque ouvrir-compte @joueur`.
 4. L'épargne s'ouvre avec `/banque epargne-ouvrir @joueur`.

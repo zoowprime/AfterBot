@@ -17,8 +17,7 @@ const config = {
         whitelist: process.env.ROLE_WHITELIST,
         warn1: process.env.ROLE_WARN_1,
         warn2: process.env.ROLE_WARN_2,
-        nitroBooster: process.env.ROLE_NITRO_BOOSTER,
-        banquier: process.env.ROLE_BANQUIER
+        nitroBooster: process.env.ROLE_NITRO_BOOSTER
     },
 
     // Serveur du téléphone (AfterPhone)
