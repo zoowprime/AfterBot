@@ -1,0 +1,408 @@
+// =========================================
+// INVENTAIRE — toutes les règles (cases, poids, donner, jeter, utiliser)
+// -----------------------------------------
+// Les commandes et les boutons passent TOUS par ce fichier.
+// - 15 cases maximum, 8 kg maximum
+// - objet empilable : une seule case avec une quantité (xN)
+// - objet unique : une case par objet
+// - argent liquide : ne pèse rien jusqu'à 2 500 $, puis 0,1 kg par 1 000 $
+// - objet jeté : récupérable 10 minutes, seulement par celui qui l'a jeté
+// =========================================
+
+const { db, transaction } = require("../database/db");
+const bank = require("../economy/bank");
+const { getItem } = require("./catalogue");
+
+const MAX_SLOTS = 15;
+const MAX_WEIGHT = 8000;            // grammes
+const CASH_FREE = 2500;             // $ qui ne pèsent rien
+const CASH_GRAMS_PER_1000 = 100;    // 0,1 kg par tranche de 1 000 $ au-dessus
+const DROP_MINUTES = 10;
+const MAX_QUANTITY = 1_000_000;
+
+// Erreur « normale » : le message est montré au joueur
+class InventoryError extends Error {}
+
+db.exec(`
+    -- Personnage RP (créé une seule fois par /personnage)
+    CREATE TABLE IF NOT EXISTS characters (
+        discord_id   TEXT PRIMARY KEY,
+        first_name   TEXT NOT NULL,
+        last_name    TEXT NOT NULL,
+        nationality  TEXT NOT NULL,
+        sex          TEXT NOT NULL,
+        birthplace   TEXT NOT NULL,
+        age          INTEGER NOT NULL,
+        photo        BLOB,
+        created_at   INTEGER NOT NULL
+    );
+
+    -- Une ligne = une case de l'inventaire
+    CREATE TABLE IF NOT EXISTS inventory_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_id  TEXT NOT NULL,
+        item_id     TEXT NOT NULL,
+        quantity    INTEGER NOT NULL CHECK (quantity > 0),
+        added_at    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_inv_owner ON inventory_items(discord_id, id);
+
+    -- Objets jetés, récupérables pendant 10 minutes par leur propriétaire
+    CREATE TABLE IF NOT EXISTS dropped_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_id  TEXT NOT NULL,
+        item_id     TEXT NOT NULL,
+        quantity    INTEGER NOT NULL CHECK (quantity > 0),
+        dropped_at  INTEGER NOT NULL,
+        expires_at  INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_drop_owner ON dropped_items(discord_id, expires_at);
+
+    -- Historique de tous les mouvements
+    CREATE TABLE IF NOT EXISTS inventory_history (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_id  TEXT NOT NULL,
+        action      TEXT NOT NULL,      -- give_out | give_in | drop | recover | use | cash_withdraw | cash_deposit | staff_add | staff_remove | staff_clear | character
+        item_id     TEXT NOT NULL DEFAULT '',
+        quantity    INTEGER NOT NULL DEFAULT 0,
+        other_id    TEXT,
+        by_id       TEXT,
+        at          INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_invhist_owner ON inventory_history(discord_id, at DESC);
+`);
+
+// ---------- Outils ----------
+
+const formatCount = (n) => Number(n).toLocaleString("fr-FR").replace(/ | /g, " ");
+
+function formatWeight(grams) {
+    const kg = grams / 1000;
+    return `${kg.toLocaleString("fr-FR", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} kg`;
+}
+
+// Poids d'une case (grammes)
+function rowWeight(itemId, quantity) {
+    const item = getItem(itemId);
+    if (!item) return 0;
+    if (item.cash) {
+        const extra = Math.max(0, quantity - CASH_FREE);
+        return Math.ceil(extra * CASH_GRAMS_PER_1000 / 1000);
+    }
+    return item.weight * quantity;
+}
+
+function checkQuantity(quantity) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new InventoryError("Quantité invalide.");
+    if (quantity > MAX_QUANTITY) throw new InventoryError("Quantité trop grande.");
+}
+
+function requireItem(itemId) {
+    const item = getItem(itemId);
+    if (!item) throw new InventoryError("Cet objet n'existe pas dans le catalogue.");
+    return item;
+}
+
+function log(discordId, action, itemId, quantity, otherId = null, byId = null) {
+    db.prepare(`
+        INSERT INTO inventory_history (discord_id, action, item_id, quantity, other_id, by_id, at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(String(discordId), action, itemId || "", quantity || 0,
+        otherId ? String(otherId) : null, byId ? String(byId) : null, Date.now());
+}
+
+// ---------- Lecture ----------
+
+// Les cases du joueur, dans l'ordre d'arrivée. Chaque case : { id, item_id, quantity, item }
+function getSlots(discordId) {
+    return db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? ORDER BY id")
+        .all(String(discordId))
+        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .filter((row) => row.item); // un objet retiré du catalogue n'apparaît plus
+}
+
+function getSlot(discordId, slotId) {
+    const row = db.prepare("SELECT * FROM inventory_items WHERE id = ? AND discord_id = ?")
+        .get(Number(slotId), String(discordId));
+    if (!row || !getItem(row.item_id)) throw new InventoryError("Cet objet n'est plus dans ton inventaire.");
+    return { ...row, item: getItem(row.item_id) };
+}
+
+function totalWeight(slots) {
+    return slots.reduce((sum, s) => sum + rowWeight(s.item_id, s.quantity), 0);
+}
+
+function summary(discordId) {
+    const slots = getSlots(discordId);
+    return { slots, weight: totalWeight(slots), maxWeight: MAX_WEIGHT, maxSlots: MAX_SLOTS };
+}
+
+function countOf(discordId, itemId) {
+    return db.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM inventory_items WHERE discord_id = ? AND item_id = ?")
+        .get(String(discordId), itemId).n;
+}
+
+// ---------- Ajouter / retirer (sans transaction : à appeler dans une transaction) ----------
+
+// Ajoute un objet en vérifiant la place et le poids. who = « Tu » ou le nom du joueur (messages d'erreur)
+function addRaw(discordId, itemId, quantity, who = "Tu") {
+    const item = requireItem(itemId);
+    checkQuantity(quantity);
+    const slots = getSlots(discordId);
+    const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
+
+    const newSlots = item.stackable ? (stack ? 0 : 1) : quantity;
+    if (slots.length + newSlots > MAX_SLOTS) {
+        throw new InventoryError(who === "Tu"
+            ? `Ton inventaire est plein (${MAX_SLOTS} cases maximum).`
+            : `L'inventaire de ${who} est plein (${MAX_SLOTS} cases maximum).`);
+    }
+
+    const before = totalWeight(slots);
+    const after = stack
+        ? before - rowWeight(itemId, stack.quantity) + rowWeight(itemId, stack.quantity + quantity)
+        : before + rowWeight(itemId, quantity);
+    if (after > MAX_WEIGHT) {
+        throw new InventoryError(who === "Tu"
+            ? `C'est trop lourd : tu porterais ${formatWeight(after)} sur ${formatWeight(MAX_WEIGHT)} maximum.`
+            : `C'est trop lourd pour ${who} : il porterait ${formatWeight(after)} sur ${formatWeight(MAX_WEIGHT)} maximum.`);
+    }
+
+    const now = Date.now();
+    if (stack) {
+        db.prepare("UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?").run(quantity, stack.id);
+    } else if (item.stackable) {
+        db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, ?, ?)")
+            .run(String(discordId), itemId, quantity, now);
+    } else {
+        const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, 1, ?)");
+        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now);
+    }
+}
+
+// Retire une quantité d'une case précise
+function removeFromSlot(slot, quantity) {
+    checkQuantity(quantity);
+    if (quantity > slot.quantity) {
+        throw new InventoryError(`Tu n'as que ${formatCount(slot.quantity)} ${slot.item.name}.`);
+    }
+    if (quantity === slot.quantity) {
+        db.prepare("DELETE FROM inventory_items WHERE id = ?").run(slot.id);
+    } else {
+        db.prepare("UPDATE inventory_items SET quantity = quantity - ? WHERE id = ?").run(quantity, slot.id);
+    }
+}
+
+// Retire une quantité d'un objet, toutes cases confondues (staff, argent)
+function removeByItem(discordId, itemId, quantity, message) {
+    checkQuantity(quantity);
+    const have = countOf(discordId, itemId);
+    if (have < quantity) throw new InventoryError(message || `Il n'y a que ${formatCount(have)} × ${getItem(itemId)?.name || itemId}.`);
+    let left = quantity;
+    const rows = db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? AND item_id = ? ORDER BY id DESC")
+        .all(String(discordId), itemId);
+    for (const row of rows) {
+        if (left <= 0) break;
+        const take = Math.min(left, row.quantity);
+        removeFromSlot({ ...row, item: getItem(itemId) }, take);
+        left -= take;
+    }
+}
+
+// ---------- Actions des joueurs ----------
+
+function give({ fromId, toId, slotId, quantity }) {
+    if (String(fromId) === String(toId)) throw new InventoryError("Tu ne peux pas te donner un objet à toi-même.");
+    const receiver = getCharacter(toId);
+    if (!receiver) throw new InventoryError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+    return transaction(() => {
+        const slot = getSlot(fromId, slotId);
+        if (slot.item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
+        const qty = slot.item.stackable ? quantity : 1;
+        removeFromSlot(slot, qty);
+        addRaw(toId, slot.item_id, qty, fullName(receiver));
+        log(fromId, "give_out", slot.item_id, qty, toId);
+        log(toId, "give_in", slot.item_id, qty, fromId);
+        return { item: slot.item, quantity: qty, receiver };
+    });
+}
+
+function drop({ discordId, slotId, quantity }) {
+    return transaction(() => {
+        const slot = getSlot(discordId, slotId);
+        if (slot.item.document) throw new InventoryError("Tes papiers ne se jettent pas.");
+        const qty = slot.item.stackable ? quantity : 1;
+        removeFromSlot(slot, qty);
+        const now = Date.now();
+        const expiresAt = now + DROP_MINUTES * 60_000;
+        db.prepare("INSERT INTO dropped_items (discord_id, item_id, quantity, dropped_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+            .run(String(discordId), slot.item_id, qty, now, expiresAt);
+        log(discordId, "drop", slot.item_id, qty);
+        return { item: slot.item, quantity: qty, expiresAt };
+    });
+}
+
+// Efface les objets jetés dont le délai est passé
+function cleanupDrops() {
+    return Number(db.prepare("DELETE FROM dropped_items WHERE expires_at <= ?").run(Date.now()).changes);
+}
+
+function getDrops(discordId) {
+    cleanupDrops();
+    return db.prepare("SELECT * FROM dropped_items WHERE discord_id = ? ORDER BY dropped_at DESC")
+        .all(String(discordId))
+        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .filter((row) => row.item);
+}
+
+function recover({ discordId, dropId }) {
+    return transaction(() => {
+        cleanupDrops();
+        const row = db.prepare("SELECT * FROM dropped_items WHERE id = ? AND discord_id = ?").get(Number(dropId), String(discordId));
+        if (!row) throw new InventoryError("Trop tard : cet objet a disparu.");
+        addRaw(discordId, row.item_id, row.quantity);
+        db.prepare("DELETE FROM dropped_items WHERE id = ?").run(row.id);
+        log(discordId, "recover", row.item_id, row.quantity);
+        return { item: getItem(row.item_id), quantity: row.quantity };
+    });
+}
+
+// Utiliser : nourriture/boisson => 1 unité en moins. Les papiers se montrent (voir showDocument).
+function consume({ discordId, slotId }) {
+    return transaction(() => {
+        const slot = getSlot(discordId, slotId);
+        if (slot.item.use?.kind !== "consume") throw new InventoryError("Cet objet ne s'utilise pas comme ça.");
+        removeFromSlot(slot, 1);
+        log(discordId, "use", slot.item_id, 1);
+        return { item: slot.item, left: slot.quantity - 1 };
+    });
+}
+
+// ---------- Argent liquide ----------
+
+function withdrawCash({ discordId, dollars }) {
+    checkQuantity(dollars);
+    return transaction(() => {
+        bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: true });
+        addRaw(discordId, "argent", dollars);
+        log(discordId, "cash_withdraw", "argent", dollars);
+        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId) };
+    });
+}
+
+function depositCash({ discordId, dollars }) {
+    checkQuantity(dollars);
+    return transaction(() => {
+        const have = countOf(discordId, "argent");
+        removeByItem(discordId, "argent", dollars, `Tu n'as que ${bank.formatMoney(have * 100)} en liquide sur toi.`);
+        bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: false });
+        log(discordId, "cash_deposit", "argent", dollars);
+        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId) };
+    });
+}
+
+// ---------- Staff ----------
+
+function staffAdd({ discordId, itemId, quantity, staffId }) {
+    const item = requireItem(itemId);
+    if (item.document) throw new InventoryError("Les papiers sont créés uniquement par `/personnage`.");
+    return transaction(() => {
+        addRaw(discordId, itemId, quantity, "ce joueur");
+        log(discordId, "staff_add", itemId, quantity, null, staffId);
+        return { item, quantity };
+    });
+}
+
+function staffRemove({ discordId, itemId, quantity, staffId }) {
+    const item = requireItem(itemId);
+    return transaction(() => {
+        removeByItem(discordId, itemId, quantity);
+        log(discordId, "staff_remove", itemId, quantity, null, staffId);
+        return { item, quantity };
+    });
+}
+
+// Vide tout l'inventaire (sauf les papiers) et les objets jetés
+function staffClear({ discordId, staffId }) {
+    return transaction(() => {
+        const slots = getSlots(discordId).filter((s) => !s.item.document);
+        for (const s of slots) db.prepare("DELETE FROM inventory_items WHERE id = ?").run(s.id);
+        db.prepare("DELETE FROM dropped_items WHERE discord_id = ?").run(String(discordId));
+        log(discordId, "staff_clear", "", slots.length, null, staffId);
+        return { removed: slots };
+    });
+}
+
+// ---------- Personnage (/personnage) ----------
+
+const fullName = (c) => `${c.first_name} ${c.last_name}`.trim();
+
+function getCharacter(discordId) {
+    return db.prepare("SELECT * FROM characters WHERE discord_id = ?").get(String(discordId)) || null;
+}
+
+// Crée le personnage, la carte d'identité et le permis. Une seule fois (sauf reset staff).
+function createCharacter({ discordId, firstName, lastName, nationality, sex, birthplace, age, photo }) {
+    return transaction(() => {
+        if (getCharacter(discordId)) {
+            throw new InventoryError("Tu as déjà créé ton personnage. Seul le staff peut le réinitialiser.");
+        }
+        db.prepare(`
+            INSERT INTO characters (discord_id, first_name, last_name, nationality, sex, birthplace, age, photo, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+            String(discordId), firstName, lastName, nationality, sex, birthplace, age, photo || null, Date.now()
+        );
+        // Les papiers ne comptent pas dans la limite : on les ajoute même si l'inventaire est plein
+        const now = Date.now();
+        for (const doc of ["carte_identite", "permis"]) {
+            if (!countOf(discordId, doc)) {
+                db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, 1, ?)")
+                    .run(String(discordId), doc, now);
+            }
+        }
+        // Le téléphone garde le même nom que le personnage
+        if (bank.getPlayer(discordId)) bank.renamePlayer(discordId, firstName, lastName);
+        log(discordId, "character", "", 0);
+        return getCharacter(discordId);
+    });
+}
+
+// Reset staff : le joueur pourra refaire /personnage. Ses papiers disparaissent.
+function resetCharacter({ discordId, staffId }) {
+    return transaction(() => {
+        const character = getCharacter(discordId);
+        if (!character) throw new InventoryError("Ce joueur n'a pas de personnage : il n'y a rien à réinitialiser.");
+        db.prepare("DELETE FROM characters WHERE discord_id = ?").run(String(discordId));
+        db.prepare("DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN ('carte_identite', 'permis')").run(String(discordId));
+        log(discordId, "character_reset", "", 0, null, staffId);
+        return character;
+    });
+}
+
+module.exports = {
+    InventoryError,
+    MAX_SLOTS,
+    MAX_WEIGHT,
+    DROP_MINUTES,
+    formatCount,
+    formatWeight,
+    rowWeight,
+    fullName,
+    getSlots,
+    getSlot,
+    summary,
+    countOf,
+    give,
+    drop,
+    getDrops,
+    cleanupDrops,
+    recover,
+    consume,
+    withdrawCash,
+    depositCash,
+    staffAdd,
+    staffRemove,
+    staffClear,
+    getCharacter,
+    createCharacter,
+    resetCharacter
+};

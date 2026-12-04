@@ -1,0 +1,6 @@
+Icônes des objets de l'inventaire
+---------------------------------
+- Format : PNG 256 x 256 px, fond transparent, objet bien centré (environ 10 % de marge).
+- Nom du fichier = l'id de l'objet dans src/inventory/catalogue.js
+  (ex. pain.png, burger.png, argent.png, carte_identite.png, permis.png, pistolet.png).
+- Sans icône, le bot dessine un rond avec les initiales de l'objet.

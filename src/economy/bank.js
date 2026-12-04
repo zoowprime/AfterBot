@@ -151,6 +151,12 @@ function createPlayer({ discordId, firstName, lastName }) {
     });
 }
 
+// Nouveau nom RP (refait avec /personnage après un reset du personnage)
+function renamePlayer(discordId, firstName, lastName) {
+    db.prepare("UPDATE players SET first_name = ?, last_name = ? WHERE discord_id = ?")
+        .run(String(firstName).trim(), String(lastName).trim(), String(discordId));
+}
+
 // ---------- Réinitialisation du téléphone (comme un nouveau joueur) ----------
 // Efface : numéro, compte Buckme, soldes, historique, connexion au téléphone,
 // place dans une entreprise. Au prochain /telephone : tout est neuf.
@@ -256,6 +262,31 @@ function staffMove({ accountNumber, amountCents, reason, staffId, staffName, cre
         });
         return target;
     });
+}
+
+// ---------- Argent liquide (/argent) ----------
+// Retrait : compte courant => liquide. Dépôt : liquide => compte courant.
+// À appeler DANS une transaction (l'inventaire bouge en même temps).
+function cashMovement({ discordId, amountCents, withdraw }) {
+    checkAmount(amountCents);
+    const me = requirePlayer(discordId);
+    if (!me.buckme_unlocked) throw new BankError("Ton compte Buckme est verrouillé : un banquier doit d'abord l'ouvrir.");
+    const target = { kind: "player", row: me, name: fullName(me) };
+    if (withdraw) {
+        if (amountCents > me.current_balance) {
+            throw new BankError(`Solde insuffisant (${formatMoney(me.current_balance)} sur ton compte).`);
+        }
+    } else {
+        const problem = ceilingError(target, amountCents);
+        if (problem) throw new BankError(problem);
+    }
+    applyMovement(target, withdraw ? -amountCents : amountCents, {
+        type: withdraw ? "staff_debit" : "staff_credit",
+        label: withdraw ? "Retrait d'espèces" : "Dépôt d'espèces",
+        byId: me.discord_id,
+        byName: fullName(me)
+    });
+    return me;
 }
 
 // ---------- Virements (téléphone) ----------
@@ -437,9 +468,11 @@ module.exports = {
     findAccount,
     createPlayer,
     resetPlayer,
+    renamePlayer,
     setBuckmeUnlocked,
     setSavingsUnlocked,
     staffMove,
+    cashMovement,
     transfer,
     depositToSavings,
     createCompany,

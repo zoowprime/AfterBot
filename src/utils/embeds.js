@@ -43,11 +43,12 @@ function logEmbed({ title, color = COLORS.bank, member, fields = [], staff, desc
 }
 
 // Envoie un embed dans le salon de logs (sans jamais faire planter la commande)
-async function sendLog(client, embed) {
+// extra : autres options du message (ex. files pour joindre une image)
+async function sendLog(client, embed, extra = {}) {
     const id = client.config?.channels?.logs;
     if (!id) return;
     const channel = await client.channels.fetch(id).catch(() => null);
-    await channel?.send({ embeds: [embed] }).catch(() => {});
+    await channel?.send({ embeds: [embed], ...extra }).catch(() => {});
 }
 
 // ---------- Réponses éphémères ----------

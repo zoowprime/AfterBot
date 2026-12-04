@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require("discord.js");
 const bank = require("../economy/bank");
 const ui = require("../utils/embeds");
+const inv = require("../inventory/inventory");
 const { createLoginLink, LINK_MINUTES } = require("../api/loginLinks");
 
 // /telephone : le joueur reçoit son téléphone.
@@ -9,13 +10,7 @@ const { createLoginLink, LINK_MINUTES } = require("../api/loginLinks");
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("telephone")
-        .setDescription("📱 Récupère ton AfterPhone : numéro 555, compte Buckme et lien de connexion")
-        .addStringOption(option =>
-            option.setName("prenom").setDescription("👤 Prénom de ton personnage (seulement la première fois)")
-                .setMinLength(2).setMaxLength(20))
-        .addStringOption(option =>
-            option.setName("nom").setDescription("👤 Nom de ton personnage (seulement la première fois)")
-                .setMinLength(2).setMaxLength(20)),
+        .setDescription("📱 Récupère ton AfterPhone : numéro 555, compte Buckme et lien de connexion"),
 
     async execute(interaction) {
         const config = interaction.client.config;
@@ -24,20 +19,19 @@ module.exports = {
         let created = false;
 
         if (!player) {
-            const prenom = interaction.options.getString("prenom");
-            const nom = interaction.options.getString("nom");
-            if (!prenom || !nom) {
+            // Le prénom et le nom viennent du personnage (/personnage)
+            const character = inv.getCharacter(interaction.user.id);
+            if (!character) {
                 return ui.replyPrivate(interaction, ui.info(
                     "📱 Première activation",
-                    "Pour créer ton téléphone, indique le **prénom** et le **nom** de ton personnage.",
-                    [{ name: "✏️ Exemple", value: "`/telephone prenom:Ana nom:Diaz`", inline: false }]
+                    "Crée d'abord ton personnage avec `/personnage` : ton téléphone reprendra son **prénom** et son **nom**."
                 ));
             }
             try {
                 ({ player, created } = bank.createPlayer({
                     discordId: interaction.user.id,
-                    firstName: prenom,
-                    lastName: nom
+                    firstName: character.first_name,
+                    lastName: character.last_name
                 }));
             } catch (error) {
                 if (error instanceof bank.BankError) return ui.replyPrivate(interaction, ui.error(error.message));

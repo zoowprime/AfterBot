@@ -96,7 +96,7 @@ module.exports = {
         await click.update({
             embeds: [ui.success(
                 "♻️ Téléphone réinitialisé",
-                `Le téléphone de ${target} est remis à zéro. Au prochain \`/telephone\`, il choisira un prénom et un nom et recevra un **nouveau numéro** et un **nouveau compte**.`,
+                `Le téléphone de ${target} est remis à zéro. Au prochain \`/telephone\`, il recevra un **nouveau numéro** et un **nouveau compte** (au nom de son personnage).`,
                 [
                     { name: "☎️ Ancien numéro", value: old.phone_number, inline: true },
                     { name: "💸 Argent perdu", value: bank.formatMoney(lostNow), inline: true }

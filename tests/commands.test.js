@@ -69,8 +69,19 @@ const joueur = fakeUser("901", "Joueur");
 
 test("/telephone puis /banque crediter : réponses et logs en embeds verts", async () => {
     const tel = require("../src/commands/telephone");
-    let r = fakeInteraction({ user: joueur, options: { prenom: "Ana", nom: "Diaz" } });
+    // Sans personnage : on demande /personnage d'abord
+    let r = fakeInteraction({ user: joueur });
     await tel.execute(r.interaction);
+    assert.match(embedOf(r.replies[0]).description, /\/personnage/);
+    assert.equal(bank.getPlayer(joueur.id), null);
+
+    require("../src/inventory/inventory").createCharacter({
+        discordId: joueur.id, firstName: "Ana", lastName: "Diaz", nationality: "Américaine",
+        sex: "Femme", birthplace: "Vice City", age: 25, photo: null
+    });
+    r = fakeInteraction({ user: joueur });
+    await tel.execute(r.interaction);
+    assert.equal(bank.fullName(bank.getPlayer(joueur.id)), "Ana Diaz");
     assert.equal(embedOf(r.replies[0]).title, "📱 Ton téléphone est prêt !");
     assert.equal(embedOf(r.logs[0]).color, 0x2ECC71);
     assert.equal(embedOf(r.logs[0]).footer.text, "AfterBot • After Story");
