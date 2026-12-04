@@ -70,7 +70,7 @@ module.exports = {
                     live.emit(target.id, "imperial", {});
                     const fields = [
                         { name: "🪪 Client", value: bank.fullName(player), inline: true },
-                        { name: "🏦 Compte", value: spaced(player.account_number), inline: true },
+                        { name: "👑 Compte Imperial", value: spaced(imperial.getClient(target.id).account_number), inline: true },
                         noteField
                     ];
                     await reply(ui.success("👑 Accès Buck Me Imperial activé", `${target} peut ouvrir l'app.`, [...fields, codeField(sent, code)]));
@@ -112,7 +112,7 @@ module.exports = {
                     );
                     return reply(ui.info(`👑 Dossier Imperial de ${bank.fullName(player)}`, `${target}`, [
                         { name: "📌 Statut", value: imperial.STATUS_LABELS[row?.status || "none"], inline: true },
-                        { name: "🏦 Compte Buckme", value: spaced(player.account_number), inline: true },
+                        { name: "👑 Compte Imperial", value: row?.account_number ? `${spaced(row.account_number)} · ${bank.formatMoney(row.balance)}` : "—", inline: true },
                         { name: "📅 Activé le", value: row ? `${date(row.activated_at)} par ${row.activated_by_name}` : "—", inline: false },
                         { name: "🗂️ Historique", value: history.length ? history.join("\n").slice(0, 1024) : "Aucune intervention", inline: false }
                     ]).setThumbnail(target.displayAvatarURL({ size: 256 })));

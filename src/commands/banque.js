@@ -122,13 +122,14 @@ module.exports = {
                         staffName: interaction.member?.displayName || staff.username,
                         credit
                     });
-                    const balance = account.kind === "player" ? account.row.current_balance : account.row.balance;
-                    const owner = account.kind === "player"
+                    const balance = bank.balanceOf(account);
+                    const owner = account.kind !== "company"
                         ? (target || await client.users.fetch(account.row.discord_id).catch(() => null))
                         : null;
+                    const ownerLabel = { player: "🪪 Titulaire", company: "🏢 Entreprise", imperial: "👑 Client Imperial" }[account.kind];
 
                     const fields = [
-                        { name: account.kind === "player" ? "🪪 Titulaire" : "🏢 Entreprise", value: account.name, inline: true },
+                        { name: ownerLabel, value: account.name, inline: true },
                         { name: "🏦 Compte", value: spaced(account.row.account_number), inline: true },
                         { name: credit ? "💰 Montant déposé" : "💸 Montant retiré", value: `**${money(cents)}**`, inline: false },
                         { name: "📊 Nouveau solde", value: money(balance), inline: true },

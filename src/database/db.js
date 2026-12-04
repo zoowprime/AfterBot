@@ -126,6 +126,17 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_imperial_audit ON imperial_audit(discord_id, at DESC);
 `);
 
+// Compte Imperial du client : SÉPARÉ de son compte Buckme (numéro et solde à lui).
+// Le numéro est donné à l'activation (voir economy/imperial.js).
+const imperialColumns = db.prepare("PRAGMA table_info(imperial_clients)").all().map((c) => c.name);
+if (!imperialColumns.includes("account_number")) {
+    db.exec(`
+        ALTER TABLE imperial_clients ADD COLUMN account_number TEXT;
+        ALTER TABLE imperial_clients ADD COLUMN balance INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_imperial_account ON imperial_clients(account_number);
+    `);
+}
+
 // imperial_unlocked : le client a tapé son code Imperial sur ce téléphone
 const sessionColumns = db.prepare("PRAGMA table_info(sessions)").all().map((c) => c.name);
 if (!sessionColumns.includes("imperial_unlocked")) {

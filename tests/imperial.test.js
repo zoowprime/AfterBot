@@ -129,3 +129,60 @@ test("/imperial activer : code en MP, réponse et log", async () => {
     assert.match(replies[0].embeds[0].toJSON().title, /activé/);
     assert.equal(logs.length, 1);
 });
+
+test("compte Imperial séparé : dépôt banquier, virements dans les deux sens, audit", async () => {
+    const p = bank.createPlayer({ discordId: "I4", firstName: "Léon", lastName: "Gold" }).player;
+    const friend = bank.createPlayer({ discordId: "I5", firstName: "Mia", lastName: "Ray" }).player;
+    bank.setBuckmeUnlocked("I4", true); bank.setBuckmeUnlocked("I5", true);
+    const { code } = imperial.activate({ discordId: "I4", staff });
+    const acc = imperial.getClient("I4").account_number;
+    assert.match(acc, /^\d{10}$/);
+    assert.notEqual(acc, p.account_number);
+
+    // Dépôt du banquier : solde Imperial seulement, avec trace d'audit
+    bank.staffMove({ accountNumber: acc, amountCents: 2_000_000_00, credit: true, staffId: "900", staffName: "Banquier Winchester", reason: "Apport" });
+    assert.equal(imperial.getClient("I4").balance, 2_000_000_00); // pas de plafond Imperial
+    assert.equal(bank.getPlayer("I4").current_balance, 0);
+    const audit = imperial.getHistory("I4")[0];
+    assert.equal(audit.action, "staff_credit");
+    assert.equal(audit.old_value, "0"); assert.equal(audit.new_value, "200000000");
+
+    const c = login("I4");
+    let r = await call(c, "POST", "/api/imperial/transfer", { toAccount: friend.account_number, amountCents: 100 });
+    assert.equal(r.status, 403); // code pas encore tapé
+    await call(c, "POST", "/api/imperial/unlock", { code });
+    r = await call(c, "GET", "/api/imperial");
+    assert.equal(r.body.account.number, acc);
+    assert.equal(r.body.transactions[0].type, "staff_credit");
+
+    r = await call(c, "POST", "/api/imperial/transfer", { toAccount: friend.account_number, amountCents: 1500_00, note: "Dîner" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.account.balance, 2_000_000_00 - 1500_00); // gratuit : aucun frais
+    assert.equal(r.body.transactions[0].counterpart.name, "Mia Ray");
+    assert.equal(bank.getPlayer("I5").current_balance, 1500_00);
+
+    // Vers son propre compte Buckme : opération distincte, bien tracée
+    r = await call(c, "POST", "/api/imperial/transfer", { toAccount: p.account_number, amountCents: 100_00 });
+    assert.equal(r.status, 200);
+    assert.equal(bank.getPlayer("I4").current_balance, 100_00);
+
+    r = await call(c, "POST", "/api/imperial/transfer", { toAccount: friend.account_number, amountCents: 999_999_999_00 });
+    assert.equal(r.status, 400);
+
+    // Buckme -> Imperial
+    bank.transfer({ discordId: "I5", toAccount: acc, amountCents: 500_00 });
+    assert.equal(imperial.getClient("I4").balance, 2_000_000_00 - 1500_00 - 100_00 + 500_00);
+    const found = bank.findAccount(acc);
+    assert.equal(found.kind, "imperial"); assert.equal(found.name, "Léon Gold");
+
+    // Reset refusé tant qu'il reste de l'argent sur le compte Imperial
+    assert.throws(() => bank.resetPlayer("I4"), /Buck Me Imperial/);
+
+    // Suspendu : plus de virement sortant
+    imperial.changeStatus({ discordId: "I4", action: "suspend", staff });
+    r = await call(c, "POST", "/api/imperial/transfer", { toAccount: friend.account_number, amountCents: 100 });
+    assert.equal(r.status, 403);
+    // Révoqué : ne reçoit plus rien
+    imperial.changeStatus({ discordId: "I4", action: "revoke", staff });
+    assert.throws(() => bank.transfer({ discordId: "I5", toAccount: acc, amountCents: 100 }), /clôturé/);
+});

@@ -403,8 +403,26 @@ function createApiServer(client) {
                 holder: bank.fullName(p),
                 activatedAt: client.activated_at,
                 advisor: client.activated_by_name
-            }
+            },
+            // Compte Imperial, séparé du compte Buckme
+            account: {
+                number: client.account_number,
+                balance: client.balance,
+                bank: "Winchester Bank"
+            },
+            transactions: imperial.getAccountTransactions(p.discord_id).map(txOut)
         };
+    }
+
+    // Les actions Imperial demandent un accès actif ET le code tapé sur ce téléphone
+    function imperialOpen(req, res, next) {
+        if (imperial.getStatus(req.player.discord_id) !== "active") {
+            return res.status(403).json({ error: "Votre accès Buck Me Imperial n'est pas actif." });
+        }
+        if (!req.session.imperial_unlocked) {
+            return res.status(403).json({ error: "Tapez d'abord votre code d'accès." });
+        }
+        next();
     }
 
     app.get("/api/imperial", auth, (req, res) => {
@@ -423,6 +441,14 @@ function createApiServer(client) {
         }
         db.prepare("UPDATE sessions SET imperial_unlocked = 1 WHERE token_hash = ?").run(req.session.token_hash);
         req.session.imperial_unlocked = 1;
+        res.json(imperialOut(req));
+    }));
+
+    // Virement gratuit depuis le compte Imperial vers n'importe quel compte
+    app.post("/api/imperial/transfer", auth, imperialOpen, handle((req, res) => {
+        const { toAccount, amountCents, note } = req.body || {};
+        bank.transfer({ discordId: req.player.discord_id, fromImperial: true, toAccount, amountCents, note });
+        notifyAccount(toAccount);
         res.json(imperialOut(req));
     }));
 

@@ -27,15 +27,19 @@ const ACTION_LABELS = {
     suspend: "Suspension",
     reactivate: "Réactivation",
     revoke: "Révocation",
-    new_code: "Nouveau code"
+    new_code: "Nouveau code",
+    staff_credit: "Dépôt par le banquier",
+    staff_debit: "Retrait par le banquier"
 };
 
 const q = {
     client: db.prepare("SELECT * FROM imperial_clients WHERE discord_id = ?"),
     insertClient: db.prepare(`
         INSERT INTO imperial_clients
-            (discord_id, status, access_code_hash, activated_at, activated_by_id, activated_by_name, updated_at)
-        VALUES (?, 'active', ?, ?, ?, ?, ?)`),
+            (discord_id, status, access_code_hash, activated_at, activated_by_id, activated_by_name, updated_at, account_number)
+        VALUES (?, 'active', ?, ?, ?, ?, ?, ?)`),
+    withoutAccount: db.prepare("SELECT discord_id FROM imperial_clients WHERE account_number IS NULL"),
+    setAccount: db.prepare("UPDATE imperial_clients SET account_number = ? WHERE discord_id = ?"),
     setStatus: db.prepare("UPDATE imperial_clients SET status = ?, updated_at = ? WHERE discord_id = ?"),
     setCode: db.prepare("UPDATE imperial_clients SET access_code_hash = ?, updated_at = ? WHERE discord_id = ?"),
     lockSessions: db.prepare("UPDATE sessions SET imperial_unlocked = 0 WHERE discord_id = ?"),
@@ -61,6 +65,9 @@ function checkCode(code, stored) {
     const test = crypto.scryptSync(String(code), salt, 32);
     return crypto.timingSafeEqual(test, Buffer.from(hash, "hex"));
 }
+
+// Clients activés avant l'arrivée des comptes Imperial : on leur en donne un
+for (const row of q.withoutAccount.all()) q.setAccount.run(bank.newAccountNumber(), row.discord_id);
 
 function getClient(discordId) {
     return q.client.get(String(discordId)) || null;
@@ -94,7 +101,8 @@ function activate({ discordId, staff, note }) {
         if (existing?.status === "revoked") throw new BankError("L'accès de ce client a été révoqué définitivement.");
         const code = randomCode();
         const now = Date.now();
-        q.insertClient.run(player.discord_id, hashCode(code), now, String(staff.id), String(staff.name || ""), now);
+        // Nouveau compte Imperial, séparé du compte Buckme (son propre numéro, solde à 0)
+        q.insertClient.run(player.discord_id, hashCode(code), now, String(staff.id), String(staff.name || ""), now, bank.newAccountNumber());
         writeAudit({ staff, action: "activate", player, oldValue: "none", newValue: "active", note });
         return { player, client: getClient(discordId), code };
     });
@@ -145,6 +153,12 @@ function verifyCode(discordId, code) {
     return checkCode(code, client.access_code_hash);
 }
 
+// Historique du compte Imperial (le plus récent d'abord)
+function getAccountTransactions(discordId, limit = 300) {
+    const client = getClient(discordId);
+    return client?.account_number ? bank.getTransactions(client.account_number, "imperial", limit) : [];
+}
+
 function getHistory(discordId, limit = 15) {
     return q.history.all(String(discordId), limit);
 }
@@ -158,5 +172,6 @@ module.exports = {
     changeStatus,
     newCode,
     verifyCode,
-    getHistory
+    getHistory,
+    getAccountTransactions
 };
