@@ -9,3 +9,6 @@ database/*.sqlite3
 database/*.db-wal
 database/*.db-shm
 database/media/
+
+# Captures de référence pour les icônes (privées, jamais publiées)
+references/
