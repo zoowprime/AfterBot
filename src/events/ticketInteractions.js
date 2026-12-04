@@ -250,7 +250,8 @@ module.exports = {
         // BOUTONS
         // ================================
 
-        if (!interaction.isButton()) return;
+        // Seulement les boutons des tickets (les autres commandes gèrent les leurs)
+        if (!interaction.isButton() || !interaction.customId.startsWith("ticket_")) return;
 
         const channel = interaction.channel;
         const topic = channel?.topic || "";

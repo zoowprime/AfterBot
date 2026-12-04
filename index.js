@@ -10,6 +10,7 @@ const {
 } = require("discord.js");
 
 const config = require("./src/config");
+const ui = require("./src/utils/embeds");
 
 if (!config.discord.token || !config.discord.clientId || !config.discord.guildId) {
     console.error("❌ Configuration Discord incomplète dans le fichier .env.");
@@ -133,10 +134,7 @@ client.on("interactionCreate", async (interaction) => {
     const command = client.commands.get(interaction.commandName);
 
     if (!command) {
-        return interaction.reply({
-            content: "❌ Cette commande n'est pas reconnue.",
-            ephemeral: true
-        });
+        return ui.replyPrivate(interaction, ui.error("Cette commande n'est pas reconnue."));
     }
 
     try {
@@ -144,16 +142,10 @@ client.on("interactionCreate", async (interaction) => {
     } catch (error) {
         console.error(`Erreur sur /${interaction.commandName} :`, error);
 
-        const message = {
-            content: "❌ Une erreur est survenue lors de l'exécution de cette commande.",
-            ephemeral: true
-        };
-
-        if (interaction.replied || interaction.deferred) {
-            await interaction.followUp(message);
-        } else {
-            await interaction.reply(message);
-        }
+        await ui.replyPrivate(
+            interaction,
+            ui.error("Une erreur inattendue est survenue. Réessaie, et préviens le staff si ça continue.", "❌ Oups…")
+        ).catch(() => {});
     }
 });
 

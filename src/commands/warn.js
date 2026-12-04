@@ -7,17 +7,17 @@ const {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("warn")
-        .setDescription("Avertit un membre du serveur.")
+        .setDescription("⚠️ Avertit un membre (Warn 1 → Warn 2 → expulsion au 3e)")
         .addUserOption(option =>
             option
                 .setName("membre")
-                .setDescription("Le membre à avertir.")
+                .setDescription("👤 Le membre à avertir")
                 .setRequired(true)
         )
         .addStringOption(option =>
             option
                 .setName("motif")
-                .setDescription("Le motif de l'avertissement.")
+                .setDescription("📝 Le motif de l'avertissement (envoyé au membre)")
                 .setRequired(true)
         ),
 
@@ -30,15 +30,15 @@ module.exports = {
 
         if (!membre) {
             return interaction.reply({
-                content: "❌ Ce membre est introuvable sur le serveur.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre est introuvable sur le serveur.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (user.bot) {
             return interaction.reply({
-                content: "❌ Les bots ne peuvent pas recevoir d'avertissement.",
-                ephemeral: true
+                embeds: [ui.error("Les bots ne peuvent pas recevoir d'avertissement.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -100,8 +100,11 @@ module.exports = {
                 await membre.roles.add(roleWarn1);
 
                 await interaction.reply({
-                    content: `⚠️ ${user} reçoit son **Warn 1**.\n📝 Motif : ${motif}`,
-                    ephemeral: true
+                    embeds: [ui.success("⚠️ Warn 1 attribué", "Premier avertissement. Au 3e, le membre est expulsé.", [
+                        { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                        { name: "📝 Motif", value: motif, inline: false }
+                    ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
@@ -111,8 +114,11 @@ module.exports = {
                 await membre.roles.add(roleWarn2);
 
                 await interaction.reply({
-                    content: `⚠️ ${user} reçoit son **Warn 2**.\n📝 Motif : ${motif}`,
-                    ephemeral: true
+                    embeds: [ui.success("⚠️ Warn 2 attribué", "Deuxième avertissement. Au prochain, le membre est expulsé.", [
+                        { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                        { name: "📝 Motif", value: motif, inline: false }
+                    ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                    flags: MessageFlags.Ephemeral
                 });
             }
 
@@ -120,8 +126,8 @@ module.exports = {
             else if (action === "kick") {
                 if (!membre.kickable) {
                     return interaction.reply({
-                        content: "❌ AfterBot ne peut pas expulser ce membre. Vérifie la hiérarchie des rôles.",
-                        ephemeral: true
+                        embeds: [ui.error("AfterBot ne peut pas expulser ce membre. Vérifie la hiérarchie des rôles.")],
+                        flags: MessageFlags.Ephemeral
                     });
                 }
 
@@ -132,8 +138,11 @@ module.exports = {
                 await membre.kick(`Warn 3 | ${motif} | Staff : ${interaction.user.tag}`);
 
                 await interaction.reply({
-                    content: `⛔ ${user.tag} a été expulsé du serveur suite à son **Warn 3**.\n📝 Motif : ${motif}`,
-                    ephemeral: true
+                    embeds: [ui.success("⛔ Warn 3 : membre expulsé", "Troisième avertissement : le membre a été expulsé du serveur.", [
+                        { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                        { name: "📝 Motif", value: motif, inline: false }
+                    ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                    flags: MessageFlags.Ephemeral
                 });
 
                 return;
@@ -149,8 +158,8 @@ module.exports = {
 
             if (!interaction.replied && !interaction.deferred) {
                 await interaction.reply({
-                    content: "❌ Une erreur est survenue lors de l'exécution du warn.",
-                    ephemeral: true
+                    embeds: [ui.error("Une erreur est survenue lors de l'exécution du warn.")],
+                    flags: MessageFlags.Ephemeral
                 });
             }
         }

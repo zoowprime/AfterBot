@@ -7,17 +7,17 @@ const {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("kick")
-        .setDescription("Expulse un membre du serveur.")
+        .setDescription("👢 Expulse un membre du serveur (il pourra revenir)")
         .addUserOption(option =>
             option
                 .setName("membre")
-                .setDescription("Le membre à expulser.")
+                .setDescription("👤 Le membre à expulser")
                 .setRequired(true)
         )
         .addStringOption(option =>
             option
                 .setName("motif")
-                .setDescription("Le motif de l'expulsion.")
+                .setDescription("📝 Le motif de l'expulsion (envoyé au membre)")
                 .setRequired(true)
         ),
 
@@ -31,22 +31,22 @@ module.exports = {
 
         if (!membre) {
             return interaction.reply({
-                content: "❌ Ce membre est introuvable sur le serveur.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre est introuvable sur le serveur.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (user.bot) {
             return interaction.reply({
-                content: "❌ Cette commande ne peut pas être utilisée sur un bot.",
-                ephemeral: true
+                embeds: [ui.error("Cette commande ne peut pas être utilisée sur un bot.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (!membre.kickable) {
             return interaction.reply({
-                content: "❌ AfterBot ne peut pas expulser ce membre. Vérifie la hiérarchie des rôles.",
-                ephemeral: true
+                embeds: [ui.error("AfterBot ne peut pas expulser ce membre. Vérifie la hiérarchie des rôles.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -87,8 +87,11 @@ module.exports = {
 
             // Confirmation
             await interaction.reply({
-                content: `👢 **${user.tag}** a été expulsé du serveur.\n📝 Motif : ${motif}`,
-                ephemeral: true
+                embeds: [ui.success("👢 Membre expulsé", "Le membre a été expulsé du serveur et prévenu en MP si possible.", [
+                    { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                    { name: "📝 Motif", value: motif, inline: false }
+                ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                flags: MessageFlags.Ephemeral
             });
 
         } catch (error) {
@@ -96,8 +99,8 @@ module.exports = {
 
             if (!interaction.replied && !interaction.deferred) {
                 await interaction.reply({
-                    content: "❌ Une erreur est survenue lors de l'expulsion du membre.",
-                    ephemeral: true
+                    embeds: [ui.error("Une erreur est survenue lors de l'expulsion du membre.")],
+                    flags: MessageFlags.Ephemeral
                 });
             }
         }

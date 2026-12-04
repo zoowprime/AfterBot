@@ -7,17 +7,17 @@ const {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("ban")
-        .setDescription("Bannit un membre du serveur.")
+        .setDescription("🔨 Bannit définitivement un membre du serveur")
         .addUserOption(option =>
             option
                 .setName("membre")
-                .setDescription("Le membre à bannir.")
+                .setDescription("👤 Le membre à bannir")
                 .setRequired(true)
         )
         .addStringOption(option =>
             option
                 .setName("motif")
-                .setDescription("Le motif du bannissement.")
+                .setDescription("📝 Le motif du bannissement (envoyé au membre)")
                 .setRequired(true)
         ),
 
@@ -31,22 +31,22 @@ module.exports = {
 
         if (!membre) {
             return interaction.reply({
-                content: "❌ Ce membre est introuvable sur le serveur.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre est introuvable sur le serveur.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (user.bot) {
             return interaction.reply({
-                content: "❌ Cette commande ne peut pas être utilisée sur un bot.",
-                ephemeral: true
+                embeds: [ui.error("Cette commande ne peut pas être utilisée sur un bot.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (!membre.bannable) {
             return interaction.reply({
-                content: "❌ AfterBot ne peut pas bannir ce membre. Vérifie la hiérarchie des rôles.",
-                ephemeral: true
+                embeds: [ui.error("AfterBot ne peut pas bannir ce membre. Vérifie la hiérarchie des rôles.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -89,8 +89,11 @@ module.exports = {
 
             // Confirmation
             await interaction.reply({
-                content: `🔨 **${user.tag}** a été banni du serveur.\n📝 Motif : ${motif}`,
-                ephemeral: true
+                embeds: [ui.success("🔨 Membre banni", "Le membre a été banni du serveur et prévenu en MP si possible.", [
+                    { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                    { name: "📝 Motif", value: motif, inline: false }
+                ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                flags: MessageFlags.Ephemeral
             });
 
         } catch (error) {
@@ -98,8 +101,8 @@ module.exports = {
 
             if (!interaction.replied && !interaction.deferred) {
                 await interaction.reply({
-                    content: "❌ Une erreur est survenue lors du bannissement du membre.",
-                    ephemeral: true
+                    embeds: [ui.error("Une erreur est survenue lors du bannissement du membre.")],
+                    flags: MessageFlags.Ephemeral
                 });
             }
         }

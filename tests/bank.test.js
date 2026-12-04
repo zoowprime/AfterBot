@@ -91,3 +91,34 @@ test("Buckme Pro : code, membres, virements", () => {
     const regen = bank.regenerateCode(company.account_number);
     assert.ok(bank.verifyAccessCode(company.id, regen.code));
 });
+
+test("reset du téléphone : tout est effacé, comme un nouveau joueur", () => {
+    const { db } = require("../src/database/db");
+    // Le patron ne peut pas être réinitialisé
+    assert.throws(() => bank.resetPlayer(A), /patron/);
+    assert.throws(() => bank.resetPlayer("inconnu"), /rien à réinitialiser/);
+
+    // C : membre d'une entreprise, avec de l'argent, une session et un historique
+    const company = bank.getCompanyFor(A).company;
+    bank.addMember({ bossId: A, phone: bank.getPlayer(C).phone_number });
+    db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES ('h', ?, ?)").run(C, Date.now() + 60000);
+    const old = bank.getPlayer(C);
+    assert.ok(old.current_balance > 0);
+
+    const { player, company: left } = bank.resetPlayer(C);
+    assert.equal(player.account_number, old.account_number);
+    assert.equal(left.id, company.id);
+    assert.equal(bank.getPlayer(C), null);
+    assert.equal(bank.getCompanyFor(C), null);
+    assert.equal(bank.getTransactions(old.account_number, "current").length, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE discord_id = ?").get(C).n, 0);
+    assert.equal(bank.findAccount(old.account_number), null);
+
+    // Nouveau /telephone : nouveau compte, 0 $, Buckme verrouillé
+    const again = bank.createPlayer({ discordId: C, firstName: "Neo", lastName: "Roy" });
+    assert.ok(again.created);
+    assert.notEqual(again.player.account_number, old.account_number);
+    assert.equal(again.player.current_balance, 0);
+    assert.equal(again.player.savings_balance, 0);
+    assert.equal(again.player.buckme_unlocked, 0);
+});

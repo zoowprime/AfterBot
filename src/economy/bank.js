@@ -151,6 +151,29 @@ function createPlayer({ discordId, firstName, lastName }) {
     });
 }
 
+// ---------- Réinitialisation du téléphone (comme un nouveau joueur) ----------
+// Efface : numéro, compte Buckme, soldes, historique, connexion au téléphone,
+// place dans une entreprise. Au prochain /telephone : tout est neuf.
+// Refusé si le joueur est patron (l'argent de l'entreprise serait perdu).
+function resetPlayer(discordId) {
+    return transaction(() => {
+        const id = String(discordId);
+        const player = getPlayer(id);
+        if (!player) throw new BankError("Ce joueur n'a pas de téléphone : il n'y a rien à réinitialiser.");
+        const owned = q.companyByOwner.get(id);
+        if (owned) {
+            throw new BankError(`Ce joueur est patron de l'entreprise « ${owned.name} ». Son téléphone ne peut pas être réinitialisé tant qu'il possède une entreprise.`);
+        }
+        const company = q.companyOfMember.get(id) || null;
+
+        db.prepare("DELETE FROM company_members WHERE discord_id = ?").run(id);
+        db.prepare("DELETE FROM transactions WHERE account_number = ?").run(player.account_number);
+        db.prepare("DELETE FROM sessions WHERE discord_id = ?").run(id);
+        db.prepare("DELETE FROM players WHERE discord_id = ?").run(id);
+        return { player, company };
+    });
+}
+
 // ---------- Commandes du banquier ----------
 
 function requirePlayer(discordId) {
@@ -413,6 +436,7 @@ module.exports = {
     getTransactions,
     findAccount,
     createPlayer,
+    resetPlayer,
     setBuckmeUnlocked,
     setSavingsUnlocked,
     staffMove,

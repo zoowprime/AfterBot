@@ -19,17 +19,17 @@ const durations = {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("mute")
-        .setDescription("Mute temporairement un membre.")
+        .setDescription("🔇 Rend un membre muet pendant une durée choisie")
         .addUserOption(option =>
             option
                 .setName("membre")
-                .setDescription("Le membre à mute.")
+                .setDescription("👤 Le membre à rendre muet")
                 .setRequired(true)
         )
         .addStringOption(option =>
             option
                 .setName("durée")
-                .setDescription("La durée du mute.")
+                .setDescription("⏱️ Combien de temps dure le mute")
                 .setRequired(true)
                 .addChoices(
                     { name: "10 minutes", value: "10 minutes" },
@@ -46,7 +46,7 @@ module.exports = {
         .addStringOption(option =>
             option
                 .setName("motif")
-                .setDescription("Le motif du mute.")
+                .setDescription("📝 Le motif du mute (envoyé au membre)")
                 .setRequired(true)
         ),
 
@@ -61,29 +61,29 @@ module.exports = {
 
         if (!membre) {
             return interaction.reply({
-                content: "❌ Ce membre est introuvable sur le serveur.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre est introuvable sur le serveur.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (user.bot) {
             return interaction.reply({
-                content: "❌ Les bots ne peuvent pas être mute via cette commande.",
-                ephemeral: true
+                embeds: [ui.error("Les bots ne peuvent pas être mute via cette commande.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (membre.communicationDisabledUntilTimestamp > Date.now()) {
             return interaction.reply({
-                content: "❌ Ce membre est déjà mute.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre est déjà mute.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (!membre.moderatable) {
             return interaction.reply({
-                content: "❌ AfterBot ne peut pas mute ce membre. Vérifie la hiérarchie des rôles.",
-                ephemeral: true
+                embeds: [ui.error("AfterBot ne peut pas mute ce membre. Vérifie la hiérarchie des rôles.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -125,8 +125,13 @@ module.exports = {
 
             // Confirmation staff
             await interaction.reply({
-                content: `🔇 ${user} a été mute pour **${dureeChoisie}**.\n📝 Motif : ${motif}`,
-                ephemeral: true
+                embeds: [ui.success("🔇 Membre rendu muet", "Le membre ne peut plus écrire ni parler jusqu'à la fin du mute.", [
+                    { name: "👤 Membre", value: ui.memberLine(user), inline: false },
+                    { name: "⏱️ Durée", value: dureeChoisie, inline: true },
+                    { name: "📅 Fin prévue", value: `<t:${Math.floor(finMute.getTime() / 1000)}:R>`, inline: true },
+                    { name: "📝 Motif", value: motif, inline: false }
+                ]).setThumbnail(user.displayAvatarURL({ size: 256 }))],
+                flags: MessageFlags.Ephemeral
             });
 
             // Logs
@@ -139,8 +144,8 @@ module.exports = {
 
             if (!interaction.replied && !interaction.deferred) {
                 await interaction.reply({
-                    content: "❌ Une erreur est survenue lors du mute.",
-                    ephemeral: true
+                    embeds: [ui.error("Une erreur est survenue lors du mute.")],
+                    flags: MessageFlags.Ephemeral
                 });
             }
         }

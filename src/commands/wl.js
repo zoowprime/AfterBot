@@ -6,17 +6,17 @@ const {
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("wl")
-        .setDescription("Attribue la whitelist à un membre.")
+        .setDescription("📜 Ajoute un membre à la whitelist d'After Story")
         .addUserOption(option =>
             option
                 .setName("membre")
-                .setDescription("Le membre à whitelist.")
+                .setDescription("👤 Le membre à whitelist")
                 .setRequired(true)
         )
         .addStringOption(option =>
             option
                 .setName("type")
-                .setDescription("Le type de whitelist attribué.")
+                .setDescription("🏷️ Légale ou illégale")
                 .setRequired(true)
                 .addChoices(
                     { name: "Whitelist légale", value: "Whitelist légale" },
@@ -26,13 +26,13 @@ module.exports = {
         .addStringOption(option =>
             option
                 .setName("informations")
-                .setDescription("Informations complémentaires.")
+                .setDescription("ℹ️ Informations complémentaires (facultatif)")
                 .setRequired(false)
         )
         .addUserOption(option =>
             option
                 .setName("parrain")
-                .setDescription("Le membre ayant parrainé le joueur.")
+                .setDescription("🤝 Le membre qui l'a parrainé (facultatif)")
                 .setRequired(false)
         ),
 
@@ -51,22 +51,22 @@ module.exports = {
         // Vérification du membre
         if (!joueur || !joueur.manageable) {
             return interaction.reply({
-                content: "❌ Ce membre ne peut pas être modifié par AfterBot.",
-                ephemeral: true
+                embeds: [ui.error("Ce membre ne peut pas être modifié par AfterBot.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (joueur.user.bot) {
             return interaction.reply({
-                content: "❌ Les bots ne peuvent pas recevoir de whitelist.",
-                ephemeral: true
+                embeds: [ui.error("Les bots ne peuvent pas recevoir de whitelist.")],
+                flags: MessageFlags.Ephemeral
             });
         }
 
         if (joueur.roles.cache.has(roleWhitelist)) {
             return interaction.reply({
-                content: `❌ ${joueur} possède déjà le rôle Whitelist.`,
-                ephemeral: true
+                embeds: [ui.error(`${joueur} possède déjà le rôle Whitelist.`)],
+                flags: MessageFlags.Ephemeral
             });
         }
 
@@ -180,8 +180,8 @@ module.exports = {
 
             if (!interaction.replied && !interaction.deferred) {
                 await interaction.reply({
-                    content: "❌ Une erreur est survenue lors de l'attribution de la whitelist.",
-                    ephemeral: true
+                    embeds: [ui.error("Une erreur est survenue lors de l'attribution de la whitelist.")],
+                    flags: MessageFlags.Ephemeral
                 });
             }
         }
