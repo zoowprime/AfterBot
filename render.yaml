@@ -24,3 +24,10 @@ services:
         sync: false
       - key: GUILD_ID
         sync: false
+      # Facultatif : serveur TURN pour les appels (réseaux 4G stricts)
+      - key: TURN_URLS
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false

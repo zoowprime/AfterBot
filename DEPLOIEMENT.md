@@ -46,3 +46,21 @@ Deux services :
 6. Important : n'allume pas le bot en même temps sur ton PC et sur Render (il répondrait deux fois).
 
 La base de données (`/var/data/afterbot.db`) est sur le disque Render : elle survit aux redémarrages.
+
+## Apps entre joueurs (Messages, appels, AirDrop, Snapmatic)
+
+Tout passe par le même serveur, rien à configurer en plus :
+
+- **Temps réel** : chaque téléphone ouvert garde une requête `/api/live` en attente ;
+  le serveur y répond dès qu'un message, un appel, un AirDrop ou une activité Snapmatic arrive.
+- **Messages** : discussions à deux et groupes, par numéro 555-XXXX (seul le créateur d'un groupe retire quelqu'un).
+- **Appels** : la voix passe directement d'un navigateur à l'autre (WebRTC). Le joueur appelé doit avoir
+  son téléphone ouvert (sinon « Injoignable » + appel manqué). Le navigateur demande l'accès au micro.
+  Sur certains réseaux 4G stricts, la voix peut ne pas passer sans serveur TURN : variables
+  `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` (facultatives, service payant ou auto-hébergé).
+- **AirDrop** : envoie une fiche contact à un numéro.
+- **Snapmatic** : photos/vidéos rangées sur le disque Render (`/var/data/media`, photo max 6 Mo,
+  vidéo max 60 Mo / 30 s). Stories et notes effacées après 24 h, instantanés effacés une fois vus.
+  Six comptes PNJ (`src/phone/npc.js`) aiment, commentent (selon le sujet de la légende) et suivent les joueurs.
+  Pour ajouter des phrases ou un PNJ : compléter les listes de `npc.js`.
+- `/reset-telephone` efface aussi les messages, appels, AirDrop et le compte Snapmatic du joueur.

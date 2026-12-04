@@ -13,6 +13,12 @@ const express = require("express");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const { useLoginLink } = require("./loginLinks");
+const live = require("./live");
+const { PhoneError } = require("../phone/common");
+const { registerMessagesRoutes } = require("../phone/messages");
+const { registerCallRoutes } = require("../phone/calls");
+const { registerMediaRoutes } = require("../phone/media");
+const { registerSnapRoutes } = require("../phone/snapmatic");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -84,7 +90,8 @@ function createApiServer(client) {
     const app = express();
     app.set("trust proxy", 1);
     app.disable("x-powered-by");
-    app.use(express.json({ limit: "20kb" }));
+    // 512 ko : fiches AirDrop et photos de profil (les photos/vidéos passent par /api/media)
+    app.use(express.json({ limit: "512kb" }));
     // Jamais de cache sur les réponses du serveur (sessions, soldes…)
     app.use((req, res, next) => {
         res.setHeader("Cache-Control", "no-store");
@@ -125,6 +132,9 @@ function createApiServer(client) {
         } catch (error) {
             if (error instanceof bank.BankError) {
                 return res.status(400).json({ error: error.message });
+            }
+            if (error instanceof PhoneError) {
+                return res.status(error.status).json({ error: error.message });
             }
             console.error("❌ Erreur API :", error);
             res.status(500).json({ error: "Erreur du serveur, réessayez." });
@@ -230,6 +240,18 @@ function createApiServer(client) {
 
     // ---------- Buckme ----------
 
+    // Le téléphone qui reçoit un virement se met à jour tout de suite
+    function notifyAccount(accountNumber) {
+        const found = bank.findAccount(accountNumber);
+        if (!found) return;
+        if (found.kind === "company") {
+            const c = found.row;
+            live.emit([c.owner_id, ...bank.getMembers(c.id).map((m) => m.discord_id)], "bank", {});
+        } else if (found.row.discord_id) {
+            live.emit(found.row.discord_id, "bank", {});
+        }
+    }
+
     function buckmeOut(p) {
         return {
             accountNumber: p.account_number,
@@ -258,6 +280,7 @@ function createApiServer(client) {
     app.post("/api/buckme/transfer", auth, handle((req, res) => {
         const { toAccount, amountCents, note } = req.body || {};
         bank.transfer({ discordId: req.player.discord_id, toAccount, amountCents, note });
+        notifyAccount(toAccount);
         res.json(buckmeOut(bank.getPlayer(req.player.discord_id)));
     }));
 
@@ -344,6 +367,7 @@ function createApiServer(client) {
     app.post("/api/pro/transfer", auth, proOpen, handle((req, res) => {
         const { toAccount, amountCents, note } = req.body || {};
         bank.transfer({ discordId: req.player.discord_id, fromCompany: true, toAccount, amountCents, note });
+        notifyAccount(toAccount);
         res.json(proOut(req));
     }));
 
@@ -357,8 +381,26 @@ function createApiServer(client) {
         res.json(proOut(req));
     }));
 
+    // ---------- Apps entre joueurs ----------
+
+    const tools = { auth, handle };
+    live.registerLiveRoutes(app, tools);
+    registerMessagesRoutes(app, tools);
+    registerCallRoutes(app, tools);
+    registerMediaRoutes(app, tools);
+    registerSnapRoutes(app, tools);
+
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));
+
+    // Fichier trop lourd ou JSON illisible : réponse claire au lieu d'une page d'erreur
+    app.use((error, req, res, next) => {
+        if (res.headersSent) return next(error);
+        if (error.type === "entity.too.large") return res.status(413).json({ error: "Fichier trop lourd." });
+        if (error.type === "entity.parse.failed") return res.status(400).json({ error: "Requête illisible." });
+        console.error("❌ Erreur API :", error);
+        res.status(500).json({ error: "Erreur du serveur, réessayez." });
+    });
 
     return app;
 }

@@ -1,0 +1,320 @@
+// =========================================
+// APP MESSAGES — discussions entre joueurs (à deux ou en groupe)
+// -----------------------------------------
+// Les joueurs sont reconnus par leur numéro 555-XXXX.
+// Chaque nouveau message est envoyé en direct aux membres (live.js).
+// =========================================
+
+const { db, transaction } = require("../database/db");
+const { emit } = require("../api/live");
+const { PhoneError, normalizeNumber, playerByNumber, cleanText } = require("./common");
+
+const TEXT_MAX = 2000;
+const NAME_MAX = 40;
+const GROUP_MAX = 30;
+const HISTORY = 300;
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS chats (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        type        TEXT NOT NULL,              -- direct | group
+        name        TEXT NOT NULL DEFAULT '',
+        direct_key  TEXT UNIQUE,                -- « idA:idB » pour une discussion à deux
+        created_by  TEXT,
+        created_at  INTEGER NOT NULL,
+        updated_at  INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS chat_members (
+        chat_id     INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        discord_id  TEXT NOT NULL REFERENCES players(discord_id) ON DELETE CASCADE,
+        joined_at   INTEGER NOT NULL,
+        last_read   INTEGER NOT NULL DEFAULT 0,
+        hidden      INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (chat_id, discord_id)
+    );
+    CREATE TABLE IF NOT EXISTS chat_messages (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        chat_id     INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+        sender_id   TEXT REFERENCES players(discord_id) ON DELETE CASCADE,
+        body        TEXT NOT NULL DEFAULT '',
+        event       TEXT,                       -- message système (JSON)
+        at          INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_chat_messages ON chat_messages(chat_id, id);
+    CREATE INDEX IF NOT EXISTS idx_chat_members_player ON chat_members(discord_id);
+`);
+
+const q = {
+    chat: db.prepare("SELECT * FROM chats WHERE id = ?"),
+    member: db.prepare("SELECT * FROM chat_members WHERE chat_id = ? AND discord_id = ?"),
+    members: db.prepare(`
+        SELECT m.*, p.phone_number FROM chat_members m
+        JOIN players p ON p.discord_id = m.discord_id
+        WHERE m.chat_id = ? ORDER BY m.joined_at`),
+    myChats: db.prepare(`
+        SELECT c.* FROM chats c JOIN chat_members m ON m.chat_id = c.id
+        WHERE m.discord_id = ? AND m.hidden = 0 ORDER BY c.updated_at DESC`),
+    messages: db.prepare(`
+        SELECT * FROM (
+            SELECT msg.*, p.phone_number AS sender_number FROM chat_messages msg
+            LEFT JOIN players p ON p.discord_id = msg.sender_id
+            WHERE msg.chat_id = ? AND msg.id > ? ORDER BY msg.id DESC LIMIT ${HISTORY}
+        ) ORDER BY id`),
+    unread: db.prepare(`
+        SELECT COUNT(*) AS n FROM chat_messages
+        WHERE chat_id = ? AND id > ? AND (sender_id IS NULL OR sender_id != ?)`),
+    directByKey: db.prepare("SELECT * FROM chats WHERE direct_key = ?"),
+    insertChat: db.prepare("INSERT INTO chats (type, name, direct_key, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"),
+    insertMember: db.prepare("INSERT OR IGNORE INTO chat_members (chat_id, discord_id, joined_at) VALUES (?, ?, ?)"),
+    insertMessage: db.prepare("INSERT INTO chat_messages (chat_id, sender_id, body, event, at) VALUES (?, ?, ?, ?, ?)"),
+    touch: db.prepare("UPDATE chats SET updated_at = ? WHERE id = ?"),
+    unhide: db.prepare("UPDATE chat_members SET hidden = 0 WHERE chat_id = ?"),
+    read: db.prepare("UPDATE chat_members SET last_read = MAX(last_read, ?) WHERE chat_id = ? AND discord_id = ?"),
+    lastId: db.prepare("SELECT MAX(id) AS id FROM chat_messages WHERE chat_id = ?")
+};
+
+const numberOf = (discordId) =>
+    db.prepare("SELECT phone_number FROM players WHERE discord_id = ?").get(discordId)?.phone_number || "";
+
+// ---------- Mise en forme envoyée au téléphone ----------
+
+function chatOut(chat, me) {
+    const members = q.members.all(chat.id);
+    const mine = members.find((m) => m.discord_id === me.discord_id);
+    if (!mine) return null;
+    const others = members.filter((m) => m.discord_id !== me.discord_id);
+    // Discussion à deux dont l'autre joueur n'existe plus : on la cache
+    if (chat.type === "direct" && !others.length) return null;
+    const othersRead = Math.min(...others.map((m) => m.last_read), Infinity);
+    // Un joueur ajouté à un groupe ne voit pas les messages d'avant
+    const since = chat.type === "group" ? firstVisibleId(chat.id, mine.joined_at) : 0;
+
+    return {
+        id: String(chat.id),
+        type: chat.type,
+        number: chat.type === "direct" ? others[0].phone_number : undefined,
+        name: chat.type === "group" ? chat.name : undefined,
+        members: chat.type === "group" ? others.map((m) => m.phone_number) : undefined,
+        createdBy: chat.created_by ? numberOf(chat.created_by) : "",
+        messages: q.messages.all(chat.id, since).map((m) => ({
+            id: String(m.id),
+            from: m.event ? "system" : m.sender_number,
+            text: m.body,
+            event: m.event ? JSON.parse(m.event) : undefined,
+            at: m.at,
+            status: m.sender_id === me.discord_id ? (othersRead >= m.id ? "read" : "delivered") : undefined
+        })),
+        unread: q.unread.get(chat.id, mine.last_read, me.discord_id).n,
+        createdAt: chat.created_at,
+        updatedAt: chat.updated_at
+    };
+}
+
+function firstVisibleId(chatId, joinedAt) {
+    const row = db.prepare("SELECT MIN(id) AS id FROM chat_messages WHERE chat_id = ? AND at >= ?").get(chatId, joinedAt);
+    return row?.id ? row.id - 1 : Number.MAX_SAFE_INTEGER;
+}
+
+function listChats(me) {
+    return q.myChats.all(me.discord_id).map((c) => chatOut(c, me)).filter(Boolean);
+}
+
+function requireMember(chatId, me) {
+    const chat = q.chat.get(Number(chatId));
+    if (!chat || !q.member.get(chat.id, me.discord_id)) throw new PhoneError("Discussion introuvable.", 404);
+    return chat;
+}
+
+const memberIds = (chatId) => q.members.all(chatId).map((m) => m.discord_id);
+
+// Prévient les membres qu'une discussion a changé (notify = nouveau message)
+function broadcast(chatId, notify) {
+    emit(memberIds(chatId), "messages", { chatId: String(chatId), ...(notify || {}) });
+}
+
+function addSystem(chatId, event) {
+    const now = Date.now();
+    q.insertMessage.run(chatId, null, "", JSON.stringify(event), now);
+    q.touch.run(now, chatId);
+}
+
+// ---------- Actions ----------
+
+function openDirect(me, number) {
+    const other = playerByNumber(number);
+    if (other.discord_id === me.discord_id) throw new PhoneError("Vous ne pouvez pas vous écrire à vous-même.");
+    const key = [me.discord_id, other.discord_id].sort().join(":");
+    return transaction(() => {
+        let chat = q.directByKey.get(key);
+        if (!chat) {
+            const now = Date.now();
+            const id = Number(q.insertChat.run("direct", "", key, me.discord_id, now, now).lastInsertRowid);
+            q.insertMember.run(id, me.discord_id, now);
+            q.insertMember.run(id, other.discord_id, now);
+            chat = q.chat.get(id);
+        }
+        db.prepare("UPDATE chat_members SET hidden = 0 WHERE chat_id = ? AND discord_id = ?").run(chat.id, me.discord_id);
+        return chat;
+    });
+}
+
+function uniquePlayers(me, numbers) {
+    const list = [];
+    for (const n of [].concat(numbers || [])) {
+        const player = playerByNumber(n);
+        if (player.discord_id !== me.discord_id && !list.some((p) => p.discord_id === player.discord_id)) list.push(player);
+    }
+    return list;
+}
+
+function createGroup(me, name, numbers) {
+    const players = uniquePlayers(me, numbers);
+    if (!players.length) throw new PhoneError("Ajoutez au moins un participant.");
+    if (players.length + 1 > GROUP_MAX) throw new PhoneError(`${GROUP_MAX} participants maximum.`);
+    const chat = transaction(() => {
+        const now = Date.now();
+        const id = Number(q.insertChat.run("group", cleanText(name, NAME_MAX) || "Nouveau groupe", null, me.discord_id, now, now).lastInsertRowid);
+        q.insertMember.run(id, me.discord_id, now);
+        for (const p of players) q.insertMember.run(id, p.discord_id, now);
+        addSystem(id, { action: "create", actor: me.phone_number });
+        return q.chat.get(id);
+    });
+    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number });
+    return chat;
+}
+
+function send(me, chatId, text) {
+    const chat = requireMember(chatId, me);
+    const body = cleanText(text, TEXT_MAX);
+    if (!body) throw new PhoneError("Message vide.");
+    const now = Date.now();
+    transaction(() => {
+        const id = q.insertMessage.run(chat.id, me.discord_id, body, null, now).lastInsertRowid;
+        q.touch.run(now, chat.id);
+        q.unhide.run(chat.id);
+        q.read.run(Number(id), chat.id, me.discord_id);
+    });
+    broadcast(chat.id, {
+        kind: "message",
+        from: me.phone_number,
+        text: body.slice(0, 140),
+        group: chat.type === "group" ? chat.name : null
+    });
+    return chat;
+}
+
+function markRead(me, chatId) {
+    const chat = requireMember(chatId, me);
+    const last = q.lastId.get(chat.id).id || 0;
+    const before = q.member.get(chat.id, me.discord_id).last_read;
+    q.read.run(last, chat.id, me.discord_id);
+    // Les autres voient « Lu »
+    if (last > before) emit(memberIds(chat.id).filter((id) => id !== me.discord_id), "messages", { chatId: String(chat.id) });
+    return chat;
+}
+
+function requireGroup(me, chatId) {
+    const chat = requireMember(chatId, me);
+    if (chat.type !== "group") throw new PhoneError("Ce n'est pas un groupe.");
+    return chat;
+}
+
+function rename(me, chatId, name) {
+    const chat = requireGroup(me, chatId);
+    const clean = cleanText(name, NAME_MAX);
+    if (!clean) return chat;
+    db.prepare("UPDATE chats SET name = ? WHERE id = ?").run(clean, chat.id);
+    addSystem(chat.id, { action: "rename", actor: me.phone_number, name: clean });
+    broadcast(chat.id);
+    return q.chat.get(chat.id);
+}
+
+function addMembers(me, chatId, numbers) {
+    const chat = requireGroup(me, chatId);
+    const current = memberIds(chat.id);
+    const players = uniquePlayers(me, numbers).filter((p) => !current.includes(p.discord_id));
+    if (!players.length) return chat;
+    if (current.length + players.length > GROUP_MAX) throw new PhoneError(`${GROUP_MAX} participants maximum.`);
+    transaction(() => {
+        const now = Date.now();
+        for (const p of players) {
+            q.insertMember.run(chat.id, p.discord_id, now);
+            addSystem(chat.id, { action: "add", actor: me.phone_number, target: p.phone_number });
+        }
+    });
+    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number });
+    return chat;
+}
+
+function removeMember(me, chatId, number) {
+    const chat = requireGroup(me, chatId);
+    if (chat.created_by && chat.created_by !== me.discord_id && q.member.get(chat.id, chat.created_by)) {
+        throw new PhoneError("Seul le créateur du groupe peut retirer quelqu'un.");
+    }
+    const target = playerByNumber(number);
+    if (!q.member.get(chat.id, target.discord_id)) return chat;
+    const before = memberIds(chat.id);
+    transaction(() => {
+        db.prepare("DELETE FROM chat_members WHERE chat_id = ? AND discord_id = ?").run(chat.id, target.discord_id);
+        addSystem(chat.id, { action: "remove", actor: me.phone_number, target: target.phone_number });
+    });
+    emit(before, "messages", { chatId: String(chat.id) });
+    return chat;
+}
+
+// Supprimer : discussion à deux = cachée chez moi ; groupe = je le quitte
+function remove(me, chatId) {
+    const chat = requireMember(chatId, me);
+    if (chat.type === "direct") {
+        const last = q.lastId.get(chat.id).id || 0;
+        db.prepare("UPDATE chat_members SET hidden = 1, last_read = MAX(last_read, ?) WHERE chat_id = ? AND discord_id = ?")
+            .run(last, chat.id, me.discord_id);
+        return;
+    }
+    transaction(() => {
+        db.prepare("DELETE FROM chat_members WHERE chat_id = ? AND discord_id = ?").run(chat.id, me.discord_id);
+        if (memberIds(chat.id).length) addSystem(chat.id, { action: "leave", actor: me.phone_number });
+        else db.prepare("DELETE FROM chats WHERE id = ?").run(chat.id);
+    });
+    if (q.chat.get(chat.id)) broadcast(chat.id);
+}
+
+// ---------- Adresses /api/messages ----------
+
+function registerMessagesRoutes(app, { auth, handle }) {
+    const out = (req, chat) => ({ conversation: chatOut(q.chat.get(chat.id), req.player) });
+
+    app.get("/api/messages", auth, (req, res) => {
+        res.json({ conversations: listChats(req.player) });
+    });
+    app.get("/api/messages/:id", auth, handle((req, res) => {
+        res.json(out(req, requireMember(req.params.id, req.player)));
+    }));
+    app.post("/api/messages/direct", auth, handle((req, res) => {
+        res.json(out(req, openDirect(req.player, req.body?.number)));
+    }));
+    app.post("/api/messages/groups", auth, handle((req, res) => {
+        res.json(out(req, createGroup(req.player, req.body?.name, req.body?.numbers)));
+    }));
+    app.post("/api/messages/:id/send", auth, handle((req, res) => {
+        res.json(out(req, send(req.player, req.params.id, req.body?.text)));
+    }));
+    app.post("/api/messages/:id/read", auth, handle((req, res) => {
+        res.json(out(req, markRead(req.player, req.params.id)));
+    }));
+    app.post("/api/messages/:id/rename", auth, handle((req, res) => {
+        res.json(out(req, rename(req.player, req.params.id, req.body?.name)));
+    }));
+    app.post("/api/messages/:id/members", auth, handle((req, res) => {
+        res.json(out(req, addMembers(req.player, req.params.id, req.body?.numbers)));
+    }));
+    app.delete("/api/messages/:id/members/:number", auth, handle((req, res) => {
+        res.json(out(req, removeMember(req.player, req.params.id, req.params.number)));
+    }));
+    app.delete("/api/messages/:id", auth, handle((req, res) => {
+        remove(req.player, req.params.id);
+        res.json({ ok: true });
+    }));
+}
+
+module.exports = { registerMessagesRoutes, normalizeNumber };
