@@ -84,6 +84,17 @@ db.exec(`
     );
 `);
 
+// ---------- Mises à jour de la base (sans rien perdre) ----------
+// phone_claimed : 0 = téléphone jamais ouvert depuis la création (ou le reset)
+// du joueur. Le téléphone s'efface alors et refait la configuration de bienvenue.
+const playerColumns = db.prepare("PRAGMA table_info(players)").all().map((c) => c.name);
+if (!playerColumns.includes("phone_claimed")) {
+    db.exec(`
+        ALTER TABLE players ADD COLUMN phone_claimed INTEGER NOT NULL DEFAULT 0;
+        UPDATE players SET phone_claimed = 1; -- joueurs déjà existants : on garde leur téléphone
+    `);
+}
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

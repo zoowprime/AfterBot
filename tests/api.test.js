@@ -91,3 +91,22 @@ test("lien de connexion personnel : une seule fois", async () => {
     res = await fetch(base + path, { redirect: "manual" });
     assert.equal(res.headers.get("location"), "http://localhost:5173/?login=link_expired");
 });
+
+test("nouveau joueur / reset : le téléphone refait la configuration une seule fois", async () => {
+    bank.createPlayer({ discordId: "R", firstName: "Rex", lastName: "Doe" });
+    let cookie = login("R");
+    let me = await call(cookie, "GET", "/api/me");
+    assert.equal(me.body.player.phoneClaimed, false);
+    const claim = await call(cookie, "POST", "/api/me/claim");
+    assert.equal(claim.status, 200);
+    me = await call(cookie, "GET", "/api/me");
+    assert.equal(me.body.player.phoneClaimed, true);
+
+    // Reset par le staff : déconnecté, puis nouveau joueur à reconfigurer
+    bank.resetPlayer("R");
+    assert.equal((await call(cookie, "GET", "/api/me")).status, 401);
+    bank.createPlayer({ discordId: "R", firstName: "Rex", lastName: "Doe" });
+    cookie = login("R");
+    me = await call(cookie, "GET", "/api/me");
+    assert.equal(me.body.player.phoneClaimed, false);
+});

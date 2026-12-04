@@ -68,7 +68,9 @@ function profileOut(p) {
         firstName: p.first_name,
         lastName: p.last_name,
         phone: p.phone_number,
-        accountNumber: p.account_number
+        accountNumber: p.account_number,
+        // false = nouveau joueur (ou téléphone réinitialisé) : configuration de bienvenue
+        phoneClaimed: Boolean(p.phone_claimed)
     };
 }
 
@@ -218,6 +220,12 @@ function createApiServer(client) {
 
     app.get("/api/me", auth, (req, res) => {
         res.json({ player: profileOut(req.player) });
+    });
+
+    // Le téléphone a été remis à neuf pour ce joueur : on ne l'effacera plus
+    app.post("/api/me/claim", auth, (req, res) => {
+        db.prepare("UPDATE players SET phone_claimed = 1 WHERE discord_id = ?").run(req.player.discord_id);
+        res.json({ player: profileOut(bank.getPlayer(req.player.discord_id)) });
     });
 
     // ---------- Buckme ----------
