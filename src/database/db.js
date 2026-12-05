@@ -203,6 +203,57 @@ if (!sessionColumns.includes("banker_unlocked")) {
     db.exec("ALTER TABLE sessions ADD COLUMN banker_unlocked INTEGER NOT NULL DEFAULT 0");
 }
 
+// Contrats Imperial négociés avec le banquier (jamais de taux affiché : les
+// conditions sont un texte propre à chaque contrat).
+//   kind : savings (épargne) | loan (crédit) | investment (placement)
+//   balance : épargne = somme placée ; crédit = reste à rembourser ;
+//             placement = valeur actuelle
+// imperial_contract_ops : chaque mouvement d'un contrat (qui, quand, combien).
+// imperial_messages : messagerie sécurisée client ↔ Banque Winchester.
+db.exec(`
+    CREATE TABLE IF NOT EXISTS imperial_contracts (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id   TEXT NOT NULL REFERENCES imperial_clients(discord_id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL CHECK (kind IN ('savings', 'loan', 'investment')),
+        title       TEXT NOT NULL,
+        conditions  TEXT NOT NULL DEFAULT '',
+        end_date    TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+        principal   INTEGER NOT NULL DEFAULT 0 CHECK (principal >= 0),
+        balance     INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        opened_at   INTEGER NOT NULL,
+        opened_by   TEXT NOT NULL DEFAULT '',
+        closed_at   INTEGER,
+        closed_by   TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_contracts_client ON imperial_contracts(client_id);
+
+    CREATE TABLE IF NOT EXISTS imperial_contract_ops (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        contract_id   INTEGER NOT NULL REFERENCES imperial_contracts(id) ON DELETE CASCADE,
+        at            INTEGER NOT NULL,
+        type          TEXT NOT NULL,
+        amount        INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        by_name       TEXT NOT NULL DEFAULT '',
+        note          TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_contract_ops ON imperial_contract_ops(contract_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS imperial_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id    TEXT NOT NULL REFERENCES imperial_clients(discord_id) ON DELETE CASCADE,
+        from_bank    INTEGER NOT NULL DEFAULT 0,
+        author_id    TEXT NOT NULL,
+        author_name  TEXT NOT NULL,
+        body         TEXT NOT NULL,
+        at           INTEGER NOT NULL,
+        read_client  INTEGER NOT NULL DEFAULT 0,
+        read_bank    INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_messages ON imperial_messages(client_id, id DESC);
+`);
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

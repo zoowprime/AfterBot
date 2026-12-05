@@ -39,7 +39,17 @@ const ACTION_LABELS = {
     request_refused: "Demande refusée",
     banker_add: "Banquier nommé",
     banker_remove: "Banquier retiré",
-    banker_code: "Nouveau code banquier"
+    banker_code: "Nouveau code banquier",
+    contract_open: "Contrat ouvert",
+    contract_deposit: "Versement sur un contrat",
+    contract_withdraw: "Retrait d'épargne",
+    contract_interest: "Intérêts versés",
+    contract_repay: "Remboursement de crédit",
+    contract_adjust_up: "Crédit ajusté (hausse)",
+    contract_adjust_down: "Crédit ajusté (baisse)",
+    contract_value_up: "Placement revalorisé (hausse)",
+    contract_value_down: "Placement revalorisé (baisse)",
+    contract_close: "Contrat clôturé"
 };
 
 const q = {

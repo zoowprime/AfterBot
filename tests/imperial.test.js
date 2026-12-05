@@ -398,3 +398,134 @@ test("/imperial banquier-ajouter et banquier-retirer", async () => {
     await command.execute(make("banquier-retirer"));
     assert.equal(bankers.isBanker("B3"), false);
 });
+
+test("contrats : épargne, crédit, placement, opérations, clôture, audit, reset bloqué", async () => {
+    bank.createPlayer({ discordId: "CX1", firstName: "Ava", lastName: "Sterling" });
+    bank.createPlayer({ discordId: "BKX", firstName: "Henry", lastName: "Cole" });
+    const bankers = require("../src/economy/imperialBankers");
+    const contracts = require("../src/economy/imperialContracts");
+    const { code: ccode } = imperial.activate({ discordId: "CX1", staff });
+    const { code: bcode } = bankers.addBanker({ discordId: "BKX", staff });
+    const client = login("CX1"), bk = login("BKX");
+    await call(client, "POST", "/api/imperial/unlock", { code: ccode });
+    await call(bk, "POST", "/api/imperial/banker/unlock", { code: bcode });
+    const acc = imperial.getClient("CX1").account_number;
+    bank.staffMove({ accountNumber: acc, amountCents: 1_000_000_00, credit: true, staffId: "900", staffName: "Banque", reason: "Apport" });
+
+    // Épargne : conditions obligatoires, premier versement pris sur le compte
+    let r = await call(bk, "POST", "/api/imperial/banker/clients/CX1/contracts", { kind: "savings", title: "Réserve", conditions: "" });
+    assert.match(r.body.error, /conditions/);
+    r = await call(bk, "POST", "/api/imperial/banker/clients/CX1/contracts", {
+        kind: "savings", title: "Réserve", conditions: "Rémunération revue chaque trimestre avec le client", amountCents: 200_000_00
+    });
+    assert.equal(r.status, 200);
+    const savings = r.body.contracts.find((c) => c.kind === "savings");
+    assert.equal(savings.balance, 200_000_00);
+    assert.equal(r.body.client.balance, 800_000_00);
+
+    // Crédit : la somme arrive sur le compte, le total négocié est dû
+    r = await call(bk, "POST", "/api/imperial/banker/clients/CX1/contracts", {
+        kind: "loan", title: "Villa", conditions: "Remboursement libre sur 12 mois", amountCents: 300_000_00, totalDueCents: 250_000_00
+    });
+    assert.match(r.body.error, /inférieur/);
+    r = await call(bk, "POST", "/api/imperial/banker/clients/CX1/contracts", {
+        kind: "loan", title: "Villa", conditions: "Remboursement libre sur 12 mois", amountCents: 300_000_00, totalDueCents: 330_000_00
+    });
+    const loan = r.body.contracts.find((c) => c.kind === "loan");
+    assert.equal(loan.balance, 330_000_00);
+    assert.equal(r.body.client.balance, 1_100_000_00);
+
+    // Placement
+    r = await call(bk, "POST", "/api/imperial/banker/clients/CX1/contracts", {
+        kind: "investment", title: "Portefeuille", conditions: "Gestion prudente", amountCents: 100_000_00
+    });
+    const invest = r.body.contracts.find((c) => c.kind === "investment");
+    assert.equal(r.body.client.balance, 1_000_000_00);
+
+    // Client : versement épargne, remboursement ; pas de retrait d'épargne ni d'intérêts
+    r = await call(client, "POST", `/api/imperial/contracts/${savings.id}/op`, { type: "deposit", amountCents: 50_000_00 });
+    assert.equal(r.body.contracts.find((c) => c.id === savings.id).balance, 250_000_00);
+    r = await call(client, "POST", `/api/imperial/contracts/${savings.id}/op`, { type: "withdraw", amountCents: 10_00 });
+    assert.match(r.body.error, /impossible/);
+    r = await call(client, "POST", `/api/imperial/contracts/${savings.id}/op`, { type: "interest", amountCents: 10_00 });
+    assert.match(r.body.error, /impossible/);
+    r = await call(client, "POST", `/api/imperial/contracts/${loan.id}/op`, { type: "repay", amountCents: 400_000_00 });
+    assert.match(r.body.error, /reste/);
+    r = await call(client, "POST", `/api/imperial/contracts/${loan.id}/op`, { type: "repay", amountCents: 30_000_00 });
+    assert.equal(r.body.contracts.find((c) => c.id === loan.id).balance, 300_000_00);
+    assert.equal(r.body.account.balance, 920_000_00);
+    assert.ok(r.body.transactions.some((t) => t.type === "contract_out"));
+    r = await call(client, "POST", `/api/imperial/contracts/${loan.id}/op`, { type: "repay", amountCents: 5_000_000_00 });
+    assert.equal(r.status, 400);
+
+    // Banquier : motif obligatoire ; intérêts, revalorisation, retrait d'épargne
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${savings.id}/op`, { type: "interest", amountCents: 2_500_00 });
+    assert.match(r.body.error, /motif/);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${savings.id}/op`, { type: "interest", amountCents: 2_500_00, note: "Trimestre 4" });
+    assert.equal(r.body.contracts.find((c) => c.id === savings.id).balance, 252_500_00);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${invest.id}/op`, { type: "value_down", amountCents: 20_000_00, note: "Marché" });
+    assert.equal(r.body.contracts.find((c) => c.id === invest.id).balance, 80_000_00);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${savings.id}/op`, { type: "withdraw", amountCents: 52_500_00, note: "Demande client" });
+    assert.equal(r.body.client.balance, 972_500_00);
+
+    // Pas de reset tant que des contrats sont ouverts
+    assert.throws(() => bank.resetPlayer("CX1"), /Imperial/);
+
+    // Clôtures : épargne et placement reviennent sur le compte ; crédit avec reste = remise motivée
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${savings.id}/close`, {});
+    assert.equal(r.body.client.balance, 1_172_500_00);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${invest.id}/close`, {});
+    assert.equal(r.body.client.balance, 1_252_500_00);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${loan.id}/close`, {});
+    assert.match(r.body.error, /remise/);
+    r = await call(bk, "POST", `/api/imperial/banker/contracts/${loan.id}/close`, { note: "Accord commercial" });
+    assert.ok(r.body.contracts.every((c) => c.status === "closed"));
+    r = await call(client, "POST", `/api/imperial/contracts/${savings.id}/op`, { type: "deposit", amountCents: 10_00 });
+    assert.match(r.body.error, /clôturé/);
+
+    // Journal + historique d'opérations
+    const actions = bankers.getAudit({ clientId: "CX1", limit: 100 }).map((a) => a.action);
+    for (const a of ["contract_open", "contract_interest", "contract_value_down", "contract_withdraw", "contract_close"]) assert.ok(actions.includes(a), a);
+    assert.ok(!actions.includes("contract_deposit"), "le versement du client n'est pas une action de banquier");
+    assert.ok(contracts.opsOf(savings.id).some((o) => o.type === "deposit" && o.by_name === "Ava Sterling"));
+    r = await call(client, "GET", "/api/imperial");
+    assert.equal(r.body.contracts.length, 3);
+    assert.ok(r.body.contracts[0].ops.length > 0);
+    assert.ok(!JSON.stringify(r.body.contracts).match(/rate|taux/i), "aucun taux fixe affiché");
+});
+
+test("messagerie client ↔ banque : envoi, non lus, lecture, banquier sur son propre dossier", async () => {
+    bank.createPlayer({ discordId: "M1", firstName: "Leo", lastName: "Marsh" });
+    bank.createPlayer({ discordId: "MB", firstName: "Iris", lastName: "Hart" });
+    const bankers = require("../src/economy/imperialBankers");
+    const { code: ccode } = imperial.activate({ discordId: "M1", staff });
+    const { code: bcode } = bankers.addBanker({ discordId: "MB", staff });
+    const client = login("M1"), bk = login("MB");
+    await call(client, "POST", "/api/imperial/unlock", { code: ccode });
+    await call(bk, "POST", "/api/imperial/banker/unlock", { code: bcode });
+
+    let r = await call(client, "POST", "/api/imperial/messages", { body: "   " });
+    assert.match(r.body.error, /vide/);
+    r = await call(client, "POST", "/api/imperial/messages", { body: "Bonjour, je souhaite un crédit." });
+    assert.equal(r.body.messages.length, 1);
+    r = await call(bk, "GET", "/api/imperial/banker");
+    assert.ok(r.body.stats.unreadMessages >= 1);
+    r = await call(bk, "GET", "/api/imperial/banker/messages");
+    const conv = r.body.conversations.find((c) => c.clientId === "M1");
+    assert.equal(conv.unread, 1);
+    r = await call(bk, "GET", "/api/imperial/banker/messages/M1");
+    assert.equal(r.body.messages[0].body, "Bonjour, je souhaite un crédit.");
+    r = await call(bk, "GET", "/api/imperial/banker/messages");
+    assert.equal(r.body.conversations.find((c) => c.clientId === "M1").unread, 0);
+    r = await call(bk, "POST", "/api/imperial/banker/messages/M1", { body: "Avec plaisir, passons en agence." });
+    assert.equal(r.body.messages.at(-1).author, "Iris Hart");
+    r = await call(client, "GET", "/api/imperial");
+    assert.equal(r.body.unreadMessages, 1);
+    assert.equal(r.body.messages.at(-1).fromBank, true);
+    r = await call(client, "POST", "/api/imperial/messages/read");
+    assert.equal(r.body.unreadMessages, 0);
+
+    imperial.activate({ discordId: "MB", staff });
+    r = await call(bk, "POST", "/api/imperial/banker/messages/MB", { body: "Test" });
+    assert.match(r.body.error, /propre dossier/);
+});

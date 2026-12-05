@@ -181,6 +181,7 @@ module.exports = {
                         staff, note
                     });
                     live.emit([target.id, card.holder_id], "imperial", {});
+                    live.emit([target.id, card.holder_id], "imperialNotice", { title: "Nouvelle carte IMPERIAL NOIR", body: `${cards.cardName(card)} est prête.` });
                     const fields = [{ name: "💳 Carte", value: cardLine(card), inline: false }, noteField];
                     await reply(ui.success("💳 Carte IMPERIAL NOIR créée", holder && holder.id !== target.id ? `${holder} peut payer avec \`/carte\`.` : `${target} peut payer avec \`/carte\`.`, fields));
                     return log({ title: "💳 Nouvelle carte IMPERIAL NOIR", fields });
@@ -236,6 +237,10 @@ module.exports = {
                         withdrawLimit: toCents(interaction.options.getNumber("plafond-retrait"))
                     });
                     live.emit([request.client_id, result?.holder_id].filter(Boolean), "imperial", {});
+                    live.emit([request.client_id, result?.holder_id].filter(Boolean), "imperialNotice", {
+                        title: accept ? "Demande acceptée" : "Demande refusée",
+                        body: cards.REQUEST_LABELS[request.kind] + (note ? ` · ${note}` : "")
+                    });
                     const fields = [
                         { name: "📥 Demande", value: requestLine(request), inline: false },
                         result ? { name: "💳 Carte", value: cardLine(result), inline: false } : null,

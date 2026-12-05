@@ -192,6 +192,11 @@ function resetPlayer(discordId) {
         if (imperial && imperial.balance > 0) {
             throw new BankError(`Ce joueur a encore ${formatMoney(imperial.balance)} sur son compte Buck Me Imperial. Un banquier doit d'abord le vider (/banque debiter).`);
         }
+        // Contrats Imperial ouverts (épargne, crédit, placement) : à clôturer d'abord
+        const contracts = db.prepare("SELECT COUNT(*) AS n FROM imperial_contracts WHERE client_id = ? AND status = 'active'").get(id);
+        if (contracts.n > 0) {
+            throw new BankError("Ce joueur a encore des contrats Buck Me Imperial ouverts (épargne, crédit ou placement). Un banquier doit d'abord les clôturer.");
+        }
         const company = q.companyOfMember.get(id) || null;
 
         db.prepare("DELETE FROM company_members WHERE discord_id = ?").run(id);

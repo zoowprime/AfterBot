@@ -13,6 +13,9 @@ const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
 const cards = require("../economy/imperialCards");
 const bankers = require("../economy/imperialBankers");
+const contracts = require("../economy/imperialContracts");
+const messages = require("../economy/imperialMessages");
+const { contractOut, messageOut } = require("./imperialOut");
 const live = require("./live");
 const ui = require("../utils/embeds");
 
@@ -97,7 +100,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
             banker: true,
             unlocked: true,
             me: { id: req.player.discord_id, name: bank.fullName(req.player) },
-            stats: bankers.overview(),
+            stats: { ...bankers.overview(), contracts: contracts.totals(), unreadMessages: messages.unreadForBank() },
             clients: bankers.listClients().map(clientRow),
             requests: cards.pendingRequests().map(requestOut),
             audit: bankers.getAudit({ limit: 20 }).map(auditOut)
@@ -120,13 +123,17 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
             transactions: imperial.getAccountTransactions(discordId, 60).map(txOut),
             cards: cards.cardsOfOwner(discordId).map(cardOut),
             requests: cards.requestsOf(discordId).map((r) => requestOut({ ...r, client_id: discordId })),
-            audit: bankers.getAudit({ clientId: discordId, limit: 40 }).map(auditOut)
+            audit: bankers.getAudit({ clientId: discordId, limit: 40 }).map(auditOut),
+            contracts: contracts.contractsOf(discordId).map((c) => contractOut(c)),
+            unreadMessages: messages.thread(discordId).filter((m) => !m.from_bank && !m.read_bank).length
         };
     }
 
     // Après chaque action : le client et les autres banquiers se mettent à jour, trace dans les logs Discord
-    function after(req, { title, clientIds = [], fields = [] }) {
+    // notice : { title, body } = notification sur le téléphone du client
+    function after(req, { title, clientIds = [], fields = [], notice = null }) {
         live.emit(clientIds, "imperial", {});
+        if (notice) live.emit(clientIds, "imperialNotice", notice);
         live.emit(bankers.activeBankerIds(), "imperialBanker", {});
         ui.sendLog(client, ui.logEmbed({
             title,
@@ -243,6 +250,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         after(req, {
             title: credit ? "💰 Dépôt sur un compte Imperial" : "💸 Retrait sur un compte Imperial",
             clientIds: [req.params.id],
+            notice: { title: credit ? "Dépôt sur votre compte" : "Retrait sur votre compte", body: `${credit ? "+" : "−"} ${bank.formatMoney(amountCents)} · ${reason}` },
             fields: [clientField(player), { name: "💵 Montant", value: bank.formatMoney(amountCents), inline: true }, noteField(reason)]
         });
         res.json(clientFile(req.params.id));
@@ -271,6 +279,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         after(req, {
             title: "💳 Nouvelle carte IMPERIAL NOIR",
             clientIds: [card.owner_id, card.holder_id],
+            notice: { title: "Nouvelle carte IMPERIAL NOIR", body: `${cards.cardName(card)} est prête.` },
             fields: [clientField(bank.getPlayer(card.owner_id)), { name: "💳 Carte", value: cards.cardName(card), inline: true }, noteField(note)]
         });
         res.json(clientFile(req.params.id));
@@ -304,6 +313,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         after(req, {
             title: `💳 Carte IMPERIAL NOIR : ${cards.STATUS_LABELS[card.status]}`,
             clientIds: [card.owner_id, card.holder_id],
+            notice: { title: "Votre carte IMPERIAL NOIR", body: `${cards.cardName(card)} : ${cards.STATUS_LABELS[card.status]}` },
             fields: [clientField(bank.getPlayer(card.owner_id)), { name: "💳 Carte", value: cards.cardName(card), inline: true }, noteField(note)]
         });
         res.json(clientFile(card.owner_id));
@@ -328,6 +338,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         after(req, {
             title: accept ? "✅ Demande Imperial acceptée" : "❌ Demande Imperial refusée",
             clientIds: [request.client_id, result?.holder_id],
+            notice: { title: accept ? "Demande acceptée" : "Demande refusée", body: cards.REQUEST_LABELS[request.kind] + (note ? ` · ${note}` : "") },
             fields: [
                 clientField(bank.getPlayer(request.client_id)),
                 { name: "📥 Demande", value: `#${request.id} ${cards.REQUEST_LABELS[request.kind]}`, inline: true },
@@ -335,6 +346,111 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
             ]
         });
         res.json(bankerOut(req));
+    }));
+
+    // ---------- Contrats (épargne, crédit, placement) ----------
+
+    const amountOf = (value) => (value === null || value === undefined || value === "" ? 0 : Number(value));
+
+    app.post("/api/imperial/banker/clients/:id/contracts", auth, bankerOpen, handle((req, res) => {
+        bankers.checkNotSelf(req.player.discord_id, req.params.id);
+        const b = req.body || {};
+        const contract = contracts.open({
+            clientId: req.params.id,
+            kind: String(b.kind || ""),
+            title: b.title,
+            conditions: b.conditions,
+            endDate: b.endDate,
+            amountCents: amountOf(b.amountCents),
+            totalDueCents: amountOf(b.totalDueCents),
+            staff: staffOf(req),
+            note: String(b.note || "")
+        });
+        after(req, {
+            title: "📜 Contrat Imperial ouvert",
+            clientIds: [req.params.id],
+            fields: [clientField(bank.getPlayer(req.params.id)), { name: "📜 Contrat", value: contracts.contractName(contract), inline: false }],
+            notice: { title: "Nouveau contrat", body: `${contracts.contractName(contract)} est ouvert.` }
+        });
+        res.json(clientFile(req.params.id));
+    }));
+
+    app.post("/api/imperial/banker/contracts/:id/op", auth, bankerOpen, handle((req, res) => {
+        const current = contracts.getContract(req.params.id);
+        if (!current) throw new bank.BankError("Contrat introuvable.");
+        bankers.checkNotSelf(req.player.discord_id, current.client_id);
+        const type = String(req.body?.type || "");
+        const note = String(req.body?.note || "").trim();
+        const contract = contracts.operate({
+            contractId: current.id, type, amountCents: req.body?.amountCents,
+            by: { ...staffOf(req), banker: true }, note
+        });
+        const amount = bank.formatMoney(Number(req.body?.amountCents));
+        after(req, {
+            title: `📜 ${contracts.OP_LABELS[type]} · ${contracts.contractName(contract)}`,
+            clientIds: [current.client_id],
+            fields: [clientField(bank.getPlayer(current.client_id)), { name: "💵 Montant", value: amount, inline: true }, noteField(note)],
+            notice: { title: contracts.contractName(contract), body: `${contracts.OP_LABELS[type]} : ${amount}` }
+        });
+        res.json(clientFile(current.client_id));
+    }));
+
+    app.post("/api/imperial/banker/contracts/:id/close", auth, bankerOpen, handle((req, res) => {
+        const current = contracts.getContract(req.params.id);
+        if (!current) throw new bank.BankError("Contrat introuvable.");
+        bankers.checkNotSelf(req.player.discord_id, current.client_id);
+        const note = String(req.body?.note || "").trim();
+        const contract = contracts.closeContract({ contractId: current.id, staff: staffOf(req), note });
+        after(req, {
+            title: "📜 Contrat Imperial clôturé",
+            clientIds: [current.client_id],
+            fields: [clientField(bank.getPlayer(current.client_id)), { name: "📜 Contrat", value: contracts.contractName(contract), inline: false }, noteField(note)],
+            notice: { title: "Contrat clôturé", body: contracts.contractName(contract) }
+        });
+        res.json(clientFile(current.client_id));
+    }));
+
+    // ---------- Messagerie ----------
+
+    app.get("/api/imperial/banker/messages", auth, bankerOpen, (req, res) => {
+        res.json({
+            conversations: messages.conversations().map((c) => ({
+                clientId: c.client_id,
+                name: `${c.first_name} ${c.last_name}`,
+                status: c.status,
+                last: c.body.slice(0, 120),
+                lastAt: c.at,
+                lastFromBank: Boolean(c.from_bank),
+                unread: c.unread
+            }))
+        });
+    });
+
+    function threadOut(clientId) {
+        const player = bank.getPlayer(clientId);
+        return {
+            clientId,
+            name: player ? bank.fullName(player) : "?",
+            status: imperial.getStatus(clientId),
+            messages: messages.thread(clientId).map(messageOut)
+        };
+    }
+
+    // Ouvrir la conversation = messages du client marqués comme lus
+    app.get("/api/imperial/banker/messages/:id", auth, bankerOpen, handle((req, res) => {
+        if (!imperial.getClient(req.params.id)) throw new bank.BankError("Ce joueur n'est pas client Buck Me Imperial.");
+        messages.markRead(req.params.id, "bank");
+        res.json(threadOut(req.params.id));
+    }));
+
+    app.post("/api/imperial/banker/messages/:id", auth, bankerOpen, handle((req, res) => {
+        bankers.checkNotSelf(req.player.discord_id, req.params.id);
+        messages.send({ clientId: req.params.id, fromBank: true, author: staffOf(req), body: req.body?.body });
+        messages.markRead(req.params.id, "bank");
+        live.emit(req.params.id, "imperial", {});
+        live.emit(req.params.id, "imperialNotice", { title: "Banque Winchester", body: `Nouveau message de ${bank.fullName(req.player)}` });
+        live.emit(bankers.activeBankerIds(), "imperialBanker", {});
+        res.json(threadOut(req.params.id));
     }));
 }
 

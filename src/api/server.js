@@ -15,6 +15,9 @@ const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
 const imperialCards = require("../economy/imperialCards");
 const imperialBankers = require("../economy/imperialBankers");
+const imperialContracts = require("../economy/imperialContracts");
+const imperialMessages = require("../economy/imperialMessages");
+const { contractOut, messageOut } = require("./imperialOut");
 const { registerImperialBankerRoutes } = require("./imperialBankerRoutes");
 const ui = require("../utils/embeds");
 const { useLoginLink } = require("./loginLinks");
@@ -420,6 +423,10 @@ function createApiServer(client) {
             },
             transactions: imperial.getAccountTransactions(p.discord_id).map(txOut),
             cards: imperialCards.cardsOfOwner(p.discord_id).map(cardOut),
+            // Contrats négociés (épargne, crédit, placement) et messagerie avec la banque
+            contracts: imperialContracts.contractsOf(p.discord_id).map((c) => contractOut(c)),
+            messages: imperialMessages.thread(p.discord_id).map(messageOut),
+            unreadMessages: imperialMessages.unreadForClient(p.discord_id),
             requests: imperialCards.requestsOf(p.discord_id).map((r) => ({
                 id: r.id,
                 kind: r.kind,
@@ -511,6 +518,39 @@ function createApiServer(client) {
         notifyBankers(req.player, imperialCards.REQUEST_LABELS[request.kind] + " (demande #" + request.id + ")");
         res.json(imperialOut(req));
     }));
+
+    // Contrats : versement sur une épargne ou un placement, remboursement de crédit
+    app.post("/api/imperial/contracts/:id/op", auth, imperialOpen, handle((req, res) => {
+        const contract = imperialContracts.getContract(req.params.id);
+        if (!contract || contract.client_id !== req.player.discord_id) throw new bank.BankError("Contrat introuvable.");
+        imperialContracts.operate({
+            contractId: contract.id,
+            type: String(req.body?.type || ""),
+            amountCents: req.body?.amountCents,
+            by: { id: req.player.discord_id, name: bank.fullName(req.player), banker: false }
+        });
+        live.emit(imperialBankers.activeBankerIds(), "imperialBanker", {});
+        res.json(imperialOut(req));
+    }));
+
+    // Messagerie avec la Banque Winchester
+    app.post("/api/imperial/messages", auth, imperialOpen, handle((req, res) => {
+        imperialMessages.send({
+            clientId: req.player.discord_id,
+            fromBank: false,
+            author: { id: req.player.discord_id, name: bank.fullName(req.player) },
+            body: req.body?.body
+        });
+        const ids = imperialBankers.activeBankerIds().filter((id) => id !== req.player.discord_id);
+        live.emit(ids, "imperialBanker", {});
+        live.emit(ids, "imperialNotice", { title: "Message client Imperial", body: `${bank.fullName(req.player)} vous a écrit.`, banker: true });
+        res.json(imperialOut(req));
+    }));
+
+    app.post("/api/imperial/messages/read", auth, imperialOpen, (req, res) => {
+        imperialMessages.markRead(req.player.discord_id, "client");
+        res.json(imperialOut(req));
+    });
 
     // Prévient les banquiers dans le salon de logs (ne bloque jamais la réponse)
     function notifyBankers(player, text) {
