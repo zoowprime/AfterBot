@@ -53,7 +53,7 @@ const q = {
     setLimits: db.prepare("UPDATE imperial_cards SET pay_limit = ?, withdraw_limit = ? WHERE id = ?"),
     spent: db.prepare(`
         SELECT COALESCE(SUM(-amount), 0) AS total FROM transactions
-        WHERE card_id = ? AND type = ? AND at > ?`),
+        WHERE card_id = ? AND wallet = 'imperial' AND type = ? AND at > ?`),
     cardTx: db.prepare(`
         SELECT * FROM transactions WHERE card_id = ? AND wallet = 'imperial'
         ORDER BY at DESC, id DESC LIMIT ?`),
@@ -356,7 +356,8 @@ function pay({ cardId, holderId, toAccount, amountCents, note }) {
         const target = bank.findAccount(to);
         if (!target) throw new BankError("Ce numéro de compte n'existe pas.");
         if (target.kind === "player" && !target.row.buckme_unlocked) throw new BankError("Ce compte n'est pas encore actif.");
-        if (target.kind === "imperial" && target.row.status === "revoked") throw new BankError("Ce compte est clôturé.");
+        const closed = bank.closedError(target);
+        if (closed) throw new BankError(closed);
         const problem = bank.ceilingError(target, amountCents);
         if (problem) throw new BankError(problem);
 

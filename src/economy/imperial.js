@@ -49,7 +49,27 @@ const ACTION_LABELS = {
     contract_adjust_down: "Crédit ajusté (baisse)",
     contract_value_up: "Placement revalorisé (hausse)",
     contract_value_down: "Placement revalorisé (baisse)",
-    contract_close: "Contrat clôturé"
+    contract_close: "Contrat clôturé",
+    company_create: "Entreprise ouverte",
+    company_info: "Fiche entreprise modifiée",
+    company_suspend: "Entreprise suspendue",
+    company_reactivate: "Entreprise réactivée",
+    company_revoke: "Entreprise révoquée",
+    company_code: "Nouveau code entreprise",
+    company_admin: "Administrateur principal changé",
+    company_member_add: "Collaborateur ajouté",
+    company_member_update: "Permissions modifiées",
+    company_member_remove: "Collaborateur retiré",
+    company_request_refused: "Demande entreprise refusée",
+    sovereign_create: "Carte SOVEREIGN créée",
+    sovereign_limits: "Plafonds SOVEREIGN modifiés",
+    sovereign_company_limits: "Plafonds SOVEREIGN (entreprise)",
+    sovereign_suspend: "Carte SOVEREIGN suspendue",
+    sovereign_reactivate: "Carte SOVEREIGN réactivée",
+    sovereign_disable: "Carte SOVEREIGN désactivée",
+    sovereign_company_block: "Carte SOVEREIGN bloquée (entreprise)",
+    sovereign_company_unblock: "Carte SOVEREIGN débloquée (entreprise)",
+    sovereign_company_disable: "Carte SOVEREIGN révoquée (entreprise)"
 };
 
 const q = {

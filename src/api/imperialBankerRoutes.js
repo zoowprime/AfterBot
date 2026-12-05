@@ -16,6 +16,7 @@ const bankers = require("../economy/imperialBankers");
 const contracts = require("../economy/imperialContracts");
 const messages = require("../economy/imperialMessages");
 const { contractOut, messageOut } = require("./imperialOut");
+const { registerImperialCompanyBankerRoutes, bankerCompaniesOut, companyConversations } = require("./imperialCompanyRoutes");
 const live = require("./live");
 const ui = require("../utils/embeds");
 
@@ -103,7 +104,9 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
             stats: { ...bankers.overview(), contracts: contracts.totals(), unreadMessages: messages.unreadForBank() },
             clients: bankers.listClients().map(clientRow),
             requests: cards.pendingRequests().map(requestOut),
-            audit: bankers.getAudit({ limit: 20 }).map(auditOut)
+            audit: bankers.getAudit({ limit: 20 }).map(auditOut),
+            // Espace entreprises : liste, demandes de cartes SOVEREIGN, chiffres
+            ...bankerCompaniesOut()
         };
     }
 
@@ -422,7 +425,8 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
                 lastAt: c.at,
                 lastFromBank: Boolean(c.from_bank),
                 unread: c.unread
-            }))
+            })),
+            companies: companyConversations()
         });
     });
 
@@ -452,6 +456,8 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         live.emit(bankers.activeBankerIds(), "imperialBanker", {});
         res.json(threadOut(req.params.id));
     }));
+
+    registerImperialCompanyBankerRoutes(app, { auth, handle, bankerOpen, bankerOut, auditOut, after, staffOf, sendCode, txOut });
 }
 
 module.exports = { registerImperialBankerRoutes };

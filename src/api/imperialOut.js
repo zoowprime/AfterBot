@@ -5,7 +5,8 @@
 
 const contracts = require("../economy/imperialContracts");
 
-function contractOut(c, opsLimit = 30) {
+// source : module de contrats (particuliers par défaut, ou entreprises)
+function contractOut(c, opsLimit = 30, source = contracts) {
     return {
         id: c.id,
         kind: c.kind,
@@ -20,7 +21,7 @@ function contractOut(c, opsLimit = 30) {
         openedBy: c.opened_by,
         closedAt: c.closed_at || undefined,
         closedBy: c.closed_by || undefined,
-        ops: contracts.opsOf(c.id, opsLimit).map((o) => ({
+        ops: source.opsOf(c.id, opsLimit).map((o) => ({
             id: o.id,
             at: o.at,
             type: o.type,

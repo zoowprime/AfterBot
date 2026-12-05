@@ -254,6 +254,113 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_imperial_messages ON imperial_messages(client_id, id DESC);
 `);
 
+// Espace entreprises Imperial : une société a SON compte (jamais mélangé avec
+// celui de ses dirigeants), son administrateur principal, ses collaborateurs
+// (permissions vérifiées par le serveur), ses cartes IMPERIAL SOVEREIGN, ses
+// contrats, ses demandes et sa messagerie avec la banque.
+//   status : active | suspended | revoked (révoqué = définitif)
+//   perms des collaborateurs : liste séparée par des virgules
+db.exec(`
+    CREATE TABLE IF NOT EXISTS imperial_companies (
+        id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+        name               TEXT NOT NULL,
+        registration       TEXT NOT NULL DEFAULT '',
+        legal_rep          TEXT NOT NULL DEFAULT '',
+        sector             TEXT NOT NULL DEFAULT '',
+        account_number     TEXT NOT NULL UNIQUE,
+        balance            INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        status             TEXT NOT NULL CHECK (status IN ('active', 'suspended', 'revoked')),
+        admin_id           TEXT NOT NULL REFERENCES players(discord_id),
+        advisor            TEXT NOT NULL DEFAULT '',
+        access_code_hash   TEXT NOT NULL,
+        activated_at       INTEGER NOT NULL,
+        activated_by_name  TEXT NOT NULL DEFAULT '',
+        updated_at         INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_company_members (
+        company_id  INTEGER NOT NULL REFERENCES imperial_companies(id) ON DELETE CASCADE,
+        discord_id  TEXT NOT NULL REFERENCES players(discord_id) ON DELETE CASCADE,
+        role        TEXT NOT NULL DEFAULT '',
+        perms       TEXT NOT NULL DEFAULT '',
+        added_at    INTEGER NOT NULL,
+        added_by    TEXT NOT NULL DEFAULT '',
+        PRIMARY KEY (company_id, discord_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_company_cards (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id       INTEGER NOT NULL REFERENCES imperial_companies(id) ON DELETE CASCADE,
+        holder_id        TEXT NOT NULL REFERENCES players(discord_id) ON DELETE CASCADE,
+        role             TEXT NOT NULL DEFAULT '',
+        number           TEXT NOT NULL UNIQUE,
+        expires          TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'active',
+        pay_limit        INTEGER NOT NULL CHECK (pay_limit >= 0),
+        withdraw_limit   INTEGER NOT NULL CHECK (withdraw_limit >= 0),
+        created_at       INTEGER NOT NULL,
+        created_by       TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_company_cards ON imperial_company_cards(company_id);
+    CREATE INDEX IF NOT EXISTS idx_company_cards_holder ON imperial_company_cards(holder_id);
+
+    CREATE TABLE IF NOT EXISTS imperial_company_requests (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id   INTEGER NOT NULL REFERENCES imperial_companies(id) ON DELETE CASCADE,
+        kind         TEXT NOT NULL,
+        payload      TEXT NOT NULL DEFAULT '{}',
+        status       TEXT NOT NULL DEFAULT 'pending',
+        created_at   INTEGER NOT NULL,
+        created_by   TEXT NOT NULL DEFAULT '',
+        handled_by   TEXT NOT NULL DEFAULT '',
+        handled_at   INTEGER,
+        response     TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_company_contracts (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id   INTEGER NOT NULL REFERENCES imperial_companies(id) ON DELETE CASCADE,
+        kind        TEXT NOT NULL CHECK (kind IN ('savings', 'loan', 'investment')),
+        title       TEXT NOT NULL,
+        conditions  TEXT NOT NULL DEFAULT '',
+        end_date    TEXT NOT NULL DEFAULT '',
+        status      TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'closed')),
+        principal   INTEGER NOT NULL DEFAULT 0 CHECK (principal >= 0),
+        balance     INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
+        opened_at   INTEGER NOT NULL,
+        opened_by   TEXT NOT NULL DEFAULT '',
+        closed_at   INTEGER,
+        closed_by   TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_company_contract_ops (
+        id            INTEGER PRIMARY KEY AUTOINCREMENT,
+        contract_id   INTEGER NOT NULL REFERENCES imperial_company_contracts(id) ON DELETE CASCADE,
+        at            INTEGER NOT NULL,
+        type          TEXT NOT NULL,
+        amount        INTEGER NOT NULL,
+        balance_after INTEGER NOT NULL,
+        by_name       TEXT NOT NULL DEFAULT '',
+        note          TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS imperial_company_messages (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id    INTEGER NOT NULL REFERENCES imperial_companies(id) ON DELETE CASCADE,
+        from_bank    INTEGER NOT NULL DEFAULT 0,
+        author_id    TEXT NOT NULL,
+        author_name  TEXT NOT NULL,
+        body         TEXT NOT NULL,
+        at           INTEGER NOT NULL,
+        read_client  INTEGER NOT NULL DEFAULT 0,
+        read_bank    INTEGER NOT NULL DEFAULT 0
+    );
+`);
+// company_unlocked : id de l'entreprise dont le code a été tapé sur ce téléphone
+if (!sessionColumns.includes("company_unlocked")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN company_unlocked INTEGER NOT NULL DEFAULT 0");
+}
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

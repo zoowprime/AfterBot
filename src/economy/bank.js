@@ -73,7 +73,14 @@ const q = {
     accountTaken: db.prepare(`
         SELECT 1 FROM players WHERE account_number = ?
         UNION SELECT 1 FROM companies WHERE account_number = ?
-        UNION SELECT 1 FROM imperial_clients WHERE account_number = ?`),
+        UNION SELECT 1 FROM imperial_clients WHERE account_number = ?
+        UNION SELECT 1 FROM imperial_companies WHERE account_number = ?`),
+    imperialCompanyByAccount: db.prepare("SELECT * FROM imperial_companies WHERE account_number = ?"),
+    setImperialCompany: db.prepare("UPDATE imperial_companies SET balance = ? WHERE id = ?"),
+    imperialAdminOf: db.prepare("SELECT name FROM imperial_companies WHERE admin_id = ? AND status != 'revoked'"),
+    imperialMember: db.prepare(`
+        SELECT 1 FROM imperial_companies WHERE id = ? AND admin_id = ?
+        UNION SELECT 1 FROM imperial_company_members WHERE company_id = ? AND discord_id = ?`),
     imperialByAccount: db.prepare(`
         SELECT i.*, p.first_name, p.last_name FROM imperial_clients i
         JOIN players p ON p.discord_id = i.discord_id
@@ -131,7 +138,23 @@ function findAccount(accountNumber) {
     // Compte Buck Me Imperial (Banque Winchester) : au nom du client
     const imperial = q.imperialByAccount.get(clean);
     if (imperial) return { kind: "imperial", name: fullName(imperial), row: imperial };
+    // Compte professionnel Imperial : au nom de la société, jamais de ses dirigeants
+    const imperialCompany = q.imperialCompanyByAccount.get(clean);
+    if (imperialCompany) return { kind: "imperial_company", name: imperialCompany.name, row: imperialCompany };
     return null;
+}
+
+// Compte Imperial (perso ou entreprise) fermé : il ne reçoit plus rien
+function closedError(target) {
+    if ((target.kind === "imperial" || target.kind === "imperial_company") && target.row.status === "revoked") {
+        return "Ce compte est clôturé.";
+    }
+    return null;
+}
+
+// Le joueur fait-il partie de cette entreprise Imperial (administrateur ou collaborateur) ?
+function isImperialCompanyMember(companyId, discordId) {
+    return Boolean(q.imperialMember.get(Number(companyId), String(discordId), Number(companyId), String(discordId)));
 }
 
 // Solde d'un compte trouvé par findAccount
@@ -142,7 +165,7 @@ function balanceOf(target) {
 function newAccountNumber() {
     for (;;) {
         const n = randomDigits(10);
-        if (!q.accountTaken.get(n, n, n)) return n;
+        if (!q.accountTaken.get(n, n, n, n)) return n;
     }
 }
 
@@ -192,6 +215,11 @@ function resetPlayer(discordId) {
         if (imperial && imperial.balance > 0) {
             throw new BankError(`Ce joueur a encore ${formatMoney(imperial.balance)} sur son compte Buck Me Imperial. Un banquier doit d'abord le vider (/banque debiter).`);
         }
+        // Administrateur d'une entreprise Imperial : la banque doit d'abord en désigner un autre
+        const imperialCompany = q.imperialAdminOf.get(id);
+        if (imperialCompany) {
+            throw new BankError(`Ce joueur est administrateur de l'entreprise Imperial « ${imperialCompany.name} ». Un banquier doit d'abord désigner un autre administrateur.`);
+        }
         // Contrats Imperial ouverts (épargne, crédit, placement) : à clôturer d'abord
         const contracts = db.prepare("SELECT COUNT(*) AS n FROM imperial_contracts WHERE client_id = ? AND status = 'active'").get(id);
         if (contracts.n > 0) {
@@ -235,7 +263,7 @@ function setSavingsUnlocked(discordId, unlocked) {
 
 function roomLeft(target) {
     // Banque privée Imperial : pas de plafond de compte
-    if (target.kind === "imperial") return Infinity;
+    if (target.kind === "imperial" || target.kind === "imperial_company") return Infinity;
     return target.kind === "player"
         ? CURRENT_CEILING * 100 - target.row.current_balance
         : COMPANY_CEILING * 100 - target.row.balance;
@@ -262,6 +290,11 @@ function applyMovement(target, delta, entry) {
         q.setImperial.run(balance, target.row.discord_id);
         target.row.balance = balance;
         writeTx(target.row.account_number, "imperial", delta, balance, entry);
+    } else if (target.kind === "imperial_company") {
+        const balance = target.row.balance + delta;
+        q.setImperialCompany.run(balance, target.row.id);
+        target.row.balance = balance;
+        writeTx(target.row.account_number, "imperial_company", delta, balance, entry);
     } else {
         const balance = target.row.balance + delta;
         q.setCompany.run(balance, target.row.id);
@@ -299,10 +332,11 @@ function staffMove({ accountNumber, amountCents, reason, staffId, staffName, cre
             byName: staffName
         });
         // Compte Imperial : trace dans le journal d'audit de la Banque Winchester
-        if (target.kind === "imperial") {
+        if (target.kind === "imperial" || target.kind === "imperial_company") {
             q.imperialAudit.run(
                 Date.now(), String(staffId || ""), String(staffName || ""), credit ? "staff_credit" : "staff_debit",
-                target.row.discord_id, target.name, String(before), String(balanceOf(target)),
+                target.kind === "imperial" ? target.row.discord_id : `company:${target.row.id}`,
+                target.name, String(before), String(balanceOf(target)),
                 reason ? String(reason).slice(0, 200) : ""
             );
         }
@@ -372,9 +406,10 @@ function transfer({ discordId, fromCompany = false, fromImperial = false, toAcco
         if (target.kind === "player" && !target.row.buckme_unlocked) {
             throw new BankError("Ce compte n'est pas encore actif.");
         }
-        if (target.kind === "imperial" && target.row.status === "revoked") {
-            throw new BankError("Ce compte est clôturé.");
-        }
+        const closed = closedError(target);
+        if (closed) throw new BankError(closed);
+        // Argent personnel versé à une entreprise dont on fait partie : opération distincte
+        const toOwnCompany = target.kind === "imperial_company" && isImperialCompanyMember(target.row.id, me.discord_id);
 
         const available = balanceOf(source);
         if (amountCents > available) {
@@ -385,7 +420,7 @@ function transfer({ discordId, fromCompany = false, fromImperial = false, toAcco
 
         const cleanedNote = cleanNote(note);
         applyMovement(source, -amountCents, {
-            type: "transfer_out",
+            type: toOwnCompany ? "personal_to_company" : "transfer_out",
             label: target.name,
             counterpartName: target.name,
             counterpartAccount: target.row.account_number,
@@ -395,7 +430,7 @@ function transfer({ discordId, fromCompany = false, fromImperial = false, toAcco
             byRole
         });
         applyMovement(target, amountCents, {
-            type: "transfer_in",
+            type: toOwnCompany ? "personal_to_company" : "transfer_in",
             label: source.name,
             counterpartName: source.name,
             counterpartAccount: source.row.account_number,
@@ -528,6 +563,8 @@ module.exports = {
     cleanNote,
     getTransactions,
     findAccount,
+    closedError,
+    isImperialCompanyMember,
     createPlayer,
     resetPlayer,
     renamePlayer,

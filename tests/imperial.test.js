@@ -42,7 +42,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     const c = login("I1");
 
     let r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "none", unlocked: false, banker: false });
+    assert.deepEqual(r.body, { status: "none", unlocked: false, banker: false, companies: [] });
     r = await call(c, "POST", "/api/imperial/unlock", { code: "123456" });
     assert.equal(r.status, 400);
 
@@ -51,7 +51,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     assert.throws(() => imperial.activate({ discordId: "I1", staff }), /déjà/);
 
     r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "active", unlocked: false, banker: false });
+    assert.deepEqual(r.body, { status: "active", unlocked: false, banker: false, companies: [] });
     r = await call(c, "POST", "/api/imperial/unlock", { code: code === "000000" ? "111111" : "000000" });
     assert.equal(r.status, 400); assert.match(r.body.error, /Code incorrect/);
     r = await call(c, "POST", "/api/imperial/unlock", { code });
@@ -63,7 +63,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     // Suspendu : l'app se referme et le code ne marche plus
     imperial.changeStatus({ discordId: "I1", action: "suspend", staff, note: "Contrôle" });
     r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "suspended", unlocked: false, banker: false });
+    assert.deepEqual(r.body, { status: "suspended", unlocked: false, banker: false, companies: [] });
     r = await call(c, "POST", "/api/imperial/unlock", { code });
     assert.match(r.body.error, /pas actif/);
     assert.throws(() => imperial.changeStatus({ discordId: "I1", action: "suspend", staff }), /Suspendu/);

@@ -1,27 +1,39 @@
 const { SlashCommandBuilder } = require("discord.js");
 const bank = require("../economy/bank");
 const cards = require("../economy/imperialCards");
+const sovereign = require("../economy/imperialSovereign");
+const companies = require("../economy/imperialCompanies");
 const inv = require("../inventory/inventory");
 const live = require("../api/live");
 const ui = require("../utils/embeds");
 
-// /carte : utiliser sa carte IMPERIAL NOIR (Banque Winchester).
-// Le titulaire principal OU une personne autorisée (carte secondaire) paie
-// avec l'argent du compte Imperial rattaché, dans la limite des plafonds.
+// /carte : utiliser sa carte IMPERIAL NOIR ou IMPERIAL SOVEREIGN (Banque Winchester).
+// NOIR : le titulaire principal OU une personne autorisée (carte secondaire)
+// paie avec l'argent du compte Imperial rattaché.
+// SOVEREIGN : un membre d'une entreprise paie avec l'argent de la société.
+// Toujours dans la limite des plafonds de la carte.
 
 const GOLD = 0xC9A45C;
 const cardOpt = (o) => o.setName("carte").setDescription("💳 Les 4 derniers chiffres (si tu as plusieurs cartes)").setMinLength(4).setMaxLength(4);
 
+// Toutes les cartes du joueur : { card, mod } (mod = module NOIR ou SOVEREIGN)
+function allCards(holderId) {
+    return [
+        ...cards.cardsOfHolder(holderId).map((card) => ({ card, mod: cards })),
+        ...sovereign.cardsOfHolder(holderId).map((card) => ({ card, mod: sovereign }))
+    ];
+}
+
 function pickCard(holderId, last4) {
-    const mine = cards.cardsOfHolder(holderId).filter((c) => !["lost", "disabled"].includes(c.status));
-    if (!mine.length) throw new bank.BankError("Tu n'as aucune carte IMPERIAL NOIR.");
+    const mine = allCards(holderId).filter(({ card }) => !["lost", "disabled"].includes(card.status));
+    if (!mine.length) throw new bank.BankError("Tu n'as aucune carte IMPERIAL.");
     if (last4) {
-        const card = mine.find((c) => cards.last4(c) === last4);
-        if (!card) throw new bank.BankError(`Aucune de tes cartes ne finit par ${last4}.`);
-        return card;
+        const found = mine.find(({ card, mod }) => mod.last4(card) === last4);
+        if (!found) throw new bank.BankError(`Aucune de tes cartes ne finit par ${last4}.`);
+        return found;
     }
     if (mine.length > 1) {
-        throw new bank.BankError(`Tu as plusieurs cartes : précise \`carte\` (${mine.map(cards.last4).join(", ")}).`);
+        throw new bank.BankError(`Tu as plusieurs cartes : précise \`carte\` (${mine.map(({ card, mod }) => mod.last4(card)).join(", ")}).`);
     }
     return mine[0];
 }
@@ -31,10 +43,20 @@ function ownerName(card) {
     return p ? bank.fullName(p) : "—";
 }
 
+function whose(card, mod) {
+    if (mod === sovereign) return `Entreprise **${companies.getCompany(card.company_id)?.name || "—"}** (${card.role})`;
+    return card.kind === "secondary" ? `Compte de **${ownerName(card)}** (${card.relation})` : "Ta carte principale";
+}
+
+// Qui doit voir son solde bouger après un paiement ou un retrait
+function payerIds(card, mod) {
+    return mod === sovereign ? companies.peopleOf(card.company_id) : [card.owner_id];
+}
+
 module.exports = {
     data: new SlashCommandBuilder()
         .setName("carte")
-        .setDescription("💳 Ta carte IMPERIAL NOIR : payer, retirer du liquide, voir tes plafonds")
+        .setDescription("💳 Ta carte IMPERIAL NOIR ou SOVEREIGN : payer, retirer du liquide, voir tes plafonds")
         .addSubcommand(s => s.setName("infos").setDescription("💳 Tes cartes et ce qu'il te reste à dépenser"))
         .addSubcommand(s => s.setName("payer").setDescription("💳 Payer par carte vers un compte (commerce, entreprise…)")
             .addNumberOption(o => o.setName("montant").setDescription("💵 Montant en $").setRequired(true).setMinValue(0.01))
@@ -52,14 +74,14 @@ module.exports = {
 
         try {
             if (sub === "infos") {
-                const list = cards.cardsOfHolder(user.id);
-                if (!list.length) return reply(ui.info("💳 Cartes IMPERIAL NOIR", "Tu n'as aucune carte."));
-                return reply(ui.info("💳 Tes cartes IMPERIAL NOIR", null, list.map((c) => {
-                    const u = cards.usage(c);
+                const list = allCards(user.id);
+                if (!list.length) return reply(ui.info("💳 Cartes IMPERIAL", "Tu n'as aucune carte."));
+                return reply(ui.info("💳 Tes cartes IMPERIAL", null, list.map(({ card: c, mod }) => {
+                    const u = mod.usage(c);
                     return {
-                        name: `${cards.cardName(c)} · ${cards.STATUS_LABELS[c.status]}`,
+                        name: `${mod.cardName(c)} · ${mod.STATUS_LABELS[c.status]}`,
                         value: [
-                            c.kind === "secondary" ? `Compte de **${ownerName(c)}** (${c.relation})` : "Ta carte principale",
+                            whose(c, mod),
                             `Paiements : reste **${bank.formatMoney(u.payLeft)}** sur ${bank.formatMoney(c.pay_limit)} (30 jours)`,
                             `Retraits : reste **${bank.formatMoney(u.withdrawLeft)}** sur ${bank.formatMoney(c.withdraw_limit)} (30 jours)`,
                             `Expire fin ${c.expires}`
@@ -70,39 +92,42 @@ module.exports = {
             }
 
             if (sub === "payer") {
-                const card = pickCard(user.id, interaction.options.getString("carte"));
+                const { card, mod } = pickCard(user.id, interaction.options.getString("carte"));
                 const cents = Math.round(interaction.options.getNumber("montant") * 100);
-                const result = cards.pay({
+                const result = mod.pay({
                     cardId: card.id, holderId: user.id,
                     toAccount: interaction.options.getString("compte"),
                     amountCents: cents, note: interaction.options.getString("motif")
                 });
-                live.emit(card.owner_id, "bank", {});
+                live.emit(payerIds(card, mod), "bank", {});
+                live.emit(payerIds(card, mod), "imperial", {});
                 const t = result.target;
                 if (t.kind === "company") live.emit([t.row.owner_id, ...bank.getMembers(t.row.id).map((m) => m.discord_id)], "bank", {});
+                else if (t.kind === "imperial_company") live.emit(companies.peopleOf(t.row.id), "imperial", {});
                 else if (t.row.discord_id) live.emit(t.row.discord_id, "bank", {});
                 const fields = [
-                    { name: "💳 Carte", value: cards.cardName(card), inline: true },
+                    { name: "💳 Carte", value: mod.cardName(card), inline: true },
                     { name: "🏦 Payé à", value: t.name, inline: true },
                     { name: "💵 Montant", value: `**${bank.formatMoney(cents)}**`, inline: false },
                     { name: "📊 Reste à dépenser (30 j)", value: bank.formatMoney(result.usage.payLeft), inline: true }
                 ];
                 await reply(ui.success("💳 Paiement accepté", null, fields));
-                return ui.sendLog(interaction.client, ui.logEmbed({ title: "💳 Paiement IMPERIAL NOIR", color: GOLD, member: user, fields }));
+                return ui.sendLog(interaction.client, ui.logEmbed({ title: `💳 Paiement ${mod === sovereign ? "IMPERIAL SOVEREIGN" : "IMPERIAL NOIR"}`, color: GOLD, member: user, fields }));
             }
 
             if (sub === "retirer") {
-                const card = pickCard(user.id, interaction.options.getString("carte"));
+                const { card, mod } = pickCard(user.id, interaction.options.getString("carte"));
                 const dollars = interaction.options.getInteger("montant");
-                const result = inv.withdrawCashImperialCard({ discordId: user.id, cardId: card.id, dollars });
-                live.emit(card.owner_id, "bank", {});
+                const result = inv.withdrawCashImperialCard({ discordId: user.id, cardId: card.id, dollars, sovereign: mod === sovereign });
+                live.emit(payerIds(card, mod), "bank", {});
+                live.emit(payerIds(card, mod), "imperial", {});
                 const fields = [
-                    { name: "💳 Carte", value: cards.cardName(card), inline: true },
+                    { name: "💳 Carte", value: mod.cardName(card), inline: true },
                     { name: "💵 Retiré", value: `**${bank.formatMoney(dollars * 100)}**`, inline: true },
                     { name: "💵 Liquide sur toi", value: bank.formatMoney(result.cash * 100), inline: true }
                 ];
                 await reply(ui.success("💵 Retrait effectué", "Le liquide est dans ton inventaire.", fields));
-                return ui.sendLog(interaction.client, ui.logEmbed({ title: "💵 Retrait IMPERIAL NOIR", color: GOLD, member: user, fields }));
+                return ui.sendLog(interaction.client, ui.logEmbed({ title: `💵 Retrait ${mod === sovereign ? "IMPERIAL SOVEREIGN" : "IMPERIAL NOIR"}`, color: GOLD, member: user, fields }));
             }
         } catch (error) {
             if (error instanceof bank.BankError || error instanceof inv.InventoryError) {
