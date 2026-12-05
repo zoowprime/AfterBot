@@ -59,7 +59,7 @@ function keypad(sid) {
             key("ok", "OK", ButtonStyle.Success)
         ),
         new ActionRowBuilder().addComponents(
-            new ButtonBuilder().setCustomId(`atm:${sid}:logout`).setLabel("Annuler").setEmoji("⏻").setStyle(ButtonStyle.Secondary)
+            new ButtonBuilder().setCustomId(`atm:${sid}:logout`).setLabel("Annuler").setEmoji("🔌").setStyle(ButtonStyle.Secondary)
         )
     ];
 }
@@ -138,9 +138,9 @@ async function accountScreen(session, { message = "", error = false } = {}) {
         })));
 
     const buttons = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`atm:${session.id}:deposit`).setLabel("Dépôt").setEmoji("🪙").setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`atm:${session.id}:deposit`).setLabel("Dépôt").setEmoji("💰").setStyle(ButtonStyle.Success),
         new ButtonBuilder().setCustomId(`atm:${session.id}:withdraw`).setLabel("Retrait").setEmoji("💵").setStyle(ButtonStyle.Primary),
-        new ButtonBuilder().setCustomId(`atm:${session.id}:logout`).setLabel("Déconnexion").setEmoji("⏻").setStyle(ButtonStyle.Danger)
+        new ButtonBuilder().setCustomId(`atm:${session.id}:logout`).setLabel("Déconnexion").setEmoji("🔌").setStyle(ButtonStyle.Danger)
     );
 
     return {

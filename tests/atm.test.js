@@ -102,6 +102,21 @@ test("dépôt et retrait sur chaque compte, avec l'historique « ATM »", () => 
     assert.equal(inv.countOf(B, "argent"), 1000);
 });
 
+// Discord refuse tout le message si un bouton a un « emoji » qui n'en est pas un (ex. ⏻)
+test("boutons et menu : uniquement de vrais emojis", async () => {
+    const session = screens.createSession(A);
+    session.unlocked = true;
+    const screensToCheck = [await screens.pinScreen(session), await screens.accountScreen(session)];
+    for (const screen of screensToCheck) {
+        for (const row of screen.components) {
+            for (const c of row.toJSON().components) {
+                const emojis = [c.emoji, ...(c.options || []).map((o) => o.emoji)].filter(Boolean);
+                for (const e of emojis) assert.match(e.name, /^\p{Extended_Pictographic}/u, `emoji invalide : ${e.name}`);
+            }
+        }
+    }
+});
+
 test("montant tapé dans la fenêtre", () => {
     assert.equal(screens.parseDollars("1 500"), 1500);
     assert.equal(screens.parseDollars("250 $"), 250);
