@@ -2,6 +2,7 @@ const { SlashCommandBuilder, EmbedBuilder } = require("discord.js");
 const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
 const cards = require("../economy/imperialCards");
+const bankers = require("../economy/imperialBankers");
 const live = require("../api/live");
 const ui = require("../utils/embeds");
 
@@ -71,7 +72,13 @@ module.exports = {
             .addIntegerOption(o => o.setName("numero").setDescription("# de la demande (voir /imperial demandes)").setRequired(true).setMinValue(1))
             .addStringOption(o => o.setName("decision").setDescription("Accepter ou refuser").setRequired(true).addChoices(
                 { name: "Accepter", value: "accept" }, { name: "Refuser", value: "refuse" }))
-            .addNumberOption(payOpt).addNumberOption(withdrawOpt).addStringOption(noteOpt)),
+            .addNumberOption(payOpt).addNumberOption(withdrawOpt).addStringOption(noteOpt))
+        .addSubcommand(s => s.setName("banquier-ajouter").setDescription("🏛️ Nomme un banquier Winchester (accès à l'espace banquier de l'app)")
+            .addUserOption(userOpt).addStringOption(noteOpt))
+        .addSubcommand(s => s.setName("banquier-retirer").setDescription("🚪 Retire l'accès à l'espace banquier")
+            .addUserOption(userOpt).addStringOption(noteOpt))
+        .addSubcommand(s => s.setName("banquier-code").setDescription("🔑 Envoie un nouveau code banquier (l'ancien ne marche plus)")
+            .addUserOption(userOpt).addStringOption(noteOpt)),
 
     async execute(interaction) {
         const client = interaction.client;
@@ -84,11 +91,11 @@ module.exports = {
         const reply = (embed) => ui.replyPrivate(interaction, embed.setColor(GOLD));
         const log = (options) => ui.sendLog(client, ui.logEmbed({ staff: staffUser, color: GOLD, member: target, ...options }));
 
-        const sendCode = async (code, title) => {
+        const sendCode = async (code, title, text = "Ouvre **Buck Me Imperial** sur ton téléphone et tape ce code. Ne le partage avec personne.") => {
             const embed = new EmbedBuilder()
                 .setColor(GOLD)
                 .setTitle(title)
-                .setDescription("Ouvre **Buck Me Imperial** sur ton téléphone et tape ce code. Ne le partage avec personne.")
+                .setDescription(text)
                 .addFields({ name: "🔑 Code d'accès", value: `||${code}||` })
                 .setFooter({ text: "Winchester Bank • Buck Me Imperial" })
                 .setTimestamp();
@@ -193,6 +200,27 @@ module.exports = {
                     const fields = [{ name: "💳 Carte", value: cardLine(card), inline: false }, noteField];
                     await reply(ui.success(sub === "carte-plafonds" ? "📊 Plafonds modifiés" : "💳 Statut de la carte modifié", null, fields));
                     return log({ title: sub === "carte-plafonds" ? "📊 Plafonds IMPERIAL NOIR" : "💳 Statut IMPERIAL NOIR", fields });
+                }
+                case "banquier-ajouter":
+                case "banquier-code": {
+                    const adding = sub === "banquier-ajouter";
+                    const { player, code } = adding
+                        ? bankers.addBanker({ discordId: target.id, staff, note })
+                        : bankers.newBankerCode({ discordId: target.id, staff, note });
+                    const sent = await sendCode(code, adding ? "🏛️ Espace banquier Winchester" : "🔑 Nouveau code banquier",
+                        "Ouvre **Buck Me Imperial** sur ton téléphone, touche **Espace banquier** et tape ce code. Ne le partage avec personne.");
+                    live.emit(target.id, "imperial", {});
+                    const fields = [{ name: "🏛️ Banquier", value: bank.fullName(player), inline: true }, noteField];
+                    const title = adding ? "🏛️ Banquier Winchester nommé" : "🔑 Nouveau code banquier";
+                    await reply(ui.success(title, adding ? `${target} peut ouvrir l'espace banquier dans l'app.` : "L'ancien code ne fonctionne plus.", [...fields, codeField(sent, code)]));
+                    return log({ title, fields });
+                }
+                case "banquier-retirer": {
+                    const { player } = bankers.removeBanker({ discordId: target.id, staff, note });
+                    live.emit(target.id, "imperial", {});
+                    const fields = [{ name: "🏛️ Banquier", value: bank.fullName(player), inline: true }, noteField];
+                    await reply(ui.success("🚪 Accès banquier retiré", "L'espace banquier se referme tout de suite.", fields));
+                    return log({ title: "🚪 Banquier Winchester retiré", fields });
                 }
                 case "demandes": {
                     const list = cards.pendingRequests();

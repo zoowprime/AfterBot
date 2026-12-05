@@ -42,7 +42,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     const c = login("I1");
 
     let r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "none", unlocked: false });
+    assert.deepEqual(r.body, { status: "none", unlocked: false, banker: false });
     r = await call(c, "POST", "/api/imperial/unlock", { code: "123456" });
     assert.equal(r.status, 400);
 
@@ -51,7 +51,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     assert.throws(() => imperial.activate({ discordId: "I1", staff }), /déjà/);
 
     r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "active", unlocked: false });
+    assert.deepEqual(r.body, { status: "active", unlocked: false, banker: false });
     r = await call(c, "POST", "/api/imperial/unlock", { code: code === "000000" ? "111111" : "000000" });
     assert.equal(r.status, 400); assert.match(r.body.error, /Code incorrect/);
     r = await call(c, "POST", "/api/imperial/unlock", { code });
@@ -63,7 +63,7 @@ test("activation, code, suspension, réactivation, révocation + journal", async
     // Suspendu : l'app se referme et le code ne marche plus
     imperial.changeStatus({ discordId: "I1", action: "suspend", staff, note: "Contrôle" });
     r = await call(c, "GET", "/api/imperial");
-    assert.deepEqual(r.body, { status: "suspended", unlocked: false });
+    assert.deepEqual(r.body, { status: "suspended", unlocked: false, banker: false });
     r = await call(c, "POST", "/api/imperial/unlock", { code });
     assert.match(r.body.error, /pas actif/);
     assert.throws(() => imperial.changeStatus({ discordId: "I1", action: "suspend", staff }), /Suspendu/);
@@ -270,4 +270,131 @@ test("cartes IMPERIAL NOIR : principale, secondaire, plafonds, blocage, perte, d
     assert.equal(lim.result.pay_limit, 3_000_00);
     const actions = imperial.getHistory("C1", 30).map((h) => h.action);
     assert.ok(actions.includes("card_secondary") && actions.includes("card_limits") && actions.includes("card_suspend"));
+});
+
+test("espace banquier : nomination, code, clients, dépôt, cartes, demandes, audit", async () => {
+    bank.createPlayer({ discordId: "B1", firstName: "Edward", lastName: "Winchester" });
+    bank.createPlayer({ discordId: "B2", firstName: "Clara", lastName: "Stone" });
+    bank.createPlayer({ discordId: "K1", firstName: "Oscar", lastName: "Vale" });
+    bank.createPlayer({ discordId: "K2", firstName: "Iris", lastName: "Vale" });
+    const bankers = require("../src/economy/imperialBankers");
+    const b1 = login("B1");
+    const k1 = login("K1");
+
+    // Pas banquier : tout est refusé
+    let r = await call(b1, "GET", "/api/imperial/banker");
+    assert.deepEqual(r.body, { banker: false, unlocked: false });
+    r = await call(b1, "POST", "/api/imperial/banker/unlock", { code: "123456" });
+    assert.equal(r.status, 400);
+    r = await call(k1, "GET", "/api/imperial/banker/audit");
+    assert.equal(r.status, 403);
+
+    const { code } = bankers.addBanker({ discordId: "B1", staff, note: "Recrutement" });
+    assert.throws(() => bankers.addBanker({ discordId: "B1", staff }), /déjà/);
+    r = await call(b1, "GET", "/api/imperial");
+    assert.equal(r.body.banker, true);
+    r = await call(b1, "GET", "/api/imperial/banker/clients/K1");
+    assert.equal(r.status, 403); assert.match(r.body.error, /code banquier/);
+    r = await call(b1, "POST", "/api/imperial/banker/unlock", { code: code === "000000" ? "111111" : "000000" });
+    assert.match(r.body.error, /Code incorrect/);
+    r = await call(b1, "POST", "/api/imperial/banker/unlock", { code });
+    assert.equal(r.body.unlocked, true);
+    assert.equal(r.body.me.name, "Edward Winchester");
+
+    // Activation par téléphone (MP impossible ici : le code revient au banquier)
+    const phoneK1 = bank.getPlayer("K1").phone_number;
+    r = await call(b1, "POST", "/api/imperial/banker/clients", { phone: phoneK1, note: "Ouverture" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.sent, false); assert.match(r.body.code, /^\d{6}$/);
+    assert.equal(r.body.stats.active, imperial.getClient("I1") ? r.body.stats.active : 1);
+    assert.ok(r.body.clients.some((c) => c.id === "K1" && c.status === "active"));
+    r = await call(b1, "POST", "/api/imperial/banker/clients", { phone: "555-0000-x" });
+    assert.match(r.body.error, /Aucun joueur/);
+
+    // Le banquier ne peut pas se servir lui-même
+    imperial.activate({ discordId: "B1", staff });
+    r = await call(b1, "POST", `/api/imperial/banker/clients/B1/move`, { credit: true, amountCents: 100_00, reason: "Test" });
+    assert.match(r.body.error, /propre dossier/);
+    r = await call(b1, "POST", "/api/imperial/banker/clients", { phone: bank.getPlayer("B1").phone_number });
+    assert.match(r.body.error, /propre dossier/);
+
+    // Dépôt : motif obligatoire, audité avec ancien/nouveau solde
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/move", { credit: true, amountCents: 500_000_00, reason: "" });
+    assert.match(r.body.error, /motif/);
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/move", { credit: true, amountCents: 500_000_00, reason: "Apport" });
+    assert.equal(r.body.client.balance, 500_000_00);
+    assert.equal(r.body.transactions[0].type, "staff_credit");
+    assert.equal(r.body.audit[0].action, "staff_credit");
+    assert.equal(r.body.audit[0].staff, "Edward Winchester");
+    assert.equal(r.body.audit[0].newValue, String(500_000_00));
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/move", { credit: false, amountCents: 900_000_00, reason: "Trop" });
+    assert.match(r.body.error, /Solde insuffisant/);
+
+    // Cartes : principale, secondaire (par téléphone), plafonds, suspension
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/cards", { payLimit: 50_000_00, withdrawLimit: 5_000_00 });
+    assert.equal(r.body.cards.length, 1);
+    const cardId = r.body.cards[0].id;
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/cards", { phone: bank.getPlayer("K2").phone_number, relation: "Conjointe" });
+    assert.equal(r.body.cards.length, 2);
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/cards", { phone: bank.getPlayer("B1").phone_number });
+    assert.match(r.body.error, /propre dossier/);
+    r = await call(b1, "POST", `/api/imperial/banker/cards/${cardId}/limits`, { payLimit: 75_000_00 });
+    assert.equal(r.body.cards.find((c) => c.id === cardId).payLimit, 75_000_00);
+    r = await call(b1, "POST", `/api/imperial/banker/cards/${cardId}/status`, { action: "suspend", note: "Contrôle" });
+    assert.equal(r.body.cards.find((c) => c.id === cardId).status, "suspended");
+
+    // Demande du client, traitée depuis l'espace banquier
+    const cards = require("../src/economy/imperialCards");
+    const request = cards.createRequest({ ownerId: "K1", kind: "limits", data: { cardId, payLimit: 90_000_00 } });
+    r = await call(b1, "GET", "/api/imperial/banker");
+    assert.ok(r.body.requests.some((q) => q.id === request.id && q.clientName === "Oscar Vale"));
+    r = await call(b1, "POST", `/api/imperial/banker/requests/${request.id}`, { accept: true, payLimit: 80_000_00 });
+    assert.equal(r.status, 200);
+    assert.ok(!r.body.requests.some((q) => q.id === request.id));
+    assert.equal(cards.getCard(cardId).pay_limit, 80_000_00);
+    r = await call(b1, "POST", `/api/imperial/banker/requests/${request.id}`, { accept: false });
+    assert.match(r.body.error, /déjà été traitée/);
+
+    // Statut du client + journal filtré
+    r = await call(b1, "POST", "/api/imperial/banker/clients/K1/status", { action: "suspend", note: "Vérification" });
+    assert.equal(r.body.client.status, "suspended");
+    r = await call(b1, "GET", "/api/imperial/banker/audit?client=K1");
+    const actions = r.body.audit.map((a) => a.action);
+    for (const a of ["activate", "staff_credit", "card_create", "card_secondary", "card_limits", "card_suspend", "suspend"]) {
+        assert.ok(actions.includes(a), a);
+    }
+    assert.ok(r.body.audit.every((a) => a.clientId === "K1"));
+
+    // Retrait du banquier : l'espace se referme
+    bankers.removeBanker({ discordId: "B1", staff });
+    r = await call(b1, "GET", "/api/imperial/banker");
+    assert.deepEqual(r.body, { banker: false, unlocked: false });
+    r = await call(b1, "GET", "/api/imperial/banker/audit");
+    assert.equal(r.status, 403);
+    const all = bankers.getAudit({ limit: 200 }).map((a) => a.action);
+    assert.ok(all.includes("banker_add") && all.includes("banker_remove"));
+});
+
+test("/imperial banquier-ajouter et banquier-retirer", async () => {
+    bank.createPlayer({ discordId: "B3", firstName: "Hugo", lastName: "Grant" });
+    const replies = [];
+    const make = (sub) => ({
+        client: { config: { channels: {} } },
+        user: { id: "900", username: "boss", tag: "boss", toString: () => "<@900>" },
+        member: { displayName: "Boss" },
+        options: {
+            getSubcommand: () => sub,
+            getUser: (n) => (n === "joueur" ? { id: "B3", username: "hugo", tag: "hugo", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png", send: async () => { throw new Error("MP fermés"); }, toString: () => "<@B3>" } : null),
+            getString: () => null
+        },
+        reply: async (p) => replies.push(p),
+        replied: false,
+        deferred: false
+    });
+    await command.execute(make("banquier-ajouter"));
+    const bankers = require("../src/economy/imperialBankers");
+    assert.equal(bankers.isBanker("B3"), true);
+    assert.match(JSON.stringify(replies.at(-1)), /MP fermés/);
+    await command.execute(make("banquier-retirer"));
+    assert.equal(bankers.isBanker("B3"), false);
 });

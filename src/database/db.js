@@ -185,6 +185,24 @@ if (!sessionColumns.includes("imperial_unlocked")) {
     db.exec("ALTER TABLE sessions ADD COLUMN imperial_unlocked INTEGER NOT NULL DEFAULT 0");
 }
 
+// Banquiers Winchester : accès à l'espace banquier de l'app (code à eux).
+//   Nommés avec /imperial banquier-ajouter ; « active = 0 » = retiré.
+db.exec(`
+    CREATE TABLE IF NOT EXISTS imperial_bankers (
+        discord_id       TEXT PRIMARY KEY REFERENCES players(discord_id) ON DELETE CASCADE,
+        active           INTEGER NOT NULL DEFAULT 1,
+        access_code_hash TEXT NOT NULL,
+        added_at         INTEGER NOT NULL,
+        added_by_name    TEXT NOT NULL DEFAULT '',
+        updated_at       INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_imperial_audit_at ON imperial_audit(at DESC);
+`);
+// banker_unlocked : le banquier a tapé son code banquier sur ce téléphone
+if (!sessionColumns.includes("banker_unlocked")) {
+    db.exec("ALTER TABLE sessions ADD COLUMN banker_unlocked INTEGER NOT NULL DEFAULT 0");
+}
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

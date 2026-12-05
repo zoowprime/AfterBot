@@ -14,6 +14,8 @@ const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
 const imperialCards = require("../economy/imperialCards");
+const imperialBankers = require("../economy/imperialBankers");
+const { registerImperialBankerRoutes } = require("./imperialBankerRoutes");
 const ui = require("../utils/embeds");
 const { useLoginLink } = require("./loginLinks");
 const live = require("./live");
@@ -395,11 +397,14 @@ function createApiServer(client) {
         const client = imperial.getClient(req.player.discord_id);
         const status = client?.status || "none";
         const unlocked = status === "active" && Boolean(req.session.imperial_unlocked);
-        if (!unlocked) return { status, unlocked: false };
+        // banker : ce joueur peut ouvrir l'espace banquier (avec son propre code)
+        const banker = imperialBankers.isBanker(req.player.discord_id);
+        if (!unlocked) return { status, unlocked: false, banker };
         const p = req.player;
         return {
             status,
             unlocked: true,
+            banker,
             client: {
                 firstName: p.first_name,
                 lastName: p.last_name,
@@ -509,10 +514,11 @@ function createApiServer(client) {
 
     // Prévient les banquiers dans le salon de logs (ne bloque jamais la réponse)
     function notifyBankers(player, text) {
+        live.emit(imperialBankers.activeBankerIds(), "imperialBanker", {});
         ui.sendLog(client, ui.logEmbed({
             title: "📥 Nouvelle demande Buck Me Imperial",
             color: 0xC9A45C,
-            description: `${bank.fullName(player)} : ${text}\nÀ traiter avec /imperial demandes.`
+            description: `${bank.fullName(player)} : ${text}\nÀ traiter dans l'espace banquier ou avec /imperial demandes.`
         })).catch(() => {});
     }
 
@@ -526,6 +532,7 @@ function createApiServer(client) {
 
     const tools = { auth, handle };
     live.registerLiveRoutes(app, tools);
+    registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOut });
     registerMessagesRoutes(app, tools);
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);

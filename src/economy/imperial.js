@@ -36,7 +36,10 @@ const ACTION_LABELS = {
     card_suspend: "Carte suspendue",
     card_reactivate: "Carte réactivée",
     card_disable: "Carte désactivée",
-    request_refused: "Demande refusée"
+    request_refused: "Demande refusée",
+    banker_add: "Banquier nommé",
+    banker_remove: "Banquier retiré",
+    banker_code: "Nouveau code banquier"
 };
 
 const q = {
@@ -171,6 +174,10 @@ function getHistory(discordId, limit = 15) {
 }
 
 module.exports = {
+    randomCode,
+    hashCode,
+    checkCode,
+    writeAudit,
     STATUS_LABELS,
     ACTION_LABELS,
     getClient,
