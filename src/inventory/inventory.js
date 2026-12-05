@@ -279,24 +279,25 @@ function consume({ discordId, slotId }) {
 
 // ---------- Argent liquide ----------
 
-function withdrawCash({ discordId, dollars }) {
+// account : "buckme" (par défaut), "pro" ou "imperial" (distributeur /atm)
+function withdrawCash({ discordId, dollars, account = "buckme" }) {
     checkQuantity(dollars);
     return transaction(() => {
-        bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: true });
+        const target = bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: true, account });
         addRaw(discordId, "argent", dollars);
         log(discordId, "cash_withdraw", "argent", dollars);
-        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId) };
+        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId), target };
     });
 }
 
-function depositCash({ discordId, dollars }) {
+function depositCash({ discordId, dollars, account = "buckme" }) {
     checkQuantity(dollars);
     return transaction(() => {
         const have = countOf(discordId, "argent");
         removeByItem(discordId, "argent", dollars, `Tu n'as que ${bank.formatMoney(have * 100)} en liquide sur toi.`);
-        bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: false });
+        const target = bank.cashMovement({ discordId, amountCents: dollars * 100, withdraw: false, account });
         log(discordId, "cash_deposit", "argent", dollars);
-        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId) };
+        return { cash: countOf(discordId, "argent"), player: bank.getPlayer(discordId), target };
     });
 }
 

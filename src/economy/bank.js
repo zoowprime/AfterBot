@@ -344,29 +344,57 @@ function staffMove({ accountNumber, amountCents, reason, staffId, staffName, cre
     });
 }
 
-// ---------- Argent liquide (/argent) ----------
-// Retrait : compte courant => liquide. Dépôt : liquide => compte courant.
+// ---------- Distributeur (/atm) ----------
+// Les comptes qu'un joueur peut utiliser au distributeur :
+//   buckme   : son compte courant (ouvert par un banquier)
+//   pro      : le compte Buckme Pro de son entreprise (patron ou membre)
+//   imperial : son compte Buck Me Imperial (accès actif)
+function atmAccounts(discordId) {
+    const me = getPlayer(discordId);
+    if (!me) return [];
+    const out = [];
+    if (me.buckme_unlocked) {
+        out.push({ key: "buckme", kind: "player", row: me, name: fullName(me), wallet: "current" });
+    }
+    const link = getCompanyFor(discordId);
+    if (link) {
+        out.push({ key: "pro", kind: "company", row: link.company, name: link.company.name, wallet: "company", role: link.role });
+    }
+    const imperial = q.imperialById.get(me.discord_id);
+    if (imperial && imperial.status === "active" && imperial.account_number) {
+        out.push({ key: "imperial", kind: "imperial", row: imperial, name: fullName(me), wallet: "imperial" });
+    }
+    return out;
+}
+
+// Retrait : compte => liquide. Dépôt : liquide => compte.
 // À appeler DANS une transaction (l'inventaire bouge en même temps).
-function cashMovement({ discordId, amountCents, withdraw }) {
+function cashMovement({ discordId, amountCents, withdraw, account = "buckme" }) {
     checkAmount(amountCents);
     const me = requirePlayer(discordId);
-    if (!me.buckme_unlocked) throw new BankError("Ton compte Buckme est verrouillé : un banquier doit d'abord l'ouvrir.");
-    const target = { kind: "player", row: me, name: fullName(me) };
+    const target = atmAccounts(discordId).find((a) => a.key === account);
+    if (!target) {
+        if (account === "buckme") throw new BankError("Ton compte Buckme est verrouillé : un banquier doit d'abord l'ouvrir.");
+        if (account === "pro") throw new BankError("Tu n'as accès à aucun compte Buckme Pro.");
+        throw new BankError("Ton accès Buck Me Imperial n'est pas actif.");
+    }
     if (withdraw) {
-        if (amountCents > me.current_balance) {
-            throw new BankError(`Solde insuffisant (${formatMoney(me.current_balance)} sur ton compte).`);
+        const balance = balanceOf(target);
+        if (amountCents > balance) {
+            throw new BankError(`Solde insuffisant (${formatMoney(balance)} sur ${account === "pro" ? "le compte de l'entreprise" : "ton compte"}).`);
         }
     } else {
         const problem = ceilingError(target, amountCents);
         if (problem) throw new BankError(problem);
     }
     applyMovement(target, withdraw ? -amountCents : amountCents, {
-        type: withdraw ? "staff_debit" : "staff_credit",
-        label: withdraw ? "Retrait d'espèces" : "Dépôt d'espèces",
+        type: withdraw ? "atm_withdrawal" : "atm_deposit",
+        label: withdraw ? "Retrait ATM" : "Dépôt ATM",
         byId: me.discord_id,
-        byName: fullName(me)
+        byName: fullName(me),
+        byRole: target.role || ""
     });
-    return me;
+    return target;
 }
 
 // ---------- Virements (téléphone) ----------
@@ -572,6 +600,7 @@ module.exports = {
     setSavingsUnlocked,
     staffMove,
     cashMovement,
+    atmAccounts,
     transfer,
     depositToSavings,
     createCompany,

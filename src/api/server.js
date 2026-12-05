@@ -12,7 +12,8 @@ const crypto = require("crypto");
 const express = require("express");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
-const imperial = require("../economy/imperial");
+const atm = require("../economy/atm");
+const imperial =require("../economy/imperial");
 const imperialCards = require("../economy/imperialCards");
 const imperialBankers = require("../economy/imperialBankers");
 const imperialContracts = require("../economy/imperialContracts");
@@ -248,6 +249,22 @@ function createApiServer(client) {
         db.prepare("UPDATE players SET phone_claimed = 1 WHERE discord_id = ?").run(req.player.discord_id);
         res.json({ player: profileOut(bank.getPlayer(req.player.discord_id)) });
     });
+
+    // ---------- Code ATM (le même dans Buckme, Buckme Pro et Imperial) ----------
+    // Le code n'est envoyé que sur demande (après le Face ID de l'app)
+
+    app.get("/api/atm", auth, (req, res) => {
+        res.json({ hasPin: Boolean(atm.getPin(req.player.discord_id)) });
+    });
+
+    app.get("/api/atm/pin", auth, (req, res) => {
+        res.json({ pin: atm.getPin(req.player.discord_id) });
+    });
+
+    app.post("/api/atm/pin", auth, handle((req, res) => {
+        atm.setPin(req.player.discord_id, String(req.body?.pin ?? ""));
+        res.json({ hasPin: true });
+    }));
 
     // ---------- Buckme ----------
 

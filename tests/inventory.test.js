@@ -46,7 +46,7 @@ test("argent liquide : ne pèse rien jusqu'à 2 500 $, puis 0,1 kg par 1 000 $",
     assert.equal(inv.rowWeight("argent", 10_000), 750);
 });
 
-test("/argent : retirer et déposer passent par Buckme", () => {
+test("/atm : retirer et déposer passent par Buckme", () => {
     bank.createPlayer({ discordId: A, firstName: "Lenzo", lastName: "Martinez" });
     assert.throws(() => inv.withdrawCash({ discordId: A, dollars: 100 }), /verrouillé/);
     bank.setBuckmeUnlocked(A, true);
@@ -56,7 +56,8 @@ test("/argent : retirer et déposer passent par Buckme", () => {
     inv.withdrawCash({ discordId: A, dollars: 3000 });
     assert.equal(inv.countOf(A, "argent"), 3000);
     assert.equal(bank.getPlayer(A).current_balance, 2000_00);
-    assert.equal(bank.getTransactions(acc, "current")[0].label, "Retrait d'espèces");
+    assert.equal(bank.getTransactions(acc, "current")[0].label, "Retrait ATM");
+    assert.equal(bank.getTransactions(acc, "current")[0].type, "atm_withdrawal");
 
     assert.throws(() => inv.withdrawCash({ discordId: A, dollars: 9999 }), /insuffisant/);
     assert.throws(() => inv.depositCash({ discordId: A, dollars: 5000 }), /que 3 000 \$/);

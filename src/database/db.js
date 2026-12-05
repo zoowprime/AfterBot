@@ -95,6 +95,17 @@ if (!playerColumns.includes("phone_claimed")) {
     `);
 }
 
+// Distributeur /atm : code à 4 chiffres du joueur (le même pour Buckme, Pro et Imperial).
+// Gardé lisible pour que le joueur puisse le revoir dans l'app (Face ID).
+// atm_fails / atm_locked_until : 3 mauvais codes => distributeur bloqué quelques minutes.
+if (!playerColumns.includes("atm_pin")) {
+    db.exec(`
+        ALTER TABLE players ADD COLUMN atm_pin TEXT;
+        ALTER TABLE players ADD COLUMN atm_fails INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE players ADD COLUMN atm_locked_until INTEGER NOT NULL DEFAULT 0;
+    `);
+}
+
 // ---------- Buck Me Imperial (Banque Winchester) ----------
 // imperial_clients : un client = un joueur dont le banquier a activé l'accès.
 //   status : active | suspended | revoked (révoqué = définitif)
