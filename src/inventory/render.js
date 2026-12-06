@@ -247,4 +247,5 @@ async function renderDocument(kind, character) {
     return out.encode("webp", 92);
 }
 
-module.exports = { renderInventory, renderDocument, preparePhoto };
+// Les outils de dessin servent aussi au stockage des entreprises (src/company/render.js)
+module.exports = { renderInventory, renderDocument, preparePhoto, image, roundRect, fitText, placeholderIcon, ASSETS, FONT };

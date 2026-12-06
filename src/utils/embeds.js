@@ -13,7 +13,8 @@ const COLORS = {
     success: 0x2ECC71,
     error: 0xE74C3C,
     warning: 0xF39C12,
-    info: 0x5865F2
+    info: 0x5865F2,
+    company: 0x9B59B6     // violet : entreprises
 };
 
 const FOOTER = "AfterBot • After Story";

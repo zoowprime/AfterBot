@@ -1,0 +1,377 @@
+// =========================================
+// ENTREPRISES — toutes les règles (patron, employés, stockage)
+// -----------------------------------------
+// - Une entreprise est créée par le staff (/entreprise creer) pour un joueur : il devient le patron.
+// - Un joueur fait partie d'UNE seule entreprise (comme patron ou comme employé).
+// - Le patron recrute et vire ses employés.
+// - Stockage : 4 tonnes maximum. Chaque objet prend une case (quantité xN).
+// - Patron et employés déposent depuis leur inventaire et retirent vers leur inventaire.
+// - Seul le patron gère le stock : il peut bloquer les retraits des employés
+//   et détruire des objets du stock.
+// - Chaque action est écrite dans le journal de l'entreprise (company_logs).
+// (Pas de lien avec les comptes bancaires Buckme Pro / Imperial : ce sont d'autres tables.)
+// =========================================
+
+const { db, transaction } = require("../database/db");
+const inv = require("../inventory/inventory");
+const { getItem } = require("../inventory/catalogue");
+
+const MAX_WEIGHT = 4_000_000;   // grammes (4 tonnes)
+const MAX_EMPLOYEES = 50;
+const NAME_MAX = 40;
+
+// Erreur « normale » : le message est montré au joueur
+class CompanyError extends Error {}
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS rp_companies (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        name              TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        boss_id           TEXT NOT NULL,
+        withdraw_open     INTEGER NOT NULL DEFAULT 1,   -- 1 = les employés peuvent retirer
+        created_at        INTEGER NOT NULL,
+        created_by        TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS rp_company_members (
+        discord_id   TEXT PRIMARY KEY,                -- un joueur = une seule entreprise
+        company_id   INTEGER NOT NULL REFERENCES rp_companies(id) ON DELETE CASCADE,
+        hired_at     INTEGER NOT NULL,
+        hired_by     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_rp_members_company ON rp_company_members(company_id);
+
+    -- Une ligne = une case du stockage
+    CREATE TABLE IF NOT EXISTS rp_company_stock (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id   INTEGER NOT NULL REFERENCES rp_companies(id) ON DELETE CASCADE,
+        item_id      TEXT NOT NULL,
+        quantity     INTEGER NOT NULL CHECK (quantity > 0),
+        UNIQUE (company_id, item_id)
+    );
+
+    -- Journal : pas de lien vers rp_companies, la trace reste même si l'entreprise est supprimée
+    CREATE TABLE IF NOT EXISTS rp_company_logs (
+        id           INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id   INTEGER NOT NULL,
+        action       TEXT NOT NULL,   -- create | hire | fire | quit | deposit | withdraw | destroy | lock | unlock | rename | boss | delete
+        actor_id     TEXT,
+        target_id    TEXT,
+        item_id      TEXT NOT NULL DEFAULT '',
+        quantity     INTEGER NOT NULL DEFAULT 0,
+        note         TEXT NOT NULL DEFAULT '',
+        at           INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rp_logs_company ON rp_company_logs(company_id, id DESC);
+`);
+
+// ---------- Outils ----------
+
+function log(companyId, action, { actorId = null, targetId = null, itemId = "", quantity = 0, note = "" } = {}) {
+    db.prepare(`
+        INSERT INTO rp_company_logs (company_id, action, actor_id, target_id, item_id, quantity, note, at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(Number(companyId), action, actorId ? String(actorId) : null,
+        targetId ? String(targetId) : null, itemId || "", quantity || 0, note || "", Date.now());
+}
+
+function cleanName(name) {
+    const clean = String(name || "").replace(/\s+/g, " ").trim();
+    if (clean.length < 2) throw new CompanyError("Le nom de l'entreprise est trop court (2 caractères minimum).");
+    if (clean.length > NAME_MAX) throw new CompanyError(`Le nom de l'entreprise est trop long (${NAME_MAX} caractères maximum).`);
+    return clean;
+}
+
+const nameOf = (discordId) => {
+    const c = inv.getCharacter(discordId);
+    return c ? inv.fullName(c) : null;
+};
+
+// ---------- Lecture ----------
+
+function getCompany(companyId) {
+    return db.prepare("SELECT * FROM rp_companies WHERE id = ?").get(Number(companyId)) || null;
+}
+
+function listCompanies() {
+    return db.prepare(`
+        SELECT c.*, (SELECT COUNT(*) FROM rp_company_members m WHERE m.company_id = c.id) AS employees
+        FROM rp_companies c ORDER BY c.name`).all();
+}
+
+// L'entreprise du joueur et son rôle : { company, role: "boss" | "employee", member } ou null
+function membershipOf(discordId) {
+    const id = String(discordId);
+    const boss = db.prepare("SELECT * FROM rp_companies WHERE boss_id = ?").get(id);
+    if (boss) return { company: boss, role: "boss", member: null };
+    const member = db.prepare("SELECT * FROM rp_company_members WHERE discord_id = ?").get(id);
+    if (!member) return null;
+    return { company: getCompany(member.company_id), role: "employee", member };
+}
+
+function requireMembership(discordId) {
+    const m = membershipOf(discordId);
+    if (!m) throw new CompanyError("Tu ne fais partie d'aucune entreprise.");
+    return m;
+}
+
+function requireBoss(discordId) {
+    const m = requireMembership(discordId);
+    if (m.role !== "boss") throw new CompanyError(`Seul le patron de **${m.company.name}** peut faire ça.`);
+    return m;
+}
+
+function getEmployees(companyId) {
+    return db.prepare("SELECT * FROM rp_company_members WHERE company_id = ? ORDER BY hired_at").all(Number(companyId));
+}
+
+// Cases du stockage : [{ id, item_id, quantity, item }]
+function getStock(companyId) {
+    return db.prepare("SELECT * FROM rp_company_stock WHERE company_id = ? ORDER BY id").all(Number(companyId))
+        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .filter((row) => row.item);
+}
+
+function stockWeight(stock) {
+    return stock.reduce((sum, s) => sum + inv.rowWeight(s.item_id, s.quantity), 0);
+}
+
+function stockSummary(companyId) {
+    const slots = getStock(companyId);
+    return { slots, weight: stockWeight(slots), maxWeight: MAX_WEIGHT };
+}
+
+function getLogs(companyId, limit = 15) {
+    return db.prepare("SELECT * FROM rp_company_logs WHERE company_id = ? ORDER BY id DESC LIMIT ?")
+        .all(Number(companyId), limit);
+}
+
+// ---------- Staff ----------
+
+function createCompany({ bossId, name, staffId }) {
+    const clean = cleanName(name);
+    return transaction(() => {
+        if (!inv.getCharacter(bossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        const current = membershipOf(bossId);
+        if (current) {
+            throw new CompanyError(`Ce joueur fait déjà partie de **${current.company.name}** (${current.role === "boss" ? "patron" : "employé"}).`);
+        }
+        if (db.prepare("SELECT 1 FROM rp_companies WHERE name = ?").get(clean)) {
+            throw new CompanyError(`Une entreprise s'appelle déjà **${clean}**.`);
+        }
+        const { lastInsertRowid } = db.prepare(`
+            INSERT INTO rp_companies (name, boss_id, created_at, created_by) VALUES (?, ?, ?, ?)`)
+            .run(clean, String(bossId), Date.now(), String(staffId || ""));
+        log(lastInsertRowid, "create", { actorId: staffId, targetId: bossId, note: clean });
+        return getCompany(lastInsertRowid);
+    });
+}
+
+// Supprime l'entreprise : le stock est perdu (il est noté dans le journal)
+function deleteCompany({ companyId, staffId, reason }) {
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        const stock = getStock(company.id);
+        const employees = getEmployees(company.id);
+        log(company.id, "delete", { actorId: staffId, note: reason || "" });
+        db.prepare("DELETE FROM rp_companies WHERE id = ?").run(company.id);
+        // (les employés et le stock partent avec ON DELETE CASCADE ; on le fait aussi à la main au cas où)
+        db.prepare("DELETE FROM rp_company_members WHERE company_id = ?").run(company.id);
+        db.prepare("DELETE FROM rp_company_stock WHERE company_id = ?").run(company.id);
+        return { company, stock, employees };
+    });
+}
+
+function renameCompany({ companyId, name, staffId }) {
+    const clean = cleanName(name);
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        const other = db.prepare("SELECT id FROM rp_companies WHERE name = ?").get(clean);
+        if (other && other.id !== company.id) throw new CompanyError(`Une entreprise s'appelle déjà **${clean}**.`);
+        db.prepare("UPDATE rp_companies SET name = ? WHERE id = ?").run(clean, company.id);
+        log(company.id, "rename", { actorId: staffId, note: `${company.name} → ${clean}` });
+        return { old: company.name, company: getCompany(company.id) };
+    });
+}
+
+// Change le patron. Si le nouveau patron était employé de cette entreprise, il quitte la liste des employés.
+// L'ancien patron devient employé (keepOldBoss) ou quitte l'entreprise.
+function changeBoss({ companyId, newBossId, staffId, keepOldBoss = true }) {
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        if (company.boss_id === String(newBossId)) throw new CompanyError("Ce joueur est déjà le patron.");
+        if (!inv.getCharacter(newBossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        const current = membershipOf(newBossId);
+        if (current && current.company.id !== company.id) {
+            throw new CompanyError(`Ce joueur fait déjà partie de **${current.company.name}**.`);
+        }
+        db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(newBossId));
+        db.prepare("UPDATE rp_companies SET boss_id = ? WHERE id = ?").run(String(newBossId), company.id);
+        if (keepOldBoss) {
+            db.prepare("INSERT INTO rp_company_members (discord_id, company_id, hired_at, hired_by) VALUES (?, ?, ?, ?)")
+                .run(company.boss_id, company.id, Date.now(), String(staffId || ""));
+        }
+        log(company.id, "boss", { actorId: staffId, targetId: newBossId, note: `ancien : ${company.boss_id}` });
+        return { oldBossId: company.boss_id, company: getCompany(company.id) };
+    });
+}
+
+// ---------- Patron ----------
+
+function hire({ bossId, employeeId }) {
+    return transaction(() => {
+        const { company } = requireBoss(bossId);
+        if (String(employeeId) === String(bossId)) throw new CompanyError("Tu es déjà le patron de ton entreprise.");
+        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        const current = membershipOf(employeeId);
+        if (current) {
+            throw new CompanyError(current.company.id === company.id
+                ? "Ce joueur travaille déjà chez toi."
+                : `Ce joueur travaille déjà pour **${current.company.name}**. Il doit d'abord la quitter.`);
+        }
+        if (getEmployees(company.id).length >= MAX_EMPLOYEES) {
+            throw new CompanyError(`Ton entreprise a déjà ${MAX_EMPLOYEES} employés (maximum).`);
+        }
+        db.prepare("INSERT INTO rp_company_members (discord_id, company_id, hired_at, hired_by) VALUES (?, ?, ?, ?)")
+            .run(String(employeeId), company.id, Date.now(), String(bossId));
+        log(company.id, "hire", { actorId: bossId, targetId: employeeId });
+        return { company };
+    });
+}
+
+function fire({ bossId, employeeId, reason }) {
+    return transaction(() => {
+        const { company } = requireBoss(bossId);
+        const member = db.prepare("SELECT * FROM rp_company_members WHERE discord_id = ? AND company_id = ?")
+            .get(String(employeeId), company.id);
+        if (!member) throw new CompanyError("Ce joueur ne travaille pas dans ton entreprise.");
+        db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(employeeId));
+        log(company.id, "fire", { actorId: bossId, targetId: employeeId, note: reason || "" });
+        return { company, member };
+    });
+}
+
+// Un employé quitte son entreprise (le patron ne peut pas : c'est le staff qui change de patron)
+function quit({ discordId }) {
+    return transaction(() => {
+        const m = requireMembership(discordId);
+        if (m.role === "boss") {
+            throw new CompanyError("Le patron ne peut pas quitter son entreprise. Demande au staff de la confier à quelqu'un d'autre ou de la fermer.");
+        }
+        db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(discordId));
+        log(m.company.id, "quit", { actorId: discordId });
+        return { company: m.company };
+    });
+}
+
+function setWithdrawOpen({ bossId, open }) {
+    return transaction(() => {
+        const { company } = requireBoss(bossId);
+        db.prepare("UPDATE rp_companies SET withdraw_open = ? WHERE id = ?").run(open ? 1 : 0, company.id);
+        log(company.id, open ? "unlock" : "lock", { actorId: bossId });
+        return { company: getCompany(company.id) };
+    });
+}
+
+// ---------- Stockage ----------
+
+// Ajoute dans le stock en vérifiant les 4 tonnes (à appeler dans une transaction)
+function addToStock(companyId, itemId, quantity) {
+    const stock = getStock(companyId);
+    const row = stock.find((s) => s.item_id === itemId);
+    const before = stockWeight(stock);
+    const after = row
+        ? before - inv.rowWeight(itemId, row.quantity) + inv.rowWeight(itemId, row.quantity + quantity)
+        : before + inv.rowWeight(itemId, quantity);
+    if (after > MAX_WEIGHT) {
+        throw new CompanyError(`Le stockage est trop plein : il ferait ${inv.formatWeight(after)} sur ${inv.formatWeight(MAX_WEIGHT)} maximum.`);
+    }
+    if (row) db.prepare("UPDATE rp_company_stock SET quantity = quantity + ? WHERE id = ?").run(quantity, row.id);
+    else db.prepare("INSERT INTO rp_company_stock (company_id, item_id, quantity) VALUES (?, ?, ?)").run(Number(companyId), itemId, quantity);
+}
+
+function getStockRow(companyId, stockId) {
+    const row = db.prepare("SELECT * FROM rp_company_stock WHERE id = ? AND company_id = ?").get(Number(stockId), Number(companyId));
+    if (!row || !getItem(row.item_id)) throw new CompanyError("Cet objet n'est plus dans le stockage.");
+    return { ...row, item: getItem(row.item_id) };
+}
+
+function takeFromStock(row, quantity) {
+    if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new CompanyError("Quantité invalide.");
+    if (quantity > row.quantity) throw new CompanyError(`Il n'y a que ${inv.formatCount(row.quantity)} × ${row.item.name} dans le stockage.`);
+    if (quantity === row.quantity) db.prepare("DELETE FROM rp_company_stock WHERE id = ?").run(row.id);
+    else db.prepare("UPDATE rp_company_stock SET quantity = quantity - ? WHERE id = ?").run(quantity, row.id);
+}
+
+// Patron ou employé : de son inventaire vers le stock
+function deposit({ discordId, slotId, quantity }) {
+    return transaction(() => {
+        const { company } = requireMembership(discordId);
+        const slot = inv.getSlot(discordId, slotId);
+        if (slot.item.document) throw new CompanyError("Tes papiers restent sur toi.");
+        const qty = slot.item.stackable ? quantity : 1;
+        inv.removeFromSlot(slot, qty);
+        addToStock(company.id, slot.item_id, qty);
+        inv.logHistory(discordId, "company_deposit", slot.item_id, qty, String(company.id));
+        log(company.id, "deposit", { actorId: discordId, itemId: slot.item_id, quantity: qty });
+        return { company, item: slot.item, quantity: qty };
+    });
+}
+
+// Patron ou employé : du stock vers son inventaire (employé : si le patron n'a pas bloqué les retraits)
+function withdraw({ discordId, stockId, quantity }) {
+    return transaction(() => {
+        const { company, role } = requireMembership(discordId);
+        if (role === "employee" && !company.withdraw_open) {
+            throw new CompanyError("Le patron a bloqué les retraits du stockage pour les employés.");
+        }
+        const row = getStockRow(company.id, stockId);
+        takeFromStock(row, quantity);
+        inv.addRaw(discordId, row.item_id, quantity);
+        inv.logHistory(discordId, "company_withdraw", row.item_id, quantity, String(company.id));
+        log(company.id, "withdraw", { actorId: discordId, itemId: row.item_id, quantity });
+        return { company, item: row.item, quantity };
+    });
+}
+
+// Patron : détruire des objets du stock (périmés, cassés…)
+function destroy({ bossId, stockId, quantity }) {
+    return transaction(() => {
+        const { company } = requireBoss(bossId);
+        const row = getStockRow(company.id, stockId);
+        takeFromStock(row, quantity);
+        log(company.id, "destroy", { actorId: bossId, itemId: row.item_id, quantity });
+        return { company, item: row.item, quantity };
+    });
+}
+
+module.exports = {
+    CompanyError,
+    MAX_WEIGHT,
+    MAX_EMPLOYEES,
+    NAME_MAX,
+    nameOf,
+    getCompany,
+    listCompanies,
+    membershipOf,
+    requireMembership,
+    requireBoss,
+    getEmployees,
+    getStock,
+    getStockRow,
+    stockSummary,
+    getLogs,
+    createCompany,
+    deleteCompany,
+    renameCompany,
+    changeBoss,
+    hire,
+    fire,
+    quit,
+    setWithdrawOpen,
+    deposit,
+    withdraw,
+    destroy
+};
