@@ -3,12 +3,14 @@ const inv = require("../inventory/inventory");
 const view = require("../inventory/view");
 const { ITEMS, getItem } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
+const staffGive = require("../inventory/staffGive");
 
 // /inventaire-staff : voir, donner, retirer, vider un inventaire, et réinitialiser un personnage.
 // Qui peut l'utiliser : réglé dans Discord (Paramètres du serveur > Intégrations).
 
 const userOpt = (o) => o.setName("joueur").setDescription("👤 Le joueur concerné").setRequired(true);
 const itemOpt = (o) => o.setName("objet").setDescription("📦 L'objet (tape pour chercher)").setRequired(true).setAutocomplete(true);
+const giveItemOpt = (o) => o.setName("objet").setDescription("📦 L'objet (vide = choisir dans un menu par catégorie)").setAutocomplete(true);
 const qtyOpt = (o) => o.setName("quantite").setDescription("🔢 Quantité (pour l'argent : en $)").setMinValue(1).setMaxValue(1_000_000);
 const reasonOpt = (o) => o.setName("motif").setDescription("📝 Pourquoi (visible dans les logs)").setRequired(true).setMaxLength(200);
 
@@ -19,8 +21,8 @@ module.exports = {
         .setName("inventaire-staff")
         .setDescription("🛠️ Staff : voir, donner, retirer ou vider l'inventaire d'un joueur")
         .addSubcommand(s => s.setName("voir").setDescription("🔎 Affiche l'inventaire d'un joueur").addUserOption(userOpt))
-        .addSubcommand(s => s.setName("donner").setDescription("➕ Ajoute un objet dans l'inventaire d'un joueur")
-            .addUserOption(userOpt).addStringOption(itemOpt).addStringOption(reasonOpt).addIntegerOption(qtyOpt))
+        .addSubcommand(s => s.setName("donner").setDescription("➕ Ajoute un objet dans l'inventaire d'un joueur (menu si pas d'objet)")
+            .addUserOption(userOpt).addStringOption(reasonOpt).addStringOption(giveItemOpt).addIntegerOption(qtyOpt))
         .addSubcommand(s => s.setName("retirer").setDescription("➖ Retire un objet de l'inventaire d'un joueur")
             .addUserOption(userOpt).addStringOption(itemOpt).addStringOption(reasonOpt).addIntegerOption(qtyOpt))
         .addSubcommand(s => s.setName("vider").setDescription("🧹 Vide l'inventaire d'un joueur (ses papiers restent)")
@@ -59,26 +61,31 @@ module.exports = {
                     return interaction.editReply({ embeds: [embed], files: [file] });
                 }
 
-                case "donner":
+                case "donner": {
+                    const itemId = interaction.options.getString("objet");
+                    const quantity = interaction.options.getInteger("quantite");
+                    // Sans objet : menu catégories > objet > quantité > récapitulatif
+                    if (!itemId) {
+                        const session = staffGive.createSession({ staffId: staff.id, targetId: target.id, motif, quantity });
+                        return interaction.reply({ ...staffGive.categoryScreen(session, target), flags: MessageFlags.Ephemeral });
+                    }
+                    const embed = await staffGive.giveAndLog({ client: interaction.client, staff, target, itemId, quantity: quantity ?? 1, motif });
+                    return ui.replyPrivate(interaction, embed);
+                }
+
                 case "retirer": {
-                    const add = sub === "donner";
                     const item = getItem(interaction.options.getString("objet"));
                     if (!item) return ui.replyPrivate(interaction, ui.error("Cet objet n'existe pas dans le catalogue."));
                     const quantity = interaction.options.getInteger("quantite") ?? 1;
-                    if (add) inv.staffAdd({ discordId: target.id, itemId: item.id, quantity, staffId: staff.id });
-                    else inv.staffRemove({ discordId: target.id, itemId: item.id, quantity, staffId: staff.id });
+                    inv.staffRemove({ discordId: target.id, itemId: item.id, quantity, staffId: staff.id });
 
                     const fields = [
                         identity,
-                        { name: add ? "➕ Ajouté" : "➖ Retiré", value: itemLabel(item, quantity), inline: true },
+                        { name: "➖ Retiré", value: itemLabel(item, quantity), inline: true },
                         { name: "📝 Motif", value: motif, inline: false }
                     ];
-                    await ui.replyPrivate(interaction, ui.success(
-                        add ? "➕ Objet donné" : "➖ Objet retiré",
-                        add ? `${itemLabel(item, quantity)} ajouté dans l'inventaire de ${target}.` : `${itemLabel(item, quantity)} retiré de l'inventaire de ${target}.`,
-                        fields
-                    ));
-                    return log({ title: add ? "➕ Objet donné par le staff" : "➖ Objet retiré par le staff", fields });
+                    await ui.replyPrivate(interaction, ui.success("➖ Objet retiré", `${itemLabel(item, quantity)} retiré de l'inventaire de ${target}.`, fields));
+                    return log({ title: "➖ Objet retiré par le staff", fields });
                 }
 
                 case "vider": {
