@@ -143,6 +143,8 @@ function clientRow(row, allPlans = plans.getPlans()) {
         account: row.account_number,
         plan,
         planLabel: allPlans[plan].label,
+        // Formule du compte Buck Me lui-même (Buck Me ou Premium), même pour un client Impérial
+        basePlan: row.bank_plan === "premium" ? "premium" : "buckme",
         opened: Boolean(row.buckme_unlocked),
         savingsOpen: Boolean(row.savings_unlocked),
         current: row.current_balance,
