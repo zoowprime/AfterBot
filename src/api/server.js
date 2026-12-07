@@ -34,6 +34,7 @@ const { registerPanelRoutes } = require("./panelRoutes");
 const { createDirectory } = require("./panelAccess");
 const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
 const { registerPanelBankRoutes } = require("./panelBankRoutes");
+const { registerPhoneBankRoutes } = require("./phoneBankRoutes");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -640,6 +641,7 @@ function createApiServer(client) {
     live.registerLiveRoutes(app, tools);
     registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOut });
     registerImperialCompanyRoutes(app, { auth, handle, txOut, notifyAccount });
+    registerPhoneBankRoutes(app, { auth, handle, notifyAccount });
     registerMessagesRoutes(app, tools);
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);

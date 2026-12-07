@@ -396,3 +396,32 @@ test("routes précises de la fiche client : relevé et score ne tombent pas dans
     assert.equal(sc.status, 200);
     assert.equal(sc.body.score.value, 700);
 });
+
+test("téléphone : Buckme montre comptes, cartes, crédits, factures ; paiement d'une facture et d'une échéance", async () => {
+    const loans = require("../src/economy/bankLoans");
+    const biz = require("../src/economy/bankBusiness");
+    staff.access = office.accessOf("RESP", "respStaff");
+    bank.createPlayer({ discordId: "C9", firstName: "Zoe", lastName: "Test" });
+    office.openAccount(staff, { discordId: "C9", plan: "buckme" });
+    office.moveMoney(staff, { discordId: "C9", credit: true, amountCents: 50_000_00, note: "Paie" });
+    const loan = loans.create({ clientId: "C9", accountKey: "player", product: "express", principal: 10000, rate: 5, fee: 2, weeks: 1, count: 1, every: 7, signed: true, byName: "Resp" });
+    const key = biz.businessesOf("C1")[0].key;
+    const inv = biz.createInvoice(key, { payer: "C9", amountCents: 1_000_00, dueDays: 3, motif: "Vidange", byName: "Resp" });
+    const zoe = login("C9");
+    const me = await get(zoe, "/api/bank/me");
+    assert.equal(me.status, 200);
+    assert.equal(me.body.loans.length, 1);
+    assert.ok(me.body.invoices.some((i) => i.id === inv.id));
+    assert.ok(me.body.score.value >= 0);
+    // Facture : quelqu'un d'autre ne peut pas la payer
+    assert.equal((await post(login("C2"), `/api/bank/invoices/${inv.id}/pay`)).status, 400);
+    const paid = await post(zoe, `/api/bank/invoices/${inv.id}/pay`);
+    assert.equal(paid.status, 200);
+    assert.ok(!paid.body.invoices.some((i) => i.id === inv.id));
+    // Échéance payée en avance : crédit soldé
+    const rep = await post(zoe, `/api/bank/loans/${loan.id}/repay`);
+    assert.equal(rep.status, 200);
+    assert.equal(rep.body.loans[0].status, "paid");
+    assert.equal(bank.getPlayer("C9").current_balance, 50_000_00 + 10_000_00 - 1_000_00 - 10_700_00);
+    assert.equal((await post(login("C2"), `/api/bank/loans/${loan.id}/repay`)).status, 400);
+});
