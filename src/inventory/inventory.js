@@ -381,15 +381,19 @@ function createCharacter({ discordId, firstName, lastName, nationality, sex, bir
 }
 
 // Reset staff : le joueur pourra refaire /personnage. Ses papiers disparaissent.
+// Sans transaction : à appeler dans une transaction (voir company.resetCharacter,
+// qui retire aussi le joueur de son entreprise).
+function resetCharacterRaw({ discordId, staffId }) {
+    const character = getCharacter(discordId);
+    if (!character) throw new InventoryError("Ce joueur n'a pas de personnage : il n'y a rien à réinitialiser.");
+    db.prepare("DELETE FROM characters WHERE discord_id = ?").run(String(discordId));
+    db.prepare("DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN ('carte_identite', 'permis')").run(String(discordId));
+    log(discordId, "character_reset", "", 0, null, staffId);
+    return character;
+}
+
 function resetCharacter({ discordId, staffId }) {
-    return transaction(() => {
-        const character = getCharacter(discordId);
-        if (!character) throw new InventoryError("Ce joueur n'a pas de personnage : il n'y a rien à réinitialiser.");
-        db.prepare("DELETE FROM characters WHERE discord_id = ?").run(String(discordId));
-        db.prepare("DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN ('carte_identite', 'permis')").run(String(discordId));
-        log(discordId, "character_reset", "", 0, null, staffId);
-        return character;
-    });
+    return transaction(() => resetCharacterRaw({ discordId, staffId }));
 }
 
 module.exports = {
@@ -422,5 +426,6 @@ module.exports = {
     staffClear,
     getCharacter,
     createCharacter,
-    resetCharacter
+    resetCharacter,
+    resetCharacterRaw
 };

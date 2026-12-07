@@ -133,3 +133,39 @@ test("image du stockage : se dessine (vide et plein, plusieurs pages)", async ()
     const page2 = await renderStorage({ slots, weight: 3_000_000, maxWeight: co.MAX_WEIGHT, page: 1 });
     assert.ok(page2.length > 1000);
 });
+
+test("reset du personnage : l'employé quitte, le patron ferme son entreprise", () => {
+    const R_BOSS = "711", R_EMP = "712", R_SOLO = "713";
+    makeCharacter(R_BOSS, "Patronne");
+    makeCharacter(R_EMP, "Salarie");
+    makeCharacter(R_SOLO, "Solo");
+    const shop = co.createCompany({ bossId: R_BOSS, name: "Reset Garage", staffId: STAFF });
+    co.hire({ bossId: R_BOSS, employeeId: R_EMP });
+
+    // Sans entreprise : seulement le personnage
+    let r = co.resetCharacter({ discordId: R_SOLO, staffId: STAFF, reason: "test" });
+    assert.equal(r.company, null);
+    assert.equal(inv.getCharacter(R_SOLO), null);
+
+    // Employé : retiré de l'entreprise, qui continue
+    const boss2 = "714";
+    makeCharacter(boss2, "Autre");
+    r = co.resetCharacter({ discordId: R_EMP, staffId: STAFF, reason: "nouveau perso" });
+    assert.equal(r.company.role, "employee");
+    assert.equal(co.membershipOf(R_EMP), null);
+    assert.ok(co.getCompany(shop.id));
+
+    // Patron : entreprise fermée, employés libérés
+    makeCharacter(R_EMP, "Salarie");
+    co.hire({ bossId: R_BOSS, employeeId: R_EMP });
+    r = co.resetCharacter({ discordId: R_BOSS, staffId: STAFF, reason: "nouveau perso" });
+    assert.equal(r.company.role, "boss");
+    assert.equal(r.company.employees.length, 1);
+    assert.equal(co.getCompany(shop.id), undefined);
+    assert.equal(co.membershipOf(R_EMP), null);
+    assert.equal(inv.getCharacter(R_BOSS), null);
+    assert.ok(co.getLogs(shop.id).some((l) => l.action === "delete" && /Personnage réinitialisé/.test(l.note)));
+
+    // Pas de personnage : rien ne change (erreur lisible)
+    assert.throws(() => co.resetCharacter({ discordId: R_BOSS, staffId: STAFF }), /rien à réinitialiser/);
+});

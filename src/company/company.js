@@ -167,18 +167,40 @@ function createCompany({ bossId, name, staffId }) {
 }
 
 // Supprime l'entreprise : le stock est perdu (il est noté dans le journal)
+function deleteCompanyRaw({ companyId, staffId, reason }) {
+    const company = getCompany(companyId);
+    if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+    const stock = getStock(company.id);
+    const employees = getEmployees(company.id);
+    log(company.id, "delete", { actorId: staffId, note: reason || "" });
+    db.prepare("DELETE FROM rp_companies WHERE id = ?").run(company.id);
+    // (les employés et le stock partent avec ON DELETE CASCADE ; on le fait aussi à la main au cas où)
+    db.prepare("DELETE FROM rp_company_members WHERE company_id = ?").run(company.id);
+    db.prepare("DELETE FROM rp_company_stock WHERE company_id = ?").run(company.id);
+    return { company, stock, employees };
+}
+
 function deleteCompany({ companyId, staffId, reason }) {
+    return transaction(() => deleteCompanyRaw({ companyId, staffId, reason }));
+}
+
+// Reset du personnage (staff, Discord et panel) : le personnage part avec son entreprise.
+// Patron : l'entreprise est fermée (stock perdu, employés libérés).
+// Employé : il est retiré de l'entreprise.
+// Retour : { character, company: { company, role, stock?, employees? } | null }
+function resetCharacter({ discordId, staffId, reason = "" }) {
     return transaction(() => {
-        const company = getCompany(companyId);
-        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
-        const stock = getStock(company.id);
-        const employees = getEmployees(company.id);
-        log(company.id, "delete", { actorId: staffId, note: reason || "" });
-        db.prepare("DELETE FROM rp_companies WHERE id = ?").run(company.id);
-        // (les employés et le stock partent avec ON DELETE CASCADE ; on le fait aussi à la main au cas où)
-        db.prepare("DELETE FROM rp_company_members WHERE company_id = ?").run(company.id);
-        db.prepare("DELETE FROM rp_company_stock WHERE company_id = ?").run(company.id);
-        return { company, stock, employees };
+        const character = inv.resetCharacterRaw({ discordId, staffId });
+        const m = membershipOf(discordId);
+        if (!m) return { character, company: null };
+        const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;
+        if (m.role === "boss") {
+            const closed = deleteCompanyRaw({ companyId: m.company.id, staffId, reason: note });
+            return { character, company: { role: "boss", ...closed } };
+        }
+        db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(discordId));
+        log(m.company.id, "fire", { actorId: staffId, targetId: discordId, note });
+        return { character, company: { role: "employee", company: m.company } };
     });
 }
 
@@ -348,6 +370,7 @@ function destroy({ bossId, stockId, quantity }) {
 }
 
 module.exports = {
+    resetCharacter,
     CompanyError,
     MAX_WEIGHT,
     MAX_EMPLOYEES,

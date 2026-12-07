@@ -1,5 +1,6 @@
 const { SlashCommandBuilder, MessageFlags } = require("discord.js");
 const inv = require("../inventory/inventory");
+const co = require("../company/company");
 const view = require("../inventory/view");
 const { ITEMS, getItem } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
@@ -97,11 +98,19 @@ module.exports = {
                 }
 
                 case "reset-personnage": {
-                    const old = inv.resetCharacter({ discordId: target.id, staffId: staff.id });
+                    // Même reset que le panel : le personnage part avec son entreprise RP
+                    const { character: old, company: lost } = co.resetCharacter({ discordId: target.id, staffId: staff.id, reason: motif });
                     const fields = [
                         { name: "🪪 Ancienne identité", value: inv.fullName(old), inline: true },
+                        lost ? {
+                            name: "🏢 Entreprise",
+                            value: lost.role === "boss"
+                                ? `**${lost.company.name}** fermée (${lost.employees.length} employé(s) libéré(s), stock perdu)`
+                                : `Retiré de **${lost.company.name}**`,
+                            inline: false
+                        } : null,
                         { name: "📝 Motif", value: motif, inline: false }
-                    ];
+                    ].filter(Boolean);
                     await ui.replyPrivate(interaction, ui.success(
                         "♻️ Personnage réinitialisé",
                         `${target} peut refaire \`/personnage\`. Sa carte d'identité et son permis ont été supprimés ; le reste de son inventaire ne change pas.`,
