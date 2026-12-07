@@ -109,7 +109,7 @@ function preview() {
             if (rate > 0) {
                 lines.push({
                     key: `interest:savings:${p.discord_id}`, kind: "interest", clientId: p.discord_id, clientName: name,
-                    account: p.account_number, label: `Intérêts du livret ${plan.label} (${rate} %)`,
+                    account: p.account_number, label: `Intérêts du livret ${plan.label} (${String(rate).replace(".", ",")} %)`,
                     amount: Math.round(p.savings_balance * rate / 100), base: p.savings_balance,
                     rate, rateMax: plan.savingsRateMax, balance: p.savings_balance
                 });
@@ -121,7 +121,7 @@ function preview() {
         const rate = all.imperial.savingsRateMin;
         lines.push({
             key: `interest:contract:${c.id}`, kind: "interest", clientId: c.client_id, clientName: p ? fullName(p) : "",
-            account: "", label: `Intérêts Livret Impérial « ${c.title} » (${rate} %)`,
+            account: "", label: `Intérêts Livret Impérial « ${c.title} » (${String(rate).replace(".", ",")} %)`,
             amount: Math.round(c.balance * rate / 100), base: c.balance, rate, rateMax: all.imperial.savingsRateMax, balance: c.balance
         });
     }
@@ -150,6 +150,10 @@ function preview() {
         });
     }
     for (const source of extraSources) lines.push(...source());
+    // Abonnements et intérêts déjà passés (ou exonérés) cette semaine : pas deux fois
+    const last = setting("ritual", null);
+    const done = new Set(last?.week === weekKey() ? last.doneKeys || [] : []);
+    for (let i = lines.length - 1; i >= 0; i--) if (lines[i].kind !== "loan" && done.has(lines[i].key)) lines.splice(i, 1);
     for (const line of lines) {
         // Prélèvement : le bot prévient si le solde ne suffit pas (la ligne sera refusée)
         line.short = line.kind !== "interest" && line.balance < line.amount;
@@ -259,7 +263,10 @@ function execute(actor, choices) {
             results.push({ key: line.key, clientId: line.clientId, kind: line.kind, ok: false, message: error instanceof BankError ? error.message : "Erreur du serveur" });
         }
     }
-    saveSetting("ritual", { at: Date.now(), by: actor.name, week: weekKey(), totals }, actor.name);
+    const last = setting("ritual", null);
+    const doneKeys = new Set(last?.week === weekKey() ? last.doneKeys || [] : []);
+    for (const r of results) if (r.ok) doneKeys.add(r.key);
+    saveSetting("ritual", { at: Date.now(), by: actor.name, week: weekKey(), totals, doneKeys: [...doneKeys] }, actor.name);
     return { results, totals };
 }
 

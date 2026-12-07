@@ -294,3 +294,8 @@ test("rituel du dimanche : abonnements, intérêts, échéances, exonération, r
     const st = ritual.statementOf("C2");
     assert.ok(st.accounts.length >= 1);
 });
+
+test("rituel : un abonnement déjà passé cette semaine n'est pas reproposé", () => {
+    const ritual = require("../src/economy/bankRitual");
+    assert.ok(!ritual.preview().lines.some((l) => l.key === "interest:savings:C2"));
+});
