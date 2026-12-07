@@ -18,6 +18,7 @@
 //   POST /api/panel/staff/players/:id/inventory/clear     { motif }
 //   POST /api/panel/staff/players/:id/character/reset     { motif }
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
+//   POST /api/panel/staff/players/:id/company/create      { name }   (entreprise RP, le joueur est patron)
 //   POST /api/panel/staff/players/:id/bank/buckme         { open }
 //   POST /api/panel/staff/players/:id/bank/savings        { open }
 //   POST /api/panel/staff/players/:id/bank/move           { credit, amount, reason, account? }
@@ -48,6 +49,13 @@ const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
 const spaced = (n) => String(n).match(/.{1,2}/g).join(" ");
 const money = (cents) => bank.formatMoney(cents);
+
+// Ce que le reset du personnage a fait à l'entreprise RP du joueur (texte lisible)
+function companyResetText(lost) {
+    if (!lost) return "";
+    if (lost.role === "boss") return `Entreprise « ${lost.company.name} » fermée (${lost.employees.length} employé(s) libéré(s), stock perdu)`;
+    return `Retiré de l'entreprise « ${lost.company.name} »`;
+}
 const MAX_QUANTITY = 1_000_000;
 
 // Erreur lisible renvoyée au staff (400)
@@ -83,7 +91,8 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         try {
             await fn(req, res);
         } catch (error) {
-            if (error instanceof panelStaff.StaffError || error instanceof inv.InventoryError || error instanceof bank.BankError) {
+            if (error instanceof panelStaff.StaffError || error instanceof inv.InventoryError || error instanceof bank.BankError
+                || error instanceof company.CompanyError) {
                 return res.status(400).json({ error: error.message });
             }
             console.error("❌ Erreur staff panel :", error);
@@ -218,7 +227,15 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                     role: bankLink.role
                 }
                 : null,
-            company: rp ? { name: rp.company.name, role: rp.role } : null,
+            company: rp
+                ? {
+                    id: rp.company.id,
+                    name: rp.company.name,
+                    role: rp.role,
+                    employees: company.getEmployees(rp.company.id).length,
+                    createdAt: rp.company.created_at
+                }
+                : null,
             inventory: panelInventory(id, { withImages: false }),
             // Ban Discord (null : pas banni)
             ban: ban ? { reason: ban.reason } : null,
@@ -306,16 +323,22 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
     app.post("/api/panel/staff/players/:id/character/reset", panelAuth, need("inventory"), handle(async (req, res) => {
         const id = targetOf(req);
         const motif = motifOf(req.body);
-        const old = inv.resetCharacter({ discordId: id, staffId: req.discordId });
+        const { character: old, company: lost } = company.resetCharacter({ discordId: id, staffId: req.discordId, reason: motif });
+        const companyText = companyResetText(lost);
         await done(req, {
-            action: "character_reset", targetId: id, title: "♻️ Personnage réinitialisé", details: `${inv.fullName(old)} · ${motif}`,
+            action: "character_reset", targetId: id, title: "♻️ Personnage réinitialisé",
+            details: `${inv.fullName(old)}${companyText ? ` · ${companyText}` : ""} · ${motif}`,
             color: ui.COLORS.warning,
             fields: [
                 { name: "🪪 Ancienne identité RP", value: inv.fullName(old), inline: true },
+                companyText ? { name: "🏢 Entreprise", value: companyText, inline: false } : null,
                 { name: "📝 Motif", value: motif, inline: false }
             ]
         });
-        res.json({ ok: true, message: "Personnage réinitialisé : le joueur peut en recréer un." });
+        res.json({
+            ok: true,
+            message: `Personnage réinitialisé : le joueur peut en recréer un.${companyText ? ` ${companyText}.` : ""}`
+        });
     }));
 
     /* ---------- Téléphone (Modérateur et +) ---------- */
@@ -338,6 +361,28 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             ]
         });
         res.json({ ok: true, message: "Téléphone remis à zéro. Le joueur refera /telephone." });
+    }));
+
+    /* ---------- Entreprise RP (Resp. staff et +, comme /entreprise creer) ---------- */
+
+    app.post("/api/panel/staff/players/:id/company/create", panelAuth, need("company"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const created = company.createCompany({ bossId: id, name: req.body?.name, staffId: req.discordId });
+        await sendDm(client, id, { embeds: [ui.success(
+            "🏢 Ton entreprise est ouverte !",
+            `Tu es le patron de **${created.name}**.\n\n` +
+            "• `/mon-entreprise stockage` : déposer, retirer et gérer le stock\n" +
+            "• `/mon-entreprise recruter` / `virer` : ton équipe\n" +
+            "• `/mon-entreprise employes` : la liste de tes employés"
+        )] });
+        await done(req, {
+            action: "company_create", targetId: id, title: "🏗️ Entreprise créée", details: created.name,
+            fields: [
+                { name: "🏢 Entreprise", value: `${created.name} (#${created.id})`, inline: true },
+                { name: "📦 Stockage", value: `${inv.formatWeight(company.MAX_WEIGHT)} maximum`, inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `« ${created.name} » est créée : le joueur en est le patron.` });
     }));
 
     /* ---------- Banque (Resp. staff et +) ---------- */

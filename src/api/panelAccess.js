@@ -27,6 +27,8 @@ const PERMISSIONS = {
     inventory: "moderateur",
     phone: "moderateur",
     bank: "respStaff",
+    // Créer une entreprise RP (même règles que /entreprise creer)
+    company: "respStaff",
     ban: "respStaff"
 };
 

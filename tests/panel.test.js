@@ -279,13 +279,13 @@ test("staff : onglet et routes selon le grade", async () => {
     const mod = login("MOD");
     const me = (await get(mod, "/api/panel/me")).body;
     assert.equal(me.staff.grade, "moderateur");
-    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, bank: false, ban: false });
+    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, bank: false, company: false, ban: false });
     assert.equal((await get(mod, "/api/panel/staff/players/P2")).status, 200);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/bank/buckme", { open: true })).status, 403);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/ban", { reason: "test" })).status, 403);
 
     const adm = login("ADM");
-    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true]);
+    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true, true]);
 
     // Staff sans rôle whitelist : entre quand même
     assert.equal((await get(login("STAFF_MOD"), "/api/panel/me")).status, 200);
@@ -449,4 +449,34 @@ test("panel : montrer ses papiers à un autre joueur", async () => {
     // Fermé : il disparaît
     await post(viewer, `/api/panel/shown/${shown[0].id}/dismiss`, {});
     assert.equal((await get(viewer, "/api/panel/shown")).body.shown.length, 0);
+});
+
+test("staff : créer une entreprise RP, reset perso qui la ferme, reset téléphone sans déconnexion", async () => {
+    inv.createCharacter({ discordId: "E1", firstName: "Eva", lastName: "Moss", nationality: "Américaine", sex: "Femme", birthplace: "Vice City", age: 30, photo: null });
+    const mod = login("MOD");
+    const resp = login("RESP");
+
+    // Création : Resp. staff et +
+    assert.equal((await post(mod, "/api/panel/staff/players/E1/company/create", { name: "Moss Auto" })).status, 403);
+    let r = await post(resp, "/api/panel/staff/players/E1/company/create", { name: "Moss Auto" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await post(resp, "/api/panel/staff/players/E1/company/create", { name: "Autre" });
+    assert.equal(r.status, 400, "déjà patron : erreur lisible");
+    r = await get(mod, "/api/panel/staff/players/E1");
+    assert.equal(r.body.company.name, "Moss Auto");
+    assert.equal(r.body.company.role, "boss");
+
+    // Reset du personnage : l'entreprise est fermée
+    r = await post(mod, "/api/panel/staff/players/E1/character/reset", { motif: "nouveau perso" });
+    assert.equal(r.status, 200);
+    assert.match(r.body.message, /Moss Auto/);
+    assert.equal(company.membershipOf("E1"), null);
+
+    // Reset du téléphone : la connexion au panel reste
+    bank.createPlayer({ discordId: "E1", firstName: "Eva", lastName: "Moss" });
+    const player = login("E1");
+    r = await post(mod, "/api/panel/staff/players/E1/phone/reset", { motif: "test" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    r = await get(player, "/api/panel/me");
+    assert.equal(r.status, 200, "toujours connecté au panel");
 });
