@@ -12,6 +12,7 @@
 const bank = require("./bank");
 const loans = require("./bankLoans");
 const office = require("./bankOffice");
+const pilot = require("./bankPilot");
 
 const { BankError, formatMoney } = bank;
 
@@ -54,13 +55,22 @@ function audit(actor, loan, action, { amount = 0, oldValue = "", newValue = "", 
 function simulate(actor, input) {
     need(actor, "view", "simuler un crédit");
     const sim = loans.simulate(input);
-    return { ...sim, risk: input.clientId ? loans.riskOf(input.clientId, sim.principal) : null };
+    const account = input.clientId ? loans.borrowerAccounts(input.clientId).find((a) => a.key === String(input.accountKey)) : null;
+    return {
+        ...sim,
+        risk: input.clientId ? loans.riskOf(input.clientId, sim.principal) : null,
+        // Conseils du bot : taux selon la santé de la banque et le Score Buck, capacité d'emprunt
+        suggestion: account && input.product ? pilot.suggestRate(input.clientId, input.product, account.plan) : null,
+        capacity: input.clientId ? pilot.capacityOf(input.clientId) : null,
+        crisis: pilot.crisis().on
+    };
 }
 
 function create(actor, input) {
     const draft = !can(actor, "operate") || Boolean(input.draft);
     need(actor, "view", "préparer un crédit");
     notSelf(actor, input.clientId);
+    if (!draft) pilot.checkCrisis(actor, "verser un nouveau crédit");
     const loan = loans.create({ ...input, clientId: input.clientId, draft, byName: actor.name });
     audit(actor, loan, draft ? "loan_draft" : "loan_start", {
         amount: loan.principal,
@@ -74,6 +84,7 @@ function validate(actor, { loanId, signed, note: n }) {
     need(actor, "operate", "verser un crédit");
     const loan = loans.requireLoan(loanId);
     notSelf(actor, loan.client_id);
+    pilot.checkCrisis(actor, "verser un nouveau crédit");
     const out = loans.validate(loan.id, { signed, byName: actor.name });
     audit(actor, out, "loan_start", { amount: out.principal, newValue: `${label(out)} · ${formatMoney(out.total_due)} à rembourser`, note: note(n, false) });
     return loans.view(out);

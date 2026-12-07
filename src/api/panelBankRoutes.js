@@ -34,6 +34,7 @@ const officeLoans = require("../economy/bankOfficeLoans");
 const ritual = require("../economy/bankRitual");
 const business = require("../economy/bankBusiness");
 const officeBusiness = require("../economy/bankOfficeBusiness");
+const pilot = require("../economy/bankPilot");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds");
 const live = require("./live");
@@ -141,7 +142,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
     /* ---------- Lecture ---------- */
 
     app.get("/api/panel/bank/overview", panelAuth, need("view"), handle(async (req, res) => {
-        res.json({ access: req.bankAccess, overview: office.overview() });
+        res.json({ access: req.bankAccess, overview: { ...office.overview(), pilot: { alerts: pilot.alerts().open, crisis: pilot.crisis() } } });
     }));
 
     app.get("/api/panel/bank/clients", panelAuth, need("view"), handle(async (req, res) => {
@@ -168,7 +169,9 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
                 businesses: business.businessesOf(file.id).map((b) => ({ key: b.key, name: b.name, plan: b.plan, accountNumber: b.accountNumber })),
                 escrows: business.escrowsOf(file.id),
                 invoicesToPay: business.invoicesToPay(file.id),
-                cardAccounts: officeCards.issuableAccounts(file.id)
+                cardAccounts: officeCards.issuableAccounts(file.id),
+                score: pilot.scoreOf(file.id),
+                capacity: pilot.capacityOf(file.id)
             }
         });
     }));
@@ -697,6 +700,54 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         await bankLog(req, { title: e.status === "released" ? "🔓 Séquestre libéré" : "↩️ Séquestre annulé", targetId: e.buyerId, fields: [{ name: "📦 Objet", value: e.object, inline: true }, { name: "💰 Montant", value: money(e.amount), inline: true }] });
         refreshPhone([e.buyerId, e.sellerId]);
         res.json({ ok: true, ...out });
+    }));
+
+    /* ---------- Pilotage : diagnostic, alertes, mode crise, Score Buck ---------- */
+
+    app.get("/api/panel/bank/pilot", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({
+            diagnostic: pilot.diagnostic(),
+            alerts: pilot.alerts({ includeDismissed: req.query.all === "1" }),
+            scores: pilot.scoreBoard(),
+            weights: pilot.WEIGHTS
+        });
+    }));
+
+    app.post("/api/panel/bank/pilot/crisis", panelAuth, need("plans"), handle(async (req, res) => {
+        const actor = await actorOf(req);
+        const on = Boolean(req.body?.on);
+        const value = pilot.setCrisis(on, { note: req.body?.note, byName: actor.name });
+        office.audit(actor, { action: on ? "crisis_on" : "crisis_off", newValue: on ? "Mode crise activé" : "Mode crise levé", note: value.note });
+        await bankLog(req, { title: on ? "🚨 Mode crise activé" : "✅ Mode crise levé", color: on ? 0xE5484D : GOLD, fields: [{ name: "📝 Motif", value: value.note }] });
+        res.json({ ok: true, crisis: value, message: on ? "Mode crise activé : nouveaux crédits et tirages réservés aux Directeurs." : "Mode crise levé." });
+    }));
+
+    app.post("/api/panel/bank/pilot/thresholds", panelAuth, need("plans"), handle(async (req, res) => {
+        const actor = await actorOf(req);
+        const t = pilot.setThresholds(req.body?.thresholds || {}, actor.name);
+        office.audit(actor, { action: "pilot_thresholds", newValue: `Gros mouvement ${money(t.bigMovement)} · transit ${money(t.passThrough)} · ${t.fanInCount} expéditeurs · ATM ${t.atmCount}× / ${money(t.atmTotal)}` });
+        res.json({ ok: true, thresholds: t, message: "Seuils des alertes enregistrés." });
+    }));
+
+    app.post("/api/panel/bank/pilot/alerts/dismiss", panelAuth, need("operate"), handle(async (req, res) => {
+        const actor = await actorOf(req);
+        const key = String(req.body?.key || "").slice(0, 80);
+        if (!/^[a-z]+:[0-9A-Za-z:]+$/.test(key)) throw fail("Alerte introuvable.");
+        const restore = Boolean(req.body?.restore);
+        pilot.dismissAlert(key, { note: req.body?.note, byName: actor.name, restore });
+        office.audit(actor, { action: restore ? "alert_restore" : "alert_dismiss", target: req.body?.ownerId && validId(req.body.ownerId) ? String(req.body.ownerId) : null, newValue: `Alerte ${key}`, note: String(req.body?.note || "").slice(0, 200) });
+        res.json({ ok: true, message: restore ? "Alerte rouverte." : "Alerte classée." });
+    }));
+
+    app.post("/api/panel/bank/clients/:id/score", panelAuth, need("operate"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const actor = await actorOf(req);
+        if (!actor.access?.staff && id === actor.id) throw fail("Tu ne peux pas modifier ton propre score.");
+        const before = pilot.scoreOf(id).value;
+        const reset = req.body?.value === null || req.body?.value === "" || req.body?.value === undefined;
+        const score = pilot.setScoreOverride(id, { value: reset ? null : req.body.value, note: req.body?.note, byName: actor.name });
+        office.audit(actor, { action: reset ? "score_reset" : "score_set", target: id, targetName: bank.fullName(bank.getPlayer(id)), oldValue: String(before), newValue: `Score Buck ${score.value}`, note: String(req.body?.note || "").slice(0, 200) });
+        res.json({ ok: true, score, capacity: pilot.capacityOf(id), message: reset ? `Score recalculé par le bot : ${score.value}.` : `Score Buck fixé à ${score.value}.` });
     }));
 
     /* ---------- Formules (Directeur) ---------- */

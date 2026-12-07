@@ -7,6 +7,7 @@
 const bank = require("./bank");
 const biz = require("./bankBusiness");
 const office = require("./bankOffice");
+const pilot = require("./bankPilot");
 
 const { BankError, formatMoney } = bank;
 
@@ -109,6 +110,7 @@ function creditLine(actor, { key, op, limit, rate, amount, note }) {
     }
     if (op === "draw" || op === "repay") {
         const cents = money(amount);
+        if (op === "draw") pilot.checkCrisis(actor, "un tirage de trésorerie");
         const line = biz.moveCreditLine(key, { draw: op === "draw", amountCents: cents, byName: actor.name });
         log(actor, op === "draw" ? "credit_line_draw" : "credit_line_repay", { target: b.ownerId, targetName: b.name, account: b.accountNumber, amount: cents, newValue: `Utilisé ${formatMoney(line.used)} / ${formatMoney(line.limit)}`, note });
         return { line, message: op === "draw" ? `${formatMoney(cents)} débloqués sur la ligne.` : "Remboursement enregistré sur la ligne." };

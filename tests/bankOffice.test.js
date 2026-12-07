@@ -352,3 +352,34 @@ test("entreprises : paie groupée, factures, affacturage, séquestre, ligne de t
     assert.equal(r.body.payroll.employees.length, 2);
     assert.ok((await get(resp, "/api/panel/bank/business")).body.services.lines.length >= 1);
 });
+
+test("pilotage : Score Buck, correction, capacité, mode crise, alertes", async () => {
+    const pilot = require("../src/economy/bankPilot");
+    const officeLoans = require("../src/economy/bankOfficeLoans");
+    staff.access = office.accessOf("RESP", "respStaff");
+    // Score calculé entre 0 et 1000, puis corrigé avec un motif
+    const s = pilot.scoreOf("C2");
+    assert.ok(s.value >= 0 && s.value <= 1000);
+    assert.throws(() => pilot.setScoreOverride("C2", { value: 900, note: "" }), /pourquoi/);
+    assert.equal(pilot.setScoreOverride("C2", { value: 900, note: "Client fidèle", byName: "Resp" }).value, 900);
+    assert.equal(pilot.setScoreOverride("C2", { value: null }).value, s.value);
+    assert.ok(pilot.capacityOf("C2").capacity >= 0);
+    // Diagnostic et taux conseillé
+    const d = pilot.diagnostic();
+    assert.ok(d.checks.length >= 4);
+    assert.ok(pilot.suggestRate("C2", "express", "buckme").rate > 0);
+    // Mode crise : un senior ne verse plus de crédit, un Directeur oui
+    pilot.setCrisis(true, { note: "Trop de retards", byName: "Resp" });
+    const senior = { id: "BK", name: "Ben", access: { role: "senior", staff: false, can: { view: true, operate: true, plans: false } } };
+    assert.throws(() => officeLoans.create(senior, { clientId: "C2", accountKey: "player", product: "express", principal: 5000, rate: 5, fee: 2, weeks: 1, count: 1, every: 7, signed: true }), /crise/);
+    pilot.setCrisis(false, { note: "Retour au calme", byName: "Resp" });
+    // Alerte : gros mouvement, puis classée
+    office.moveMoney(staff, { discordId: "C2", credit: true, amountCents: 300_000_00, note: "Héritage" });
+    const a = pilot.alerts().list.find((x) => x.rule === "big" && x.ownerId === "C2");
+    assert.ok(a);
+    pilot.dismissAlert(a.key, { note: "Héritage vérifié", byName: "Resp" });
+    assert.ok(!pilot.alerts().list.some((x) => x.key === a.key));
+    const r = await get(login("RESP"), "/api/panel/bank/pilot");
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.scores));
+});
