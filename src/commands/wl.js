@@ -1,7 +1,9 @@
 const {
     SlashCommandBuilder,
-    EmbedBuilder
+    EmbedBuilder,
+    MessageFlags
 } = require("discord.js");
+const ui = require("../utils/embeds");
 
 module.exports = {
     data: new SlashCommandBuilder()
