@@ -182,3 +182,87 @@ test("cartes : ORIGIN puis ÉCLIPSE selon la formule, plafonds, gel, /carte", ()
     const list = officeCards.cardsOf("C2").map((c) => c.typeName);
     assert.ok(list.includes("ORIGIN") && list.includes("IMPERIAL NOIR") && list.includes("ÉCLIPSE"));
 });
+
+test("crédits : simulation, brouillon du conseiller, versement, retards, saisie, liste noire", async () => {
+    const loans = require("../src/economy/bankLoans");
+    const officeLoans = require("../src/economy/bankOfficeLoans");
+    staff.access = office.accessOf("RESP", "respStaff"); // Directeur complet (droits par rang)
+    // Simulation : 10 000 $ à 5 %/sem sur 1 sem + 2 % de frais = 10 700 $
+    const sim = loans.simulate({ principal: 10000, rate: 5, fee: 2, weeks: 1, count: 1, every: 7 });
+    assert.equal(sim.total, 10_700_00);
+    const split = loans.simulate({ principal: 1000, rate: 0, fee: 4, weeks: 3, count: 3 });
+    assert.equal(split.installments.reduce((s, i) => s + i.amount, 0), split.total);
+
+    // Conseiller : seulement un brouillon, rien n'est versé
+    bank.createPlayer({ discordId: "C3", firstName: "Cid", lastName: "Test" });
+    office.openAccount(staff, { discordId: "C3", plan: "buckme" });
+    const conseiller = { id: "BK", name: "Ben", access: { role: "conseiller", staff: false, can: { view: true, operate: false, plans: false } } };
+    const draft = officeLoans.create(conseiller, {
+        clientId: "C3", accountKey: "player", product: "guarantee", principal: 20000, rate: 5, fee: 2, weeks: 1, count: 1, every: 7,
+        collateral: "Sultan RS", collateralValue: 50000
+    });
+    assert.equal(draft.status, "draft");
+    assert.equal(bank.getPlayer("C3").current_balance, 0);
+    assert.throws(() => officeLoans.validate(conseiller, { loanId: draft.id, signed: true }), /rang/);
+    // Senior : contrat signé obligatoire, puis versement
+    assert.throws(() => officeLoans.validate(staff, { loanId: draft.id, signed: false }), /signé/);
+    const loan = officeLoans.validate(staff, { loanId: draft.id, signed: true });
+    assert.equal(loan.status, "active");
+    assert.equal(bank.getPlayer("C3").current_balance, 20_000_00);
+    assert.equal(loan.remaining, 21_400_00);
+
+    // Échéance dépassée de 3 jours : 24 h de grâce puis 2 %/jour → 2 jours = 4 % de 21 400 $
+    db.prepare("UPDATE bank_loan_installments SET due_at = ? WHERE loan_id = ?").run(Date.now() - 3 * 86_400_000 + 60_000, loan.id);
+    let v = loans.detail(loan.id);
+    assert.equal(v.health, "late");
+    assert.equal(v.computedPenalty, Math.round(21_400_00 * 0.02 * 2));
+    // Saisie impossible avant la mise en demeure
+    assert.throws(() => officeLoans.seize(staff, { loanId: loan.id }), /mise en demeure/);
+    const pen = officeLoans.penalty(staff, { loanId: loan.id });
+    assert.equal(pen.amount, v.computedPenalty);
+    assert.equal(pen.loan.computedPenalty, 0); // déjà appliquée
+    // Remboursement partiel : les pénalités d'abord
+    officeLoans.repay(staff, { loanId: loan.id, amount: 5000, note: "acompte" });
+    v = loans.detail(loan.id);
+    assert.equal(v.penaltiesDue, 0);
+    assert.equal(v.remaining, 21_400_00 + pen.amount - 5_000_00);
+    // Gel des pénalités : motif obligatoire
+    assert.throws(() => officeLoans.freeze(staff, { loanId: loan.id, frozen: true }), /raison/);
+    officeLoans.freeze(staff, { loanId: loan.id, frozen: true, note: "Absence IRL" });
+    // 72 h pas écoulées : seul le Directeur force (motif obligatoire)
+    assert.throws(() => officeLoans.seize(staff, { loanId: loan.id }), /72 h/);
+    const seized = officeLoans.seize(staff, { loanId: loan.id, force: true, note: "Client parti avec le véhicule" });
+    assert.equal(seized.loan.status, "seized");
+    assert.match(seized.notice, /Sultan RS/);
+    // Liste noire : plus de crédit, plus de carte
+    assert.ok(loans.blacklistOf("C3"));
+    assert.throws(() => officeLoans.create(staff, { clientId: "C3", accountKey: "player", product: "express", principal: 5000, rate: 5, fee: 2, weeks: 1, signed: true }), /liste noire/);
+    const officeCards = require("../src/economy/bankOfficeCards");
+    assert.throws(() => officeCards.issueCard(staff, { discordId: "C3", account: "player" }), /liste noire/);
+    const senior = { id: "BK", name: "Ben", access: { role: "senior", staff: false, can: { view: true, operate: true, plans: false } } };
+    assert.throws(() => officeLoans.blacklist(senior, { discordId: "C3", on: false, note: "dette réglée" }), /Directeur/);
+    officeLoans.blacklist(staff, { discordId: "C3", on: false, note: "dette réglée en RP" });
+    assert.equal(loans.blacklistOf("C3"), null);
+
+    // Buck Pay : la banque paie le vendeur, le client rembourse en 2 fois ; modification puis solde
+    const pay = officeLoans.create(staff, {
+        clientId: "C3", accountKey: "player", product: "pay", principal: 1000, rate: 0, fee: 6, weeks: 2, count: 2, every: 7,
+        payeeAccount: bank.getPlayer("C2").account_number, signed: true
+    });
+    assert.equal(pay.installments.length, 2);
+    assert.equal(pay.payeeName, "Bob Test");
+    const edited = officeLoans.edit(staff, { loanId: pay.id, remaining: 1000, shiftDays: 2, note: "geste commercial" });
+    assert.equal(edited.loan.remaining, 1_000_00);
+    officeLoans.repay(staff, { loanId: pay.id, amount: 1000 });
+    assert.equal(loans.detail(pay.id).status, "paid");
+
+    // API : un conseiller ne peut que préparer
+    const resp = login("RESP");
+    const list = (await get(resp, "/api/panel/bank/loans?filter=all")).body;
+    assert.ok(list.loans.length >= 2);
+    const file = (await get(resp, "/api/panel/bank/clients/C3")).body.client;
+    assert.ok(file.loans.length >= 2);
+    assert.ok(file.loanAccounts.some((a) => a.key === "player"));
+    const simRes = await post(resp, "/api/panel/bank/simulate", { clientId: "C3", principal: 10000, rate: 5, fee: 2, weeks: 1 });
+    assert.equal(simRes.body.simulation.total, 10_700_00);
+});

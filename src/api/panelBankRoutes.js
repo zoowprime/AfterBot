@@ -12,6 +12,10 @@
 //   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
 //   GET  /api/panel/bank/bankers                  banquiers ; POST (ajout, rang, retrait, code) = staff
 //   GET  /api/panel/bank/audit?target=&before=    journal de la banque
+//   GET  /api/panel/bank/loans?filter=            crédits (tableau) ; GET /loans/:id détail ; GET /blacklist
+//   POST /api/panel/bank/simulate                 simulateur ; POST /loans = nouveau contrat
+//   POST /api/panel/bank/loans/:id/<action>       validate, repay, penalty, freeze, edit, cancel, seize
+//   POST /api/panel/bank/clients/:id/blacklist    liste noire (ajout senior, retrait Directeur)
 // Les codes (Impérial, Pro, banquier) partent en MP ; montrés au banquier seulement si les MP sont fermés.
 // =========================================
 
@@ -20,6 +24,8 @@ const bank = require("../economy/bank");
 const plans = require("../economy/bankPlans");
 const office = require("../economy/bankOffice");
 const officeCards = require("../economy/bankOfficeCards");
+const loans = require("../economy/bankLoans");
+const officeLoans = require("../economy/bankOfficeLoans");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds");
 const live = require("./live");
@@ -313,6 +319,15 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
             live.emit([id, out.holderId], "imperial", {});
             return { message: `Carte •••• ${out.last4} : ${out.statusLabel.toLowerCase()}.` };
         },
+        blacklist: async (req, id) => {
+            const on = Boolean(req.body?.on);
+            officeLoans.blacklist(await actorOf(req), { discordId: id, on, note: req.body?.note });
+            await bankLog(req, {
+                title: on ? "⛔ Client sur la liste noire" : "✅ Retiré de la liste noire", targetId: id, color: on ? 0xE74C3C : GOLD,
+                fields: [{ name: "🪪 Client", value: bank.fullName(bank.getPlayer(id)), inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }]
+            });
+            return { message: on ? "Client inscrit sur la liste noire : plus de nouveau crédit, carte ou compte." : "Client retiré de la liste noire." };
+        },
         imperial: async (req, id) => {
             const action = String(req.body?.action || "");
             if (!["activate", "suspend", "reactivate", "revoke", "new_code"].includes(action)) throw fail("Action inconnue.");
@@ -339,6 +354,156 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         const op = ops[req.params.action];
         if (!op) return res.status(404).json({ error: "Action inconnue." });
         const out = await op(req, targetOf(req));
+        res.json({ ok: true, ...out });
+    }));
+
+    /* ---------- Crédits, retards, saisies ---------- */
+
+    const loanId = (req) => {
+        const id = Number(req.params.loanId);
+        if (!Number.isInteger(id) || id <= 0) throw fail("Crédit introuvable.");
+        return id;
+    };
+    const date = (ms) => new Date(ms).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" });
+
+    function loanDm(loan, { title, description, fields = [], color = GOLD }) {
+        const embed = new EmbedBuilder()
+            .setColor(color)
+            .setTitle(title)
+            .setDescription(description)
+            .addFields(...fields)
+            .setFooter({ text: "After Story • Banque Winchester" })
+            .setTimestamp();
+        return sendDm(client, loan.clientId, { embeds: [embed] });
+    }
+
+    const scheduleText = (loan) => loan.installments
+        .filter((i) => i.paid < i.amount)
+        .slice(0, 8)
+        .map((i) => `• ${date(i.dueAt)} : **${money(i.amount - i.paid)}**`)
+        .join("\n") || "—";
+
+    function loanFields(loan) {
+        return [
+            { name: "📄 Contrat", value: `n°${loan.id} · ${loan.productLabel}`, inline: true },
+            { name: "🏦 Compte", value: spaced(loan.accountNumber), inline: true },
+            { name: "💰 Montant", value: money(loan.principal), inline: true },
+            { name: "📊 Reste à payer", value: money(loan.remaining), inline: true }
+        ];
+    }
+
+    app.get("/api/panel/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ loans: loans.listLoans(String(req.query.filter || "current")), summary: loans.summary(), rules: loans.RULES });
+    }));
+
+    app.get("/api/panel/bank/loans/:loanId", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ loan: loans.detail(loanId(req)), rules: loans.RULES });
+    }));
+
+    app.get("/api/panel/bank/blacklist", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ entries: loans.listBlacklist() });
+    }));
+
+    app.post("/api/panel/bank/simulate", panelAuth, need("view"), handle(async (req, res) => {
+        const b = req.body || {};
+        const clientId = b.clientId && validId(b.clientId) ? String(b.clientId) : null;
+        res.json({ simulation: officeLoans.simulate(await actorOf(req), { ...b, clientId }) });
+    }));
+
+    app.post("/api/panel/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
+        const b = req.body || {};
+        if (!validId(b.clientId)) throw fail("Client introuvable.");
+        const loan = officeLoans.create(await actorOf(req), {
+            clientId: String(b.clientId), accountKey: b.accountKey, product: b.product, title: b.title,
+            principal: b.principal, rate: b.rate, fee: b.fee, weeks: b.weeks, count: b.count, every: b.every,
+            collateral: b.collateral, collateralValue: b.collateralValue, clause: b.clause, payeeAccount: b.payeeAccount,
+            signed: Boolean(b.signed), draft: Boolean(b.draft), note: b.note
+        });
+        if (loan.status === "draft") {
+            await bankLog(req, { title: "📝 Crédit préparé", targetId: loan.clientId, fields: loanFields(loan) });
+            return res.json({ ok: true, loan, message: `Contrat n°${loan.id} préparé. Un banquier senior doit le valider pour verser l'argent.` });
+        }
+        await bankLog(req, { title: "🤝 Crédit accordé", targetId: loan.clientId, fields: loanFields(loan) });
+        await loanDm(loan, {
+            title: "🤝 Ton crédit est accordé",
+            description: `La Banque Winchester a versé **${money(loan.principal)}**${loan.payeeName ? ` à ${loan.payeeName}` : " sur ton compte"}. Voici ton échéancier :\n${scheduleText(loan)}`,
+            fields: loanFields(loan)
+        });
+        refreshPhone(loan.clientId);
+        res.json({ ok: true, loan, message: `Crédit n°${loan.id} accordé : ${money(loan.principal)} versés.` });
+    }));
+
+    const loanOps = {
+        validate: async (req, id) => {
+            const loan = officeLoans.validate(await actorOf(req), { loanId: id, signed: Boolean(req.body?.signed), note: req.body?.note });
+            await bankLog(req, { title: "🤝 Crédit accordé", targetId: loan.clientId, fields: loanFields(loan) });
+            await loanDm(loan, {
+                title: "🤝 Ton crédit est accordé",
+                description: `La Banque Winchester a versé **${money(loan.principal)}**${loan.payeeName ? ` à ${loan.payeeName}` : " sur ton compte"}. Voici ton échéancier :\n${scheduleText(loan)}`,
+                fields: loanFields(loan)
+            });
+            refreshPhone(loan.clientId);
+            return { loan, message: `Crédit n°${loan.id} validé : ${money(loan.principal)} versés.` };
+        },
+        repay: async (req, id) => {
+            const { loan, amount } = officeLoans.repay(await actorOf(req), { loanId: id, amount: req.body?.amount, note: req.body?.note });
+            await bankLog(req, { title: "💵 Remboursement prélevé", targetId: loan.clientId, fields: [...loanFields(loan), { name: "💸 Prélevé", value: money(amount), inline: true }] });
+            refreshPhone(loan.clientId);
+            return { loan, message: loan.status === "paid" ? `${money(amount)} prélevés : le crédit est soldé.` : `${money(amount)} prélevés. Reste ${money(loan.remaining)}.` };
+        },
+        penalty: async (req, id) => {
+            const { loan, amount } = officeLoans.penalty(await actorOf(req), { loanId: id, amount: req.body?.amount, note: req.body?.note });
+            const seizeAt = loan.reminderAt + loans.RULES.seizureHours * 3_600_000;
+            const sent = await loanDm(loan, {
+                title: "⚠️ Mise en demeure — Banque Winchester",
+                color: 0xE67E22,
+                description: [
+                    `Ton crédit n°${loan.id} (« ${loan.title} ») a une échéance impayée.`,
+                    amount ? `Une pénalité de retard de **${money(amount)}** a été ajoutée.` : "",
+                    `Reste à payer : **${money(loan.remaining)}**.`,
+                    loan.collateral ? `Sans règlement, le bien en garantie (« ${loan.collateral} ») pourra être saisi à partir du ${date(seizeAt)}.` : "Sans règlement, ton dossier pourra être inscrit sur la liste noire de la banque."
+                ].filter(Boolean).join("\n")
+            });
+            await bankLog(req, { title: "⚠️ Mise en demeure", targetId: loan.clientId, color: 0xE67E22, fields: [...loanFields(loan), { name: "➕ Pénalité", value: money(amount), inline: true }] });
+            return { loan, message: `Mise en demeure ${sent ? "envoyée en MP" : "enregistrée (MP fermés : préviens-le en RP)"}${amount ? `, pénalité de ${money(amount)} ajoutée` : ""}.` };
+        },
+        freeze: async (req, id) => {
+            const frozen = Boolean(req.body?.frozen);
+            const loan = officeLoans.freeze(await actorOf(req), { loanId: id, frozen, note: req.body?.note });
+            await bankLog(req, { title: frozen ? "🧊 Pénalités gelées" : "🔥 Pénalités dégelées", targetId: loan.clientId, fields: [...loanFields(loan), { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }] });
+            return { loan, message: frozen ? "Pénalités gelées : plus rien ne s'ajoute." : "Pénalités dégelées (les jours gelés ne sont pas rattrapés)." };
+        },
+        edit: async (req, id) => {
+            const b = req.body || {};
+            const { loan, changes } = officeLoans.edit(await actorOf(req), {
+                loanId: id, shiftDays: b.shiftDays, remaining: b.remaining, collateral: b.collateral,
+                collateralValue: b.collateralValue, clause: b.clause, note: b.note
+            });
+            await bankLog(req, { title: "✏️ Contrat modifié", targetId: loan.clientId, fields: [...loanFields(loan), { name: "✏️ Changements", value: changes.join("\n").slice(0, 1000) }] });
+            refreshPhone(loan.clientId);
+            return { loan, message: `Contrat modifié : ${changes.join(", ")}.` };
+        },
+        cancel: async (req, id) => {
+            const { loan, remaining } = officeLoans.cancel(await actorOf(req), { loanId: id, note: req.body?.note });
+            if (remaining) {
+                await bankLog(req, { title: "🕊️ Dette remise", targetId: loan.clientId, fields: [...loanFields(loan), { name: "🕊️ Remis", value: money(remaining), inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }] });
+                refreshPhone(loan.clientId);
+            }
+            return { loan, message: remaining ? `Dette de ${money(remaining)} remise. Le crédit est clos.` : "Brouillon annulé." };
+        },
+        seize: async (req, id) => {
+            const { loan, notice } = officeLoans.seize(await actorOf(req), { loanId: id, force: Boolean(req.body?.force), note: req.body?.note });
+            await loanDm(loan, { title: "⛔ Avis de saisie — Banque Winchester", color: 0xE74C3C, description: notice.slice(0, 4000) });
+            await bankLog(req, { title: "⛔ Saisie", targetId: loan.clientId, color: 0xE74C3C, fields: [...loanFields(loan), { name: "🏠 Bien saisi", value: loan.collateral || "—" }] });
+            refreshPhone(loan.clientId);
+            return { loan, notice, message: "Bien saisi, client inscrit sur la liste noire. L'avis officiel est prêt à publier." };
+        }
+    };
+
+    app.post("/api/panel/bank/loans/:loanId/:action", panelAuth, need("view"), handle(async (req, res) => {
+        const op = loanOps[req.params.action];
+        if (!op) return res.status(404).json({ error: "Action inconnue." });
+        const out = await op(req, loanId(req));
         res.json({ ok: true, ...out });
     }));
 

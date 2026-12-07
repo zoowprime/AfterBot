@@ -446,6 +446,77 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_bank_cards_holder ON bank_cards(holder_id);
 `);
 
+// Crédits de la banque (Prêt Express, sur garantie, paiement en plusieurs fois,
+// caution, Prêt Pro) : voir economy/bankLoans.js. Montants en centimes.
+//   client_id   : joueur dont c'est le dossier (patron / administrateur pour une entreprise)
+//   account_key : compte emprunteur ('player', 'noir', 'company:<id>', 'sovereign:<id>')
+//   status      : draft (préparé par un conseiller) | active | paid | seized | cancelled
+// bank_loan_installments : l'échéancier (une ligne par échéance).
+// bank_blacklist : liste noire des mauvais payeurs (plus de nouveau crédit, carte ou compte).
+db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_loans (
+        id                INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id         TEXT NOT NULL,
+        account_key       TEXT NOT NULL,
+        account_number    TEXT NOT NULL,
+        product           TEXT NOT NULL,
+        title             TEXT NOT NULL DEFAULT '',
+        principal         INTEGER NOT NULL CHECK (principal > 0),
+        rate_pct          REAL NOT NULL DEFAULT 0,
+        fee_pct           REAL NOT NULL DEFAULT 0,
+        weeks             INTEGER NOT NULL DEFAULT 1,
+        total_due         INTEGER NOT NULL,
+        paid              INTEGER NOT NULL DEFAULT 0,
+        penalties         INTEGER NOT NULL DEFAULT 0,
+        penalty_until     INTEGER NOT NULL DEFAULT 0,
+        penalties_frozen  INTEGER NOT NULL DEFAULT 0,
+        collateral        TEXT NOT NULL DEFAULT '',
+        collateral_value  INTEGER NOT NULL DEFAULT 0,
+        clause            TEXT NOT NULL DEFAULT '',
+        payee_account     TEXT NOT NULL DEFAULT '',
+        payee_name        TEXT NOT NULL DEFAULT '',
+        signed            INTEGER NOT NULL DEFAULT 0,
+        status            TEXT NOT NULL DEFAULT 'active',
+        created_at        INTEGER NOT NULL,
+        created_by        TEXT NOT NULL DEFAULT '',
+        started_at        INTEGER,
+        started_by        TEXT NOT NULL DEFAULT '',
+        reminder_at       INTEGER,
+        closed_at         INTEGER,
+        closed_note       TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_loans_client ON bank_loans(client_id);
+    CREATE INDEX IF NOT EXISTS idx_bank_loans_status ON bank_loans(status);
+
+    CREATE TABLE IF NOT EXISTS bank_loan_installments (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        loan_id  INTEGER NOT NULL REFERENCES bank_loans(id) ON DELETE CASCADE,
+        n        INTEGER NOT NULL,
+        due_at   INTEGER NOT NULL,
+        amount   INTEGER NOT NULL,
+        paid     INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_loan_inst ON bank_loan_installments(loan_id, n);
+
+    CREATE TABLE IF NOT EXISTS bank_loan_ops (
+        id       INTEGER PRIMARY KEY AUTOINCREMENT,
+        loan_id  INTEGER NOT NULL REFERENCES bank_loans(id) ON DELETE CASCADE,
+        at       INTEGER NOT NULL,
+        type     TEXT NOT NULL,
+        amount   INTEGER NOT NULL DEFAULT 0,
+        by_name  TEXT NOT NULL DEFAULT '',
+        note     TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_loan_ops ON bank_loan_ops(loan_id, id DESC);
+
+    CREATE TABLE IF NOT EXISTS bank_blacklist (
+        discord_id  TEXT PRIMARY KEY,
+        reason      TEXT NOT NULL DEFAULT '',
+        at          INTEGER NOT NULL,
+        by_name     TEXT NOT NULL DEFAULT ''
+    );
+`);
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

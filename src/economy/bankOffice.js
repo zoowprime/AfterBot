@@ -18,6 +18,7 @@ const plans = require("./bankPlans");
 const imperial = require("./imperial");
 const imperialBankers = require("./imperialBankers");
 const imperialCompanies = require("./imperialCompanies");
+const loans = require("./bankLoans");
 
 const { BankError, formatMoney, fullName } = bank;
 
@@ -150,6 +151,7 @@ function clientRow(row, allPlans = plans.getPlans()) {
         current: row.current_balance,
         savings: row.savings_balance,
         frozen: Boolean(row.frozen_at),
+        blacklisted: Boolean(loans.blacklistOf(row.discord_id)),
         imperial: row.imperial_status || "none",
         imperialBalance: row.imperial_balance || 0,
         pro: row.pro_id ? { id: row.pro_id, name: row.pro_name, balance: row.pro_balance, frozen: Boolean(row.pro_frozen_at) } : null,
@@ -175,6 +177,7 @@ function listClients({ query = "", filter = "all" } = {}) {
                 case "closed": return !c.opened;
                 case "frozen": return c.frozen || Boolean(c.pro?.frozen);
                 case "below": return c.belowMinimum;
+                case "blacklist": return c.blacklisted;
                 case "buckme": case "premium": case "imperial": return c.opened && c.plan === filter;
                 default: return true;
             }
@@ -234,7 +237,10 @@ function clientFile(discordId) {
             id: link.company.id, name: link.company.name, status: link.company.status,
             account: link.company.account_number, balance: link.company.balance, role: link.role
         })),
-        audit: listAudit({ targetId: discordId, limit: 30 })
+        audit: listAudit({ targetId: discordId, limit: 30 }),
+        loans: loans.loansOf(discordId),
+        loanAccounts: loans.borrowerAccounts(discordId),
+        blacklist: loans.blacklistOf(discordId)
     };
 }
 
@@ -247,6 +253,7 @@ function openAccount(actor, { discordId, plan = "buckme", note }) {
     return transaction(() => {
         const p = requirePlayer(discordId);
         if (p.buckme_unlocked) throw new BankError("Ce compte est déjà ouvert.");
+        loans.checkNotBlacklisted(p.discord_id, "l'ouverture d'un compte");
         db.prepare("UPDATE players SET buckme_unlocked = 1, bank_plan = ? WHERE discord_id = ?").run(plan, p.discord_id);
         audit(actor, { action: "account_open", target: p.discord_id, targetName: fullName(p), account: p.account_number, newValue: plan, note: cleanNote(note) });
         return bank.getPlayer(discordId);
@@ -500,7 +507,8 @@ function overview() {
             corporate: sums.corporate,
             total: sums.current + sums.savings + sums.pro + sums.imperial + sums.corporate
         },
-        bankers: listBankers().length
+        bankers: listBankers().length,
+        loans: loans.summary()
     };
 }
 

@@ -226,6 +226,11 @@ function resetPlayer(discordId) {
         if (contracts.n > 0) {
             throw new BankError("Ce joueur a encore des contrats Buck Me Imperial ouverts (épargne, crédit ou placement). Un banquier doit d'abord les clôturer.");
         }
+        // Crédit en cours à la banque : la dette ne disparaît pas avec le téléphone
+        const loans = db.prepare("SELECT COUNT(*) AS n FROM bank_loans WHERE client_id = ? AND status = 'active'").get(id);
+        if (loans.n > 0) {
+            throw new BankError("Ce joueur a encore un crédit en cours à la banque. Il doit être remboursé, saisi ou annulé d'abord (catégorie Banque).");
+        }
         const company = q.companyOfMember.get(id) || null;
 
         db.prepare("DELETE FROM company_members WHERE discord_id = ?").run(id);

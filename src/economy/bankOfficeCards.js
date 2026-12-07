@@ -149,6 +149,7 @@ function issueCard(actor, { discordId, account, holderId, relation, payLimit, wi
     const id = String(discordId);
     const holder = holderId ? String(holderId) : null;
     checkNotSelf(actor, id, holder);
+    for (const who of [id, holder]) if (who) require("./bankLoans").checkNotBlacklisted(who, "une nouvelle carte");
     const pay = centsOrNull(payLimit, "Plafond de paiement");
     const withdraw = centsOrNull(withdrawLimit, "Plafond de retrait");
     const staff = { id: actor.id, name: actor.name };
