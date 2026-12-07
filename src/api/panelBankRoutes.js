@@ -18,6 +18,9 @@
 //   POST /api/panel/bank/clients/:id/blacklist    liste noire (ajout senior, retrait Directeur)
 //   GET  /api/panel/bank/ritual                   rituel du dimanche (aperçu) ; POST = valider (senior)
 //   GET  /api/panel/bank/clients/:id/statement    relevé de la semaine ; POST clients/:id/statement = l'envoyer en MP
+//   GET  /api/panel/bank/business                 séquestres, factures, lignes de trésorerie (onglet Services)
+//   GET  /api/panel/bank/business/:key            paie, factures, trésorerie d'une entreprise ; POST /:key/<payroll|invoice|credit>
+//   POST /api/panel/bank/escrow (/:id/<release|cancel>) séquestre entre joueurs
 // Les codes (Impérial, Pro, banquier) partent en MP ; montrés au banquier seulement si les MP sont fermés.
 // =========================================
 
@@ -29,6 +32,8 @@ const officeCards = require("../economy/bankOfficeCards");
 const loans = require("../economy/bankLoans");
 const officeLoans = require("../economy/bankOfficeLoans");
 const ritual = require("../economy/bankRitual");
+const business = require("../economy/bankBusiness");
+const officeBusiness = require("../economy/bankOfficeBusiness");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds");
 const live = require("./live");
@@ -160,6 +165,9 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
                 imperialFile: file.imperialFile ? { ...file.imperialFile, transactions: file.imperialFile.transactions.map(txOut) } : null,
                 audit: file.audit.map(auditOut),
                 cards: officeCards.cardsOf(file.id),
+                businesses: business.businessesOf(file.id).map((b) => ({ key: b.key, name: b.name, plan: b.plan, accountNumber: b.accountNumber })),
+                escrows: business.escrowsOf(file.id),
+                invoicesToPay: business.invoicesToPay(file.id),
                 cardAccounts: officeCards.issuableAccounts(file.id)
             }
         });
@@ -598,6 +606,98 @@ Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · 
         }
     }, 10 * 60_000);
     reminder.unref?.();
+
+    /* ---------- Services aux entreprises, séquestre ---------- */
+
+    const bizKey = (req) => {
+        const key = String(req.params.key || "");
+        if (!/^(company|sovereign):[0-9]+$/.test(key)) throw fail("Entreprise introuvable.");
+        return key;
+    };
+
+    app.get("/api/panel/bank/business", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ services: business.overview() });
+    }));
+
+    app.get("/api/panel/bank/business/:key", panelAuth, need("view"), handle(async (req, res) => {
+        const key = bizKey(req);
+        const b = business.businessOf(key);
+        res.json({
+            business: { key: b.key, name: b.name, plan: b.plan, accountNumber: b.accountNumber, ownerId: b.ownerId,
+                members: b.members.map((id) => ({ id, name: bank.getPlayer(id) ? bank.fullName(bank.getPlayer(id)) : id })) },
+            payroll: business.payrollOf(key),
+            invoices: business.invoicesOf(key),
+            credit: business.creditLineOf(key),
+            revenue: business.revenue(b.accountNumber, 7)
+        });
+    }));
+
+    app.post("/api/panel/bank/business/:key/:service", panelAuth, need("operate"), handle(async (req, res) => {
+        const key = bizKey(req);
+        const actor = await actorOf(req);
+        const body = { ...(req.body || {}), key };
+        const b = business.businessOf(key);
+        let out;
+        switch (req.params.service) {
+            case "payroll":
+                out = officeBusiness.payroll(actor, body);
+                if (out.run) {
+                    for (const id of out.run.employees) {
+                        await sendDm(client, id, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle("💼 Ton salaire est arrivé")
+                            .setDescription(`${b.name} t'a versé ton salaire de la semaine via la paie groupée de la Banque Winchester.`)
+                            .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+                    }
+                    refreshPhone([b.ownerId, ...out.run.employees]);
+                }
+                break;
+            case "invoice":
+                out = officeBusiness.invoice(actor, body);
+                if (body.op === "create" && out.invoice.payerId) {
+                    await sendDm(client, out.invoice.payerId, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle("🧾 Nouvelle facture")
+                        .setDescription(`**${b.name}** t'envoie une facture de **${money(out.invoice.amount)}**${out.invoice.motif ? ` (« ${out.invoice.motif} »)` : ""}, à payer avant le ${date(out.invoice.dueAt)}.
+Tu peux la payer en un clic dans l'app Buckme.`)
+                        .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+                    refreshPhone(out.invoice.payerId);
+                }
+                refreshPhone(b.ownerId);
+                break;
+            case "credit":
+                out = officeBusiness.creditLine(actor, body);
+                refreshPhone(b.ownerId);
+                break;
+            default:
+                return res.status(404).json({ error: "Action inconnue." });
+        }
+        await bankLog(req, { title: `🏢 ${b.name}`, targetId: b.ownerId, fields: [{ name: "📋 Opération", value: out.message.slice(0, 1000) }] });
+        res.json({ ok: true, ...out });
+    }));
+
+    app.post("/api/panel/bank/escrow", panelAuth, need("operate"), handle(async (req, res) => {
+        const b = req.body || {};
+        if (!validId(b.buyerId)) throw fail("Acheteur introuvable.");
+        const out = officeBusiness.escrow(await actorOf(req), { ...b, op: "create" });
+        const e = out.escrow;
+        for (const id of [e.buyerId, e.sellerId].filter(Boolean)) {
+            await sendDm(client, id, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle(`🔐 Séquestre n°${e.id} ouvert`)
+                .setDescription(`Vente : **${e.object}** · ${money(e.amount)} bloqués par la Banque Winchester.
+Acheteur : ${e.buyerName} · Vendeur : ${e.sellerName}.
+Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct} %).`)
+                .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+        }
+        await bankLog(req, { title: "🔐 Séquestre ouvert", targetId: e.buyerId, fields: [{ name: "📦 Objet", value: e.object, inline: true }, { name: "💰 Montant", value: money(e.amount), inline: true }, { name: "🤝 Vendeur", value: e.sellerName, inline: true }] });
+        refreshPhone([e.buyerId, e.sellerId]);
+        res.json({ ok: true, ...out });
+    }));
+
+    app.post("/api/panel/bank/escrow/:escrowId/:op", panelAuth, need("operate"), handle(async (req, res) => {
+        const id = Number(req.params.escrowId);
+        if (!Number.isInteger(id) || id <= 0) throw fail("Séquestre introuvable.");
+        const out = officeBusiness.escrow(await actorOf(req), { ...(req.body || {}), op: req.params.op, id });
+        const e = out.escrow;
+        await bankLog(req, { title: e.status === "released" ? "🔓 Séquestre libéré" : "↩️ Séquestre annulé", targetId: e.buyerId, fields: [{ name: "📦 Objet", value: e.object, inline: true }, { name: "💰 Montant", value: money(e.amount), inline: true }] });
+        refreshPhone([e.buyerId, e.sellerId]);
+        res.json({ ok: true, ...out });
+    }));
 
     /* ---------- Formules (Directeur) ---------- */
 

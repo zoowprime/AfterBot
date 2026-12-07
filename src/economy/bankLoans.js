@@ -90,6 +90,17 @@ const PRODUCTS = {
             pro: { rate: 4.5, fee: 2, weeks: 2, count: 2, every: 7, min: 10_000, max: 100_000 },
             corporate: { rate: 4, fee: 3, weeks: 3, count: 3, every: 7, min: 50_000, max: 0 }
         }
+    },
+    // Leasing (Corporate) : la banque paie le concessionnaire, le véhicule reste à la banque
+    // (gage) et l'entreprise paie un loyer chaque semaine ; option d'achat dans la clause.
+    lease: {
+        label: "Leasing de flotte",
+        hint: "La banque achète les véhicules et les loue à la semaine, avec option d'achat à la fin.",
+        collateral: true,
+        payee: true,
+        terms: {
+            corporate: { rate: 0, fee: 12, weeks: 4, count: 4, every: 7 }
+        }
     }
 };
 

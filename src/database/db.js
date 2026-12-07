@@ -509,6 +509,67 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_bank_loan_ops ON bank_loan_ops(loan_id, id DESC);
 
+    -- Services aux entreprises (voir economy/bankBusiness.js)
+    -- account_key : 'company:<id>' (Buck Me Pro) ou 'sovereign:<id>' (Corporate)
+    CREATE TABLE IF NOT EXISTS bank_payroll (
+        account_key  TEXT NOT NULL,
+        discord_id   TEXT NOT NULL,
+        role         TEXT NOT NULL DEFAULT '',
+        salary       INTEGER NOT NULL CHECK (salary > 0),
+        updated_at   INTEGER NOT NULL,
+        PRIMARY KEY (account_key, discord_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS bank_invoices (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        issuer_key      TEXT NOT NULL,
+        issuer_name     TEXT NOT NULL,
+        issuer_account  TEXT NOT NULL,
+        payer_id        TEXT NOT NULL DEFAULT '',
+        payer_name      TEXT NOT NULL,
+        payer_account   TEXT NOT NULL,
+        amount          INTEGER NOT NULL CHECK (amount > 0),
+        due_at          INTEGER NOT NULL,
+        motif           TEXT NOT NULL DEFAULT '',
+        status          TEXT NOT NULL DEFAULT 'open',
+        created_at      INTEGER NOT NULL,
+        created_by      TEXT NOT NULL DEFAULT '',
+        factored_at     INTEGER,
+        closed_at       INTEGER,
+        closed_by       TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_invoices_issuer ON bank_invoices(issuer_key, status);
+    CREATE INDEX IF NOT EXISTS idx_bank_invoices_payer ON bank_invoices(payer_account, status);
+
+    CREATE TABLE IF NOT EXISTS bank_escrows (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        buyer_id        TEXT NOT NULL,
+        buyer_account   TEXT NOT NULL,
+        seller_id       TEXT NOT NULL DEFAULT '',
+        seller_name     TEXT NOT NULL,
+        seller_account  TEXT NOT NULL,
+        object          TEXT NOT NULL,
+        amount          INTEGER NOT NULL CHECK (amount > 0),
+        fee_pct         REAL NOT NULL DEFAULT 2,
+        status          TEXT NOT NULL DEFAULT 'held',
+        created_at      INTEGER NOT NULL,
+        created_by      TEXT NOT NULL DEFAULT '',
+        closed_at       INTEGER,
+        closed_by       TEXT NOT NULL DEFAULT '',
+        note            TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS bank_credit_lines (
+        account_key  TEXT PRIMARY KEY,
+        account_number TEXT NOT NULL,
+        line_limit   INTEGER NOT NULL CHECK (line_limit >= 0),
+        used         INTEGER NOT NULL DEFAULT 0 CHECK (used >= 0),
+        rate_pct     REAL NOT NULL DEFAULT 3,
+        status       TEXT NOT NULL DEFAULT 'active',
+        opened_at    INTEGER NOT NULL,
+        opened_by    TEXT NOT NULL DEFAULT ''
+    );
+
     CREATE TABLE IF NOT EXISTS bank_blacklist (
         discord_id  TEXT PRIMARY KEY,
         reason      TEXT NOT NULL DEFAULT '',

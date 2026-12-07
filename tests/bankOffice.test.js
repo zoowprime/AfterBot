@@ -299,3 +299,56 @@ test("rituel : un abonnement déjà passé cette semaine n'est pas reproposé", 
     const ritual = require("../src/economy/bankRitual");
     assert.ok(!ritual.preview().lines.some((l) => l.key === "interest:savings:C2"));
 });
+
+test("entreprises : paie groupée, factures, affacturage, séquestre, ligne de trésorerie, leasing", async () => {
+    const biz = require("../src/economy/bankBusiness");
+    const ob = require("../src/economy/bankOfficeBusiness");
+    const ritual = require("../src/economy/bankRitual");
+    staff.access = office.accessOf("RESP", "respStaff");
+    // C1 a un compte Pro
+    office.createPro(staff, { discordId: "C1", name: "Garage Ana" });
+    const key = `company:${bank.getCompanyFor("C1").company.id}`;
+    const proAcc = bank.getCompanyFor("C1").company.account_number;
+    office.moveMoney(staff, { discordId: "C1", account: "pro", credit: true, amountCents: 100_000_00, note: "recettes" });
+    // Paie : 2 employés, commission 2 % par défaut
+    ob.payroll(staff, { key, op: "set", discordId: "C2", role: "Mécano", salary: 1000 });
+    ob.payroll(staff, { key, op: "set", discordId: "C3", role: "Livreur", salary: 500 });
+    const c2Before = bank.getPlayer("C2").current_balance;
+    const run = ob.payroll(staff, { key, op: "run" });
+    assert.equal(run.run.fee, 30_00);
+    assert.equal(bank.getPlayer("C2").current_balance, c2Before + 1000_00);
+    assert.equal(bank.getCompanyFor("C1").company.balance, 100_000_00 - 1500_00 - 30_00);
+    // Facture au joueur C2, payée en un clic : l'entreprise reçoit 99 %
+    const inv = ob.invoice(staff, { key, op: "create", payer: "C2", amount: 200, dueDays: 3, motif: "Vidange" }).invoice;
+    assert.equal(biz.invoicesToPay("C2").length, 1);
+    const proBefore = bank.getCompanyFor("C1").company.balance;
+    biz.payInvoice(inv.id, { byName: "Bob", payerCheck: (i) => i.payer_id === "C2" });
+    assert.equal(bank.getCompanyFor("C1").company.balance, proBefore + 198_00);
+    // Affacturage : l'entreprise est payée tout de suite à 95 %
+    const inv2 = ob.invoice(staff, { key, op: "create", payer: "C2", amount: 1000, motif: "Moteur" }).invoice;
+    ob.invoice(staff, { key, op: "factor", id: inv2.id });
+    assert.equal(bank.getCompanyFor("C1").company.balance, proBefore + 198_00 + 950_00);
+    assert.throws(() => ob.invoice(staff, { key, op: "cancel", id: inv2.id }), /affacturée/);
+    // Séquestre : fonds bloqués, libérés au vendeur moins 2 %
+    const c3Before = bank.getPlayer("C3").current_balance;
+    const e = ob.escrow(staff, { op: "create", buyerId: "C2", seller: "C3", object: "Bati Custom", amount: 500 }).escrow;
+    assert.equal(bank.getPlayer("C2").current_balance, c2Before + 1000_00 - 200_00 - 500_00);
+    assert.throws(() => ob.escrow(staff, { op: "cancel", id: e.id }), /pourquoi/);
+    ob.escrow(staff, { op: "release", id: e.id });
+    assert.equal(bank.getPlayer("C3").current_balance, c3Before + 490_00);
+    // Ligne de trésorerie : tirage, intérêts au rituel du dimanche
+    ob.creditLine(staff, { key, op: "set", limit: 10000, rate: 3 });
+    ob.creditLine(staff, { key, op: "draw", amount: 4000 });
+    assert.throws(() => ob.creditLine(staff, { key, op: "draw", amount: 7000 }), /Disponible/);
+    const line = ritual.preview().lines.find((l) => l.kind === "credit");
+    assert.equal(line.amount, 120_00);
+    const before = bank.getCompanyFor("C1").company.balance;
+    ritual.execute({ id: "RESP", name: "Resp" }, [{ key: line.key, amount: line.amount, include: true }]);
+    assert.equal(bank.getCompanyFor("C1").company.balance, before - 120_00);
+    // API
+    const resp = login("RESP");
+    const r = await get(resp, `/api/panel/bank/business/${key}`);
+    assert.equal(r.status, 200);
+    assert.equal(r.body.payroll.employees.length, 2);
+    assert.ok((await get(resp, "/api/panel/bank/business")).body.services.lines.length >= 1);
+});

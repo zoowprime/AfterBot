@@ -230,7 +230,7 @@ function runLine(line, amount, actor) {
         const out = loans.repay(Number(sub), { amountCents: amount, byName, note: "Rituel du dimanche" });
         return `${formatMoney(out.amount)} prélevés${out.loan.status === "paid" ? " · crédit soldé" : ""}`;
     }
-    if (handlers[kind]) return handlers[kind]({ sub, id, amount, actor });
+    if (handlers[kind]) return handlers[kind]({ sub, id, amount, actor, key: line });
     throw new BankError("Ligne inconnue.");
 }
 
