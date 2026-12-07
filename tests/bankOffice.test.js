@@ -266,3 +266,31 @@ test("crédits : simulation, brouillon du conseiller, versement, retards, saisie
     const simRes = await post(resp, "/api/panel/bank/simulate", { clientId: "C3", principal: 10000, rate: 5, fee: 2, weeks: 1 });
     assert.equal(simRes.body.simulation.total, 10_700_00);
 });
+
+test("rituel du dimanche : abonnements, intérêts, échéances, exonération, relevé", () => {
+    const ritual = require("../src/economy/bankRitual");
+    const loans = require("../src/economy/bankLoans");
+    // C1 : Premium (abonnement 20 000 $), C2 : Buck Me avec livret (0,5 %)
+    const before = bank.getPlayer("C1").current_balance;
+    const p = ritual.preview();
+    const feeC1 = p.lines.find((l) => l.key === "fee:player:C1" || l.key === "fee:imperial:C1");
+    assert.ok(feeC1);
+    const savingsC2 = p.lines.find((l) => l.key === "interest:savings:C2");
+    assert.equal(savingsC2.amount, Math.round(bank.getPlayer("C2").savings_balance * 0.005));
+    // Une échéance de C3 arrivée à terme
+    const l = loans.create({ clientId: "C3", accountKey: "player", product: "express", principal: 100, rate: 5, fee: 2, weeks: 1, count: 1, signed: true, byName: "x" });
+    db.prepare("UPDATE bank_loan_installments SET due_at = ? WHERE loan_id = ?").run(Date.now() - 1000, l.id);
+    const p2 = ritual.preview();
+    assert.ok(p2.lines.some((x) => x.key === `loan:${l.id}`));
+    const savingsBefore = bank.getPlayer("C2").savings_balance;
+    const out = ritual.execute({ id: "RESP", name: "Resp" }, p2.lines.map((x) => ({
+        key: x.key, amount: x.amount, include: x.key !== feeC1.key // C1 exonéré
+    })));
+    assert.equal(bank.getPlayer("C1").current_balance, before);
+    assert.ok(bank.getPlayer("C2").savings_balance > savingsBefore);
+    assert.equal(loans.detail(l.id).status, "paid");
+    assert.ok(out.totals.skipped >= 1);
+    assert.ok(ritual.status().doneThisWeek);
+    const st = ritual.statementOf("C2");
+    assert.ok(st.accounts.length >= 1);
+});

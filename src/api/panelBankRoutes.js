@@ -16,6 +16,8 @@
 //   POST /api/panel/bank/simulate                 simulateur ; POST /loans = nouveau contrat
 //   POST /api/panel/bank/loans/:id/<action>       validate, repay, penalty, freeze, edit, cancel, seize
 //   POST /api/panel/bank/clients/:id/blacklist    liste noire (ajout senior, retrait Directeur)
+//   GET  /api/panel/bank/ritual                   rituel du dimanche (aperçu) ; POST = valider (senior)
+//   GET  /api/panel/bank/clients/:id/statement    relevé de la semaine ; POST clients/:id/statement = l'envoyer en MP
 // Les codes (Impérial, Pro, banquier) partent en MP ; montrés au banquier seulement si les MP sont fermés.
 // =========================================
 
@@ -26,6 +28,7 @@ const office = require("../economy/bankOffice");
 const officeCards = require("../economy/bankOfficeCards");
 const loans = require("../economy/bankLoans");
 const officeLoans = require("../economy/bankOfficeLoans");
+const ritual = require("../economy/bankRitual");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds");
 const live = require("./live");
@@ -506,6 +509,95 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         const out = await op(req, loanId(req));
         res.json({ ok: true, ...out });
     }));
+
+    /* ---------- Rituel du dimanche et relevés ---------- */
+
+    const NL = "\n";
+
+    function statementEmbed(st) {
+        const lines = st.accounts.map((a) => `**${a.label}** : ${money(a.balance)}
+↙ entrées ${money(a.inflow)} · ↗ sorties ${money(a.outflow)} (${a.count} opération(s))`);
+        const loanLines = st.loans.map((l) => `• n°${l.id} ${l.title} : reste **${money(l.remaining)}**${l.next ? ` · prochaine échéance ${date(l.next.dueAt)} (${money(l.next.left)})` : ""}${l.health === "late" ? " · ⚠️ en retard" : ""}`);
+        return new EmbedBuilder()
+            .setColor(GOLD)
+            .setTitle("🧾 Ton relevé de la semaine — Banque Winchester")
+            .setDescription([`Bonjour ${st.name}, voici le point sur tes comptes.`, "", ...lines].join(NL).slice(0, 4000))
+            .addFields(
+                { name: "💼 Total de tes comptes", value: money(st.total), inline: true },
+                ...(loanLines.length ? [{ name: "🤝 Crédits en cours", value: loanLines.join(NL).slice(0, 1000) }] : [])
+            )
+            .setFooter({ text: "After Story • Banque Winchester · relevé des 7 derniers jours" })
+            .setTimestamp();
+    }
+
+    async function sendStatement(id) {
+        const st = ritual.statementOf(id);
+        if (!st || !st.accounts.length) return false;
+        return sendDm(client, id, { embeds: [statementEmbed(st)] });
+    }
+
+    app.get("/api/panel/bank/ritual", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ ritual: ritual.preview() });
+    }));
+
+    app.post("/api/panel/bank/ritual", panelAuth, need("operate"), handle(async (req, res) => {
+        const actor = await actorOf(req);
+        const out = ritual.execute(actor, req.body?.choices || []);
+        const t = out.totals;
+        office.audit(actor, {
+            action: "ritual_run", amount: t.fee + t.interest + t.loan + (t.credit || 0),
+            newValue: `Abonnements ${money(t.fee)} · intérêts versés ${money(t.interest)} · échéances ${money(t.loan)}`,
+            note: `${t.skipped} exonération(s), ${t.failed} refus`
+        });
+        let sent = 0;
+        if (req.body?.statements) {
+            for (const id of ritual.statementTargets()) {
+                if (await sendStatement(id).catch(() => false)) sent++;
+            }
+        }
+        await bankLog(req, {
+            title: "🗓️ Rituel du dimanche validé",
+            fields: [
+                { name: "💳 Abonnements", value: money(t.fee), inline: true },
+                { name: "🐷 Intérêts versés", value: money(t.interest), inline: true },
+                { name: "🤝 Échéances prélevées", value: money(t.loan), inline: true },
+                { name: "📋 Bilan", value: `${t.skipped} exonération(s) · ${t.failed} refus · ${sent} relevé(s) envoyé(s)` }
+            ]
+        });
+        refreshPhone([...new Set(out.results.filter((r) => r.ok && !r.skipped).map((r) => r.clientId))]);
+        res.json({ ok: true, ...out, sent, message: `Rituel validé. ${out.results.filter((r) => r.ok && !r.skipped).length} mouvement(s), ${t.failed} refus${req.body?.statements ? `, ${sent} relevé(s) envoyé(s) en MP` : ""}.` });
+    }));
+
+    app.get("/api/panel/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ statement: ritual.statementOf(targetOf(req)) });
+    }));
+
+    app.post("/api/panel/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
+        const sent = await sendStatement(targetOf(req));
+        res.json({ ok: true, message: sent ? "Relevé envoyé en MP." : "MP fermés ou aucun compte ouvert : relevé non envoyé." });
+    }));
+
+    // Rappel du dimanche soir (19 h, heure de Paris) dans le salon de la banque, une fois par semaine
+    const reminder = setInterval(async () => {
+        try {
+            const now = new Date();
+            const paris = new Date(now.toLocaleString("en-US", { timeZone: "Europe/Paris" }));
+            if (paris.getDay() !== 0 || paris.getHours() < 19) return;
+            const st = ritual.status();
+            if (st.doneThisWeek || ritual.setting("ritual_reminded", null) === st.thisWeek) return;
+            ritual.saveSetting("ritual_reminded", st.thisWeek, "bot");
+            const channelId = client.config?.channels?.bankLogs || client.config?.channels?.logs;
+            const channel = channelId && client.channels?.fetch ? await client.channels.fetch(channelId).catch(() => null) : null;
+            const p = ritual.preview();
+            await channel?.send({ embeds: [new EmbedBuilder().setColor(GOLD).setTitle("🗓️ Le rituel du dimanche est prêt")
+                .setDescription(`Panel › Banque › Dimanche : ${p.lines.length} ligne(s) à valider.
+Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · échéances ${money(p.totals.loan)}.`)
+                .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => {});
+        } catch (error) {
+            console.error("Rappel du rituel :", error);
+        }
+    }, 10 * 60_000);
+    reminder.unref?.();
 
     /* ---------- Formules (Directeur) ---------- */
 

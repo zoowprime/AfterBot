@@ -328,6 +328,15 @@ function applyMovement(target, delta, entry) {
     }
 }
 
+// Livret d'un joueur : intérêts versés, frais… (row = ligne players, mise à jour sur place)
+function applySavingsMovement(row, delta, entry) {
+    const balance = row.savings_balance + delta;
+    if (balance < 0) throw new BankError("Solde du livret insuffisant.");
+    q.setSavings.run(balance, row.discord_id);
+    row.savings_balance = balance;
+    writeTx(row.account_number, "savings", delta, balance, entry);
+}
+
 function writeTx(accountNumber, wallet, amount, balanceAfter, e) {
     q.insertTx.run(
         accountNumber, wallet, e.type, amount, e.label,
@@ -623,6 +632,7 @@ module.exports = {
     newAccountNumber,
     balanceOf,
     applyMovement,
+    applySavingsMovement,
     ceilingError,
     ceilingOf,
     frozenError,
