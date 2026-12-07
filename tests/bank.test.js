@@ -101,7 +101,7 @@ test("reset du téléphone : tout est effacé, comme un nouveau joueur", () => {
     // C : membre d'une entreprise, avec de l'argent, une session et un historique
     const company = bank.getCompanyFor(A).company;
     bank.addMember({ bossId: A, phone: bank.getPlayer(C).phone_number });
-    db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES ('h', ?, ?)").run(C, Date.now() + 60000);
+    db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at, pro_unlocked, imperial_unlocked) VALUES ('h', ?, ?, 1, 1)").run(C, Date.now() + 60000);
     const old = bank.getPlayer(C);
     assert.ok(old.current_balance > 0);
 
@@ -111,7 +111,11 @@ test("reset du téléphone : tout est effacé, comme un nouveau joueur", () => {
     assert.equal(bank.getPlayer(C), null);
     assert.equal(bank.getCompanyFor(C), null);
     assert.equal(bank.getTransactions(old.account_number, "current").length, 0);
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE discord_id = ?").get(C).n, 0);
+    // La connexion Discord (panel) reste ; les espaces déverrouillés par code se referment
+    const kept = db.prepare("SELECT * FROM sessions WHERE discord_id = ?").get(C);
+    assert.ok(kept);
+    assert.equal(kept.pro_unlocked, 0);
+    assert.equal(kept.imperial_unlocked, 0);
     assert.equal(bank.findAccount(old.account_number), null);
 
     // Nouveau /telephone : nouveau compte, 0 $, Buckme verrouillé

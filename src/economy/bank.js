@@ -232,7 +232,11 @@ function resetPlayer(discordId) {
         if (imperial?.account_number) {
             db.prepare("DELETE FROM transactions WHERE account_number = ?").run(imperial.account_number);
         }
-        db.prepare("DELETE FROM sessions WHERE discord_id = ?").run(id);
+        // La connexion Discord (panel) reste valable : sans ligne « players », le téléphone
+        // se verrouille tout seul jusqu'au prochain /telephone. On referme seulement
+        // les espaces déverrouillés par code (Pro, Imperial, banquier, entreprise).
+        db.prepare(`UPDATE sessions SET pro_unlocked = 0, imperial_unlocked = 0, banker_unlocked = 0, company_unlocked = 0
+                    WHERE discord_id = ?`).run(id);
         db.prepare("DELETE FROM players WHERE discord_id = ?").run(id);
         return { player, company };
     });
