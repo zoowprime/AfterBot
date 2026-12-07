@@ -19,6 +19,10 @@
 //   POST /api/panel/staff/players/:id/character/reset     { motif }
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
 //   POST /api/panel/staff/players/:id/company/create      { name }   (entreprise RP, le joueur est patron)
+//   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
+//   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
+//   POST /api/panel/staff/companies/:companyId/hire       { employeeId }
+//   POST /api/panel/staff/companies/:companyId/fire       { employeeId, motif }
 //   POST /api/panel/staff/players/:id/bank/buckme         { open }
 //   POST /api/panel/staff/players/:id/bank/savings        { open }
 //   POST /api/panel/staff/players/:id/bank/move           { credit, amount, reason, account? }
@@ -383,6 +387,124 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             ]
         });
         res.json({ ok: true, message: `« ${created.name} » est créée : le joueur en est le patron.` });
+    }));
+
+    /* ---------- Entreprise RP en détail (Modérateur et + pour voir, Resp. staff et + pour agir) ---------- */
+
+    function companyOf(req) {
+        const c = company.getCompany(Number(req.params.companyId));
+        if (!c) throw fail("Cette entreprise n'existe plus.");
+        return c;
+    }
+
+    app.get("/api/panel/staff/companies/:companyId", panelAuth, need("players"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const stock = company.stockSummary(c.id);
+        const employees = company.getEmployees(c.id);
+        const names = new Map();
+        const nameOf = async (id) => {
+            if (!id) return null;
+            if (!names.has(id)) names.set(id, await targetName(id));
+            return names.get(id);
+        };
+        const logs = company.getLogs(c.id, 50);
+        res.json({
+            id: c.id,
+            name: c.name,
+            boss: { id: c.boss_id, name: await nameOf(c.boss_id) },
+            createdAt: c.created_at,
+            createdBy: c.created_by ? { id: c.created_by, name: await nameOf(c.created_by) } : null,
+            withdrawOpen: Boolean(c.withdraw_open),
+            employees: await Promise.all(employees.map(async (e) => ({
+                id: e.discord_id,
+                name: await nameOf(e.discord_id),
+                hiredAt: e.hired_at,
+                hiredBy: e.hired_by ? await nameOf(e.hired_by) : null
+            }))),
+            maxEmployees: company.MAX_EMPLOYEES,
+            stock: {
+                weight: stock.weight,
+                maxWeight: stock.maxWeight,
+                slots: stock.slots.map((row) => ({
+                    id: row.id,
+                    itemId: row.item_id,
+                    name: row.item.name,
+                    quantity: row.quantity,
+                    cash: Boolean(row.item.cash),
+                    weight: inv.rowWeight(row.item_id, row.quantity),
+                    icon: hasIcon(row.item_id) ? row.item_id : null
+                }))
+            },
+            logs: await Promise.all(logs.map(async (l) => ({
+                id: l.id,
+                action: l.action,
+                actor: await nameOf(l.actor_id),
+                target: await nameOf(l.target_id),
+                item: l.item_id ? getItem(l.item_id)?.name || l.item_id : "",
+                quantity: l.quantity,
+                note: l.note,
+                at: l.at
+            })))
+        });
+    }));
+
+    // Fermer : comme /entreprise fermer (stock perdu, employés licenciés). Le nom doit être retapé.
+    app.post("/api/panel/staff/companies/:companyId/close", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const motif = motifOf(req.body);
+        const typed = String(req.body?.confirmName || "").trim().toLowerCase();
+        if (typed !== c.name.toLowerCase()) throw fail("Recopie exactement le nom de l'entreprise pour confirmer.");
+        const { company: closed, stock, employees } = company.deleteCompany({ companyId: c.id, staffId: req.discordId, reason: motif });
+        const lost = stock.map((row) => `${row.item.emoji || ""} ${row.item.name} x${row.quantity}`.trim()).join("\n").slice(0, 1000) || "Stockage vide";
+        const dm = (text) => ({ embeds: [ui.info("🏢 Entreprise fermée", text)] });
+        await sendDm(client, closed.boss_id, dm(`Le staff a fermé ton entreprise **${closed.name}**.\nMotif : ${motif}`));
+        await Promise.all(employees.map((e) => sendDm(client, e.discord_id,
+            dm(`L'entreprise **${closed.name}** a été fermée par le staff : tu n'y travailles plus.`))));
+        await done(req, {
+            action: "company_close", targetId: closed.boss_id, title: "🗑️ Entreprise fermée",
+            details: `${closed.name} · ${employees.length} employé(s) licencié(s) · ${motif}`,
+            color: ui.COLORS.warning,
+            fields: [
+                { name: "🏢 Entreprise", value: `${closed.name} (#${closed.id})`, inline: true },
+                { name: "👷 Employés licenciés", value: String(employees.length), inline: true },
+                { name: "🗑️ Stock perdu", value: lost, inline: false },
+                { name: "📝 Motif", value: motif, inline: false }
+            ]
+        });
+        res.json({ ok: true, message: `« ${closed.name} » est fermée : stock supprimé, ${employees.length} employé(s) licencié(s).` });
+    }));
+
+    app.post("/api/panel/staff/companies/:companyId/hire", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const employeeId = String(req.body?.employeeId || "");
+        if (!validId(employeeId)) throw fail("Choisis un joueur.");
+        company.staffHire({ companyId: c.id, employeeId, staffId: req.discordId });
+        const who = await targetName(employeeId);
+        await sendDm(client, employeeId, { embeds: [ui.success("🏢 Nouvel emploi", `Le staff t'a ajouté à l'entreprise **${c.name}**. Ouvre \`/mon-entreprise\`.`)] });
+        await done(req, {
+            action: "company_hire", targetId: employeeId, title: "👷 Embauche par le staff", details: c.name,
+            fields: [{ name: "🏢 Entreprise", value: `${c.name} (#${c.id})`, inline: true }]
+        });
+        res.json({ ok: true, message: `${who} travaille maintenant chez « ${c.name} ».` });
+    }));
+
+    app.post("/api/panel/staff/companies/:companyId/fire", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const employeeId = String(req.body?.employeeId || "");
+        if (!validId(employeeId)) throw fail("Choisis un employé.");
+        const motif = motifOf(req.body);
+        company.staffFire({ companyId: c.id, employeeId, staffId: req.discordId, reason: motif });
+        const who = await targetName(employeeId);
+        await sendDm(client, employeeId, { embeds: [ui.info("🏢 Licenciement", `Le staff t'a retiré de l'entreprise **${c.name}**.\nMotif : ${motif}`)] });
+        await done(req, {
+            action: "company_fire", targetId: employeeId, title: "🚪 Licenciement par le staff", details: `${c.name} · ${motif}`,
+            color: ui.COLORS.warning,
+            fields: [
+                { name: "🏢 Entreprise", value: `${c.name} (#${c.id})`, inline: true },
+                { name: "📝 Motif", value: motif, inline: false }
+            ]
+        });
+        res.json({ ok: true, message: `${who} ne travaille plus chez « ${c.name} ».` });
     }));
 
     /* ---------- Banque (Resp. staff et +) ---------- */

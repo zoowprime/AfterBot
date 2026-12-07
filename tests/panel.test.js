@@ -480,3 +480,49 @@ test("staff : créer une entreprise RP, reset perso qui la ferme, reset téléph
     r = await get(player, "/api/panel/me");
     assert.equal(r.status, 200, "toujours connecté au panel");
 });
+
+test("staff : entreprise RP en détail, embauche / licenciement et fermeture depuis le panel", async () => {
+    for (const [id, first] of [["F1", "Finn"], ["F2", "Gus"], ["F3", "Hal"]]) {
+        inv.createCharacter({ discordId: id, firstName: first, lastName: "Lane", nationality: "Américaine", sex: "Homme", birthplace: "Vice City", age: 30, photo: null });
+    }
+    const mod = login("MOD");
+    const resp = login("RESP");
+    const created = company.createCompany({ bossId: "F1", name: "Lane Garage", staffId: "RESP" });
+    db.prepare("INSERT INTO rp_company_stock (company_id, item_id, quantity) VALUES (?, 'pain', 4)").run(created.id);
+    const url = `/api/panel/staff/companies/${created.id}`;
+
+    // Consultation : Modérateur et +
+    let r = await get(mod, url);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.name, "Lane Garage");
+    assert.equal(r.body.boss.name, "Finn Lane");
+    assert.equal(r.body.stock.slots[0].quantity, 4);
+    assert.equal(r.body.stock.weight, 1000);
+    assert.ok(r.body.logs.some((l) => l.action === "create"));
+    assert.equal((await get(mod, "/api/panel/staff/companies/99999")).status, 400);
+
+    // Embauche / licenciement : Resp. staff et +
+    assert.equal((await post(mod, `${url}/hire`, { employeeId: "F2" })).status, 403);
+    r = await post(resp, `${url}/hire`, { employeeId: "F2" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal((await post(resp, `${url}/hire`, { employeeId: "F2" })).status, 400, "déjà employé");
+    assert.equal((await post(resp, `${url}/hire`, { employeeId: "F1" })).status, 400, "le patron");
+    await post(resp, `${url}/hire`, { employeeId: "F3" });
+    assert.equal((await get(mod, url)).body.employees.length, 2);
+    assert.equal((await post(resp, `${url}/fire`, { employeeId: "F3" })).status, 400, "motif obligatoire");
+    r = await post(resp, `${url}/fire`, { employeeId: "F3", motif: "absences" });
+    assert.equal(r.status, 200);
+    assert.equal(company.membershipOf("F3"), null);
+
+    // Fermeture : nom recopié + motif, stock supprimé, employés licenciés
+    assert.equal((await post(mod, `${url}/close`, { motif: "x", confirmName: "Lane Garage" })).status, 403);
+    assert.equal((await post(resp, `${url}/close`, { motif: "inactive", confirmName: "Lane" })).status, 400, "mauvais nom");
+    assert.equal((await post(resp, `${url}/close`, { confirmName: "lane garage" })).status, 400, "motif obligatoire");
+    r = await post(resp, `${url}/close`, { motif: "inactive", confirmName: "lane garage" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.match(r.body.message, /1 employé/);
+    assert.equal(company.getCompany(created.id), undefined);
+    assert.equal(company.membershipOf("F1"), null);
+    assert.equal(company.membershipOf("F2"), null);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM rp_company_stock WHERE company_id = ?").get(created.id).n, 0);
+});

@@ -240,6 +240,42 @@ function changeBoss({ companyId, newBossId, staffId, keepOldBoss = true }) {
     });
 }
 
+// Staff : embaucher / licencier dans une entreprise (mêmes règles que le patron)
+function staffHire({ companyId, employeeId, staffId }) {
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        if (String(employeeId) === company.boss_id) throw new CompanyError("Ce joueur est déjà le patron de cette entreprise.");
+        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        const current = membershipOf(employeeId);
+        if (current) {
+            throw new CompanyError(current.company.id === company.id
+                ? "Ce joueur travaille déjà dans cette entreprise."
+                : `Ce joueur fait déjà partie de **${current.company.name}**.`);
+        }
+        if (getEmployees(company.id).length >= MAX_EMPLOYEES) {
+            throw new CompanyError(`Cette entreprise a déjà ${MAX_EMPLOYEES} employés (maximum).`);
+        }
+        db.prepare("INSERT INTO rp_company_members (discord_id, company_id, hired_at, hired_by) VALUES (?, ?, ?, ?)")
+            .run(String(employeeId), company.id, Date.now(), String(staffId || ""));
+        log(company.id, "hire", { actorId: staffId, targetId: employeeId, note: "par le staff" });
+        return { company };
+    });
+}
+
+function staffFire({ companyId, employeeId, staffId, reason }) {
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        const member = db.prepare("SELECT * FROM rp_company_members WHERE discord_id = ? AND company_id = ?")
+            .get(String(employeeId), company.id);
+        if (!member) throw new CompanyError("Ce joueur ne travaille pas dans cette entreprise.");
+        db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(employeeId));
+        log(company.id, "fire", { actorId: staffId, targetId: employeeId, note: reason || "" });
+        return { company, member };
+    });
+}
+
 // ---------- Patron ----------
 
 function hire({ bossId, employeeId }) {
@@ -370,6 +406,8 @@ function destroy({ bossId, stockId, quantity }) {
 }
 
 module.exports = {
+    staffHire,
+    staffFire,
     resetCharacter,
     CompanyError,
     MAX_WEIGHT,
