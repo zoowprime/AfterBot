@@ -9,6 +9,7 @@
 
 const crypto = require("crypto");
 const { db, transaction } = require("../database/db");
+const plans = require("./bankPlans");
 
 // ---------- Règles du jeu (en dollars) ----------
 const CURRENT_CEILING = 500_000;      // plafond compte courant Buckme
@@ -265,21 +266,34 @@ function setSavingsUnlocked(discordId, unlocked) {
     return getPlayer(discordId);
 }
 
-function roomLeft(target) {
+// Plafond du compte (centimes) selon la formule : réglé par le Directeur dans le panel
+function ceilingOf(target) {
     // Banque privée Imperial : pas de plafond de compte
     if (target.kind === "imperial" || target.kind === "imperial_company") return Infinity;
-    return target.kind === "player"
-        ? CURRENT_CEILING * 100 - target.row.current_balance
-        : COMPANY_CEILING * 100 - target.row.balance;
+    return target.kind === "player" ? plans.ceilingCents(target.row.bank_plan) : plans.ceilingCents("pro");
+}
+
+function roomLeft(target) {
+    return ceilingOf(target) - balanceOf(target);
 }
 
 function ceilingError(target, amountCents) {
     const left = roomLeft(target);
     if (amountCents <= left) return null;
-    const ceiling = target.kind === "player" ? CURRENT_CEILING : COMPANY_CEILING;
+    const ceiling = ceilingOf(target);
     return left > 0
-        ? `Plafond de ${formatMoney(ceiling * 100)} : ce compte ne peut plus recevoir que ${formatMoney(left)}.`
-        : `Ce compte a atteint son plafond de ${formatMoney(ceiling * 100)}.`;
+        ? `Plafond de ${formatMoney(ceiling)} : ce compte ne peut plus recevoir que ${formatMoney(left)}.`
+        : `Ce compte a atteint son plafond de ${formatMoney(ceiling)}.`;
+}
+
+// Compte gelé par la banque : plus rien ne sort (l'argent peut encore arriver)
+function frozenError(target) {
+    if ((target.kind === "player" || target.kind === "company") && target.row.frozen_at) {
+        return target.kind === "company"
+            ? "Le compte de l'entreprise est gelé par la banque : aucune opération sortante possible."
+            : "Ce compte est gelé par la banque : aucune opération sortante possible.";
+    }
+    return null;
 }
 
 // Écrit le nouveau solde d'un compte + la ligne d'historique
@@ -383,6 +397,8 @@ function cashMovement({ discordId, amountCents, withdraw, account = "buckme" }) 
         throw new BankError("Ton accès Buck Me Imperial n'est pas actif.");
     }
     if (withdraw) {
+        const frozen = frozenError(target);
+        if (frozen) throw new BankError(frozen);
         const balance = balanceOf(target);
         if (amountCents > balance) {
             throw new BankError(`Solde insuffisant (${formatMoney(balance)} sur ${account === "pro" ? "le compte de l'entreprise" : "ton compte"}).`);
@@ -430,6 +446,8 @@ function transfer({ discordId, fromCompany = false, fromImperial = false, toAcco
             source = { kind: "player", row: me, name: fullName(me) };
         }
 
+        const frozen = frozenError(source);
+        if (frozen) throw new BankError(frozen);
         if (to === source.row.account_number) {
             throw new BankError("Vous ne pouvez pas vous faire un virement à vous-même.");
         }
@@ -482,7 +500,15 @@ function depositToSavings({ discordId, amountCents }) {
         const me = requirePlayer(discordId);
         if (!me.buckme_unlocked) throw new BankError("Votre compte Buckme est verrouillé.");
         if (!me.savings_unlocked) throw new BankError("Votre compte épargne est verrouillé.");
+        if (me.frozen_at) throw new BankError("Votre compte est gelé par la banque.");
         if (amountCents > me.current_balance) throw new BankError("Solde insuffisant.");
+        const savingsMax = plans.savingsCeilingCents(me.bank_plan);
+        if (me.savings_balance + amountCents > savingsMax) {
+            const left = Math.max(0, savingsMax - me.savings_balance);
+            throw new BankError(left > 0
+                ? `Plafond du livret : ${formatMoney(savingsMax)}. Vous pouvez encore y placer ${formatMoney(left)}.`
+                : `Votre livret a atteint son plafond de ${formatMoney(savingsMax)}.`);
+        }
 
         const current = me.current_balance - amountCents;
         const savings = me.savings_balance + amountCents;
@@ -591,6 +617,8 @@ module.exports = {
     balanceOf,
     applyMovement,
     ceilingError,
+    ceilingOf,
+    frozenError,
     checkAmount,
     cleanNote,
     getTransactions,

@@ -30,6 +30,8 @@ const config = {
 
     channels: {
         logs: process.env.CHANNEL_LOGS_ID,
+        // Salon des logs de la Banque Winchester (sinon : salon de logs staff)
+        bankLogs: process.env.CHANNEL_BANK_LOGS_ID,
         tickets: process.env.CHANNEL_TICKETS_ID
     },
 

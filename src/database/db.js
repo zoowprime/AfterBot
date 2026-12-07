@@ -372,6 +372,59 @@ if (!sessionColumns.includes("company_unlocked")) {
     db.exec("ALTER TABLE sessions ADD COLUMN company_unlocked INTEGER NOT NULL DEFAULT 0");
 }
 
+// ---------- Catégorie Banque du panel (Banque Winchester) ----------
+// players.bank_plan : formule du compte Buck Me du joueur ('buckme' | 'premium').
+//   La formule Impérial = un accès Buck Me Imperial actif (imperial_clients).
+// players/companies.frozen_at : compte gelé (mandat judiciaire RP, impayé critique…).
+//   Gelé = plus rien ne sort (virements, retraits ATM, épargne). L'argent peut encore arriver.
+// imperial_bankers.bank_role : rang du banquier dans le panel
+//   (conseiller < senior < directeur). Les anciens banquiers deviennent « senior ».
+// bank_settings : réglages des formules modifiables par le Directeur (JSON).
+// bank_audit : journal de chaque action faite dans la catégorie Banque (jamais effacé).
+if (!playerColumns.includes("bank_plan")) {
+    db.exec(`
+        ALTER TABLE players ADD COLUMN bank_plan TEXT NOT NULL DEFAULT 'buckme';
+        ALTER TABLE players ADD COLUMN frozen_at INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE players ADD COLUMN frozen_reason TEXT NOT NULL DEFAULT '';
+    `);
+}
+const companyColumns = db.prepare("PRAGMA table_info(companies)").all().map((c) => c.name);
+if (!companyColumns.includes("frozen_at")) {
+    db.exec(`
+        ALTER TABLE companies ADD COLUMN frozen_at INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE companies ADD COLUMN frozen_reason TEXT NOT NULL DEFAULT '';
+    `);
+}
+const bankerColumns = db.prepare("PRAGMA table_info(imperial_bankers)").all().map((c) => c.name);
+if (!bankerColumns.includes("bank_role")) {
+    db.exec("ALTER TABLE imperial_bankers ADD COLUMN bank_role TEXT NOT NULL DEFAULT 'senior'");
+}
+db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_settings (
+        key         TEXT PRIMARY KEY,
+        value       TEXT NOT NULL,
+        updated_at  INTEGER NOT NULL,
+        updated_by  TEXT NOT NULL DEFAULT ''
+    );
+
+    CREATE TABLE IF NOT EXISTS bank_audit (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        at             INTEGER NOT NULL,
+        actor_id       TEXT NOT NULL,
+        actor_name     TEXT NOT NULL DEFAULT '',
+        actor_role     TEXT NOT NULL DEFAULT '',
+        action         TEXT NOT NULL,
+        target_id      TEXT NOT NULL DEFAULT '',
+        target_name    TEXT NOT NULL DEFAULT '',
+        account_number TEXT NOT NULL DEFAULT '',
+        amount         INTEGER NOT NULL DEFAULT 0,
+        old_value      TEXT NOT NULL DEFAULT '',
+        new_value      TEXT NOT NULL DEFAULT '',
+        note           TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_audit_target ON bank_audit(target_id, id DESC);
+`);
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

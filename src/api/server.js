@@ -33,6 +33,7 @@ const { registerSnapRoutes } = require("../phone/snapmatic");
 const { registerPanelRoutes } = require("./panelRoutes");
 const { createDirectory } = require("./panelAccess");
 const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
+const { registerPanelBankRoutes } = require("./panelBankRoutes");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -646,6 +647,7 @@ function createApiServer(client) {
     // Panel After Story (même connexion que le téléphone)
     registerPanelRoutes(app, { panelAuth, handle, client, directory });
     registerPanelStaffRoutes(app, { panelAuth, client, directory });
+    registerPanelBankRoutes(app, { panelAuth, client, directory });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));

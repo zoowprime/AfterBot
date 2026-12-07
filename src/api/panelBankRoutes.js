@@ -1,0 +1,344 @@
+// =========================================
+// PANEL : CATÉGORIE BANQUE (Banque Winchester)
+// -----------------------------------------
+// Toutes les anciennes commandes de banquier deviennent des outils du panel.
+// Accès revérifié à CHAQUE appel (bankOffice.accessOf) :
+//   Resp. staff / Admin = Directeur d'office ; sinon banquier nommé par le staff.
+//   GET  /api/panel/bank/overview                 tableau de bord
+//   GET  /api/panel/bank/clients?q=&filter=       une ligne par client
+//   GET  /api/panel/bank/clients/:id              fiche client (tous ses comptes)
+//   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial
+//   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
+//   GET  /api/panel/bank/bankers                  banquiers ; POST (ajout, rang, retrait, code) = staff
+//   GET  /api/panel/bank/audit?target=&before=    journal de la banque
+// Les codes (Impérial, Pro, banquier) partent en MP ; montrés au banquier seulement si les MP sont fermés.
+// =========================================
+
+const { EmbedBuilder } = require("discord.js");
+const bank = require("../economy/bank");
+const plans = require("../economy/bankPlans");
+const office = require("../economy/bankOffice");
+const inv = require("../inventory/inventory");
+const ui = require("../utils/embeds");
+const live = require("./live");
+const { sendDm, userOf } = require("./panelLog");
+
+const GOLD = 0xC9A45C;
+const validId = (id) => /^[A-Za-z0-9_]{1,32}$/.test(String(id));
+const spaced = (n) => String(n || "").replace(/(\d{4})(\d{3})(\d{3})/, "$1 $2 $3");
+const money = (cents) => bank.formatMoney(cents);
+
+const fail = (message) => new bank.BankError(message);
+
+function amountOf(value) {
+    const amount = Number(String(value ?? "").replace(/\s/g, "").replace(",", "."));
+    if (!Number.isFinite(amount) || amount <= 0) throw fail("Montant invalide.");
+    return Math.round(amount * 100);
+}
+
+function txOut(t) {
+    return {
+        id: t.id, type: t.type, amount: t.amount, label: t.label, note: t.note,
+        by: t.by_name, balanceAfter: t.balance_after, at: t.at
+    };
+}
+
+function auditOut(a) {
+    return {
+        id: a.id, at: a.at, actor: a.actor_name, actorRole: a.actor_role, action: a.action,
+        targetId: a.target_id || null, targetName: a.target_name, account: a.account_number,
+        amount: a.amount, oldValue: a.old_value, newValue: a.new_value, note: a.note
+    };
+}
+
+function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
+    // Rang minimum pour une route : view | operate | plans | bankers
+    const need = (perm) => (req, res, next) => {
+        const access = office.accessOf(req.discordId, req.grade);
+        if (!access) return res.status(403).json({ error: "Tu n'as pas accès à la banque.", code: "forbidden" });
+        if (!access.can[perm]) return res.status(403).json({ error: "Ton rang à la banque ne permet pas cette action.", code: "forbidden" });
+        req.bankAccess = access;
+        next();
+    };
+
+    const handle = (fn) => async (req, res) => {
+        try {
+            await fn(req, res);
+        } catch (error) {
+            if (error instanceof bank.BankError || error instanceof plans.PlanError) {
+                return res.status(400).json({ error: error.message });
+            }
+            console.error("❌ Erreur banque panel :", error);
+            res.status(500).json({ error: "Erreur du serveur, réessaie." });
+        }
+    };
+
+    // Celui qui agit : nom RP s'il en a un, sinon pseudo Discord
+    async function actorOf(req) {
+        const character = inv.getCharacter(req.discordId);
+        let name = character ? inv.fullName(character) : req.player ? bank.fullName(req.player) : "";
+        if (!name) {
+            const m = await directory.member(req.discordId).catch(() => null);
+            name = m?.displayName || m?.username || req.discordId;
+        }
+        return { id: req.discordId, name, access: req.bankAccess };
+    }
+
+    function targetOf(req) {
+        const id = String(req.params.id);
+        if (!validId(id)) throw fail("Joueur introuvable.");
+        return id;
+    }
+
+    // Log dans le salon de la banque (CHANNEL_BANK_LOGS_ID), sinon dans les logs staff
+    async function bankLog(req, { title, targetId = null, fields = [], color = GOLD }) {
+        try {
+            const channelId = client.config?.channels?.bankLogs || client.config?.channels?.logs;
+            if (!channelId || !client.channels?.fetch) return;
+            const member = targetId ? await userOf(client, targetId) : null;
+            const staff = await userOf(client, req.discordId);
+            const embed = ui.logEmbed({
+                title, color, member, staff,
+                fields: [...fields, { name: "🏦 Rang", value: req.bankAccess?.label || "—", inline: true }, { name: "🖥️ Depuis", value: "Panel · Banque", inline: true }]
+            });
+            const channel = await client.channels.fetch(channelId).catch(() => null);
+            await channel?.send({ embeds: [embed] }).catch(() => {});
+        } catch (error) {
+            console.error("Log banque impossible :", error);
+        }
+    }
+
+    // Code d'accès envoyé en MP. Renvoie true si le MP est parti.
+    function sendCode(discordId, { title, app: appName, fields = [], code }) {
+        const embed = new EmbedBuilder()
+            .setColor(GOLD)
+            .setTitle(title)
+            .setDescription(`Ouvre **${appName}** sur ton téléphone et tape ce code. Ne le partage avec personne.`)
+            .addFields(...fields, { name: "🔑 Code d'accès", value: `||${code}||`, inline: false })
+            .setFooter({ text: "After Story • Banque Winchester" })
+            .setTimestamp();
+        return sendDm(client, discordId, { embeds: [embed] });
+    }
+
+    const refreshPhone = (ids) => live.emit([].concat(ids).filter(Boolean), "bank", {});
+
+    /* ---------- Lecture ---------- */
+
+    app.get("/api/panel/bank/overview", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ access: req.bankAccess, overview: office.overview() });
+    }));
+
+    app.get("/api/panel/bank/clients", panelAuth, need("view"), handle(async (req, res) => {
+        const clients = office.listClients({ query: String(req.query.q || ""), filter: String(req.query.filter || "all") });
+        res.json({ clients: clients.slice(0, 300), total: clients.length });
+    }));
+
+    app.get("/api/panel/bank/clients/:id", panelAuth, need("view"), handle(async (req, res) => {
+        const file = office.clientFile(targetOf(req));
+        const m = await directory.member(file.id).catch(() => null);
+        res.json({
+            client: {
+                ...file,
+                discord: m ? { username: m.username, displayName: m.displayName, avatar: m.avatar } : null,
+                self: file.id === req.discordId,
+                transactions: {
+                    current: file.transactions.current.map(txOut),
+                    savings: file.transactions.savings.map(txOut)
+                },
+                proLink: file.proLink ? { ...file.proLink, transactions: file.proLink.transactions.map(txOut) } : null,
+                imperialFile: file.imperialFile ? { ...file.imperialFile, transactions: file.imperialFile.transactions.map(txOut) } : null,
+                audit: file.audit.map(auditOut)
+            }
+        });
+    }));
+
+    app.get("/api/panel/bank/plans", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ plans: plans.getPlans(), order: plans.ALL });
+    }));
+
+    app.get("/api/panel/bank/audit", panelAuth, need("view"), handle(async (req, res) => {
+        const target = String(req.query.target || "");
+        if (target && !validId(target)) throw fail("Joueur introuvable.");
+        const rows = office.listAudit({ targetId: target, before: req.query.before, limit: 60 });
+        res.json({ entries: rows.map(auditOut), next: rows.length === 60 ? rows[rows.length - 1].id : null });
+    }));
+
+    app.get("/api/panel/bank/bankers", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ bankers: office.listBankers(), roles: office.ROLES.map((r) => ({ id: r, label: office.ROLE_LABELS[r] })) });
+    }));
+
+    // Joueurs ayant un téléphone (pour choisir un nouveau banquier)
+    app.get("/api/panel/bank/players", panelAuth, need("view"), handle(async (req, res) => {
+        const players = office.listClients({ query: String(req.query.q || "") }).slice(0, 40);
+        res.json({
+            players: players.map((c) => ({ id: c.id, rpName: c.name, displayName: c.phone, username: null, avatar: null }))
+        });
+    }));
+
+    /* ---------- Opérations sur un client (Banquier senior et +) ---------- */
+
+    const ops = {
+        open: async (req, id) => {
+            const plan = String(req.body?.plan || "buckme");
+            const p = office.openAccount(await actorOf(req), { discordId: id, plan, note: req.body?.note });
+            await bankLog(req, {
+                title: "🔓 Ouverture de compte", targetId: id,
+                fields: [
+                    { name: "🪪 Client", value: bank.fullName(p), inline: true },
+                    { name: "💳 Formule", value: plans.getPlan(plan).label, inline: true },
+                    { name: "🏦 Compte", value: spaced(p.account_number), inline: true }
+                ]
+            });
+            refreshPhone(id);
+            return { message: `Compte ${plans.getPlan(plan).label} ouvert.` };
+        },
+        close: async (req, id) => {
+            const p = office.closeAccount(await actorOf(req), { discordId: id, note: req.body?.note });
+            await bankLog(req, { title: "🔒 Clôture de compte", targetId: id, fields: [{ name: "🪪 Client", value: bank.fullName(p), inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }] });
+            refreshPhone(id);
+            return { message: "Compte clôturé." };
+        },
+        savings: async (req, id) => {
+            const open = Boolean(req.body?.open);
+            const p = office.setSavings(await actorOf(req), { discordId: id, open, note: req.body?.note });
+            await bankLog(req, { title: open ? "🐷 Livret ouvert" : "🔒 Livret verrouillé", targetId: id, fields: [{ name: "🪪 Client", value: bank.fullName(p), inline: true }] });
+            refreshPhone(id);
+            return { message: open ? "Livret ouvert." : "Livret verrouillé." };
+        },
+        plan: async (req, id) => {
+            const plan = String(req.body?.plan || "");
+            const { player: p, warning } = office.setPlan(await actorOf(req), { discordId: id, plan, note: req.body?.note });
+            await bankLog(req, { title: "💳 Changement de formule", targetId: id, fields: [{ name: "🪪 Client", value: bank.fullName(p), inline: true }, { name: "💳 Nouvelle formule", value: plans.getPlan(plan).label, inline: true }] });
+            refreshPhone(id);
+            return { message: `Formule changée : ${plans.getPlan(plan).label}.${warning ? ` ${warning}` : ""}` };
+        },
+        freeze: async (req, id) => {
+            const frozen = Boolean(req.body?.frozen);
+            const kind = req.body?.kind === "company" ? "company" : "player";
+            const { name } = office.setFrozen(await actorOf(req), { discordId: id, kind, frozen, note: req.body?.note });
+            await bankLog(req, {
+                title: frozen ? "🧊 Compte gelé" : "🔥 Compte dégelé", targetId: id, color: frozen ? 0x3498DB : GOLD,
+                fields: [{ name: kind === "company" ? "🏢 Entreprise" : "🪪 Client", value: name, inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }]
+            });
+            refreshPhone(id);
+            return { message: frozen ? `Compte de ${name} gelé : plus rien ne sort.` : `Compte de ${name} dégelé.` };
+        },
+        move: async (req, id) => {
+            const credit = Boolean(req.body?.credit);
+            const cents = amountOf(req.body?.amount);
+            const account = ["current", "pro", "imperial"].includes(req.body?.account) ? req.body.account : "current";
+            const target = office.moveMoney(await actorOf(req), { discordId: id, account, credit, amountCents: cents, note: req.body?.note });
+            const balance = bank.balanceOf(target);
+            await bankLog(req, {
+                title: credit ? "💰 Crédit manuel" : "💸 Débit manuel", targetId: id,
+                fields: [
+                    { name: "🏦 Compte", value: `${target.name} · ${spaced(target.row.account_number)}`, inline: false },
+                    { name: credit ? "💰 Crédité" : "💸 Débité", value: `**${money(cents)}**`, inline: true },
+                    { name: "📊 Nouveau solde", value: money(balance), inline: true },
+                    { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }
+                ]
+            });
+            refreshPhone(id);
+            return { message: `${credit ? "Crédit" : "Débit"} de ${money(cents)} effectué. Nouveau solde : ${money(balance)}.` };
+        },
+        pro: async (req, id) => {
+            const { company, code } = office.createPro(await actorOf(req), { discordId: id, name: req.body?.name });
+            const sent = await sendCode(id, {
+                title: "🏢 Ton compte Buck Me Pro est ouvert", app: "Buckme Pro", code,
+                fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }, { name: "🏦 Compte", value: spaced(company.account_number), inline: true }]
+            });
+            await bankLog(req, { title: "🏢 Compte Buck Me Pro ouvert", targetId: id, fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }] });
+            refreshPhone(id);
+            return { message: sent ? "Compte Pro créé. Code envoyé en MP au patron." : "Compte Pro créé. MP fermés : donne-lui ce code en privé.", code: sent ? null : code };
+        },
+        "pro-code": async (req, id) => {
+            const { company, code } = office.newProCode(await actorOf(req), { discordId: id });
+            const sent = await sendCode(id, { title: "🔑 Nouveau code Buck Me Pro", app: "Buckme Pro", code, fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }] });
+            await bankLog(req, { title: "🔑 Nouveau code Buck Me Pro", targetId: id, fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }] });
+            return { message: sent ? "Nouveau code envoyé en MP. L'ancien ne marche plus." : "Nouveau code généré. MP fermés : donne-lui ce code en privé.", code: sent ? null : code };
+        },
+        imperial: async (req, id) => {
+            const action = String(req.body?.action || "");
+            if (!["activate", "suspend", "reactivate", "revoke", "new_code"].includes(action)) throw fail("Action inconnue.");
+            const result = office.imperialAction(await actorOf(req), { discordId: id, action, note: req.body?.note });
+            let sent = true;
+            if (result.code) {
+                sent = await sendCode(id, {
+                    title: action === "activate" ? "👑 Bienvenue chez Buck Me Impérial" : "🔑 Nouveau code Buck Me Impérial",
+                    app: "Buck Me Imperial", code: result.code,
+                    fields: [{ name: "🏦 Compte", value: spaced(result.client.account_number), inline: true }]
+                });
+            }
+            const labels = { activate: "👑 Formule Impérial activée", suspend: "⏸️ Impérial suspendu", reactivate: "▶️ Impérial réactivé", revoke: "⛔ Impérial révoqué", new_code: "🔑 Nouveau code Impérial" };
+            await bankLog(req, { title: labels[action], targetId: id, fields: [{ name: "🪪 Client", value: bank.fullName(result.player), inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }] });
+            live.emit(id, "imperial", {});
+            refreshPhone(id);
+            const done = { activate: "Formule Impérial activée.", suspend: "Accès Impérial suspendu.", reactivate: "Accès Impérial réactivé.", revoke: "Accès Impérial révoqué définitivement.", new_code: "Nouveau code Impérial créé." }[action];
+            if (!result.code) return { message: done };
+            return { message: sent ? `${done} Code envoyé en MP.` : `${done} MP fermés : donne-lui ce code en privé.`, code: sent ? null : result.code };
+        }
+    };
+
+    app.post("/api/panel/bank/clients/:id/:action", panelAuth, need("operate"), handle(async (req, res) => {
+        const op = ops[req.params.action];
+        if (!op) return res.status(404).json({ error: "Action inconnue." });
+        const out = await op(req, targetOf(req));
+        res.json({ ok: true, ...out });
+    }));
+
+    /* ---------- Formules (Directeur) ---------- */
+
+    app.post("/api/panel/bank/plans/:plan", panelAuth, need("plans"), handle(async (req, res) => {
+        const plan = office.updatePlan(await actorOf(req), { plan: String(req.params.plan), changes: req.body?.changes || {} });
+        await bankLog(req, { title: "⚙️ Formule modifiée", fields: [{ name: "💳 Formule", value: plan.label, inline: true }] });
+        res.json({ ok: true, message: `${plan.label} enregistrée.`, plan });
+    }));
+
+    app.post("/api/panel/bank/plans/:plan/reset", panelAuth, need("plans"), handle(async (req, res) => {
+        const plan = office.resetPlan(await actorOf(req), { plan: String(req.params.plan) });
+        await bankLog(req, { title: "↩️ Formule remise par défaut", fields: [{ name: "💳 Formule", value: plan.label, inline: true }] });
+        res.json({ ok: true, message: `${plan.label} remise aux chiffres de départ.`, plan });
+    }));
+
+    /* ---------- Banquiers (staff seulement) ---------- */
+
+    async function sendBankerCode(id, code, title) {
+        return sendCode(id, { title, app: "Buck Me Imperial (Espace banquier)", code });
+    }
+
+    app.post("/api/panel/bank/bankers", panelAuth, need("bankers"), handle(async (req, res) => {
+        const id = String(req.body?.id || "");
+        if (!validId(id)) throw fail("Joueur introuvable.");
+        const role = String(req.body?.role || "conseiller");
+        const { player, code } = office.addBanker(await actorOf(req), { discordId: id, role, note: req.body?.note });
+        const sent = await sendBankerCode(id, code, "🏦 Tu rejoins la Banque Winchester");
+        await bankLog(req, { title: "🏦 Banquier ajouté", targetId: id, fields: [{ name: "🪪 Banquier", value: bank.fullName(player), inline: true }, { name: "🎖️ Rang", value: office.ROLE_LABELS[role], inline: true }] });
+        res.json({ ok: true, message: sent ? `${bank.fullName(player)} a accès à la banque. Son code banquier lui a été envoyé en MP.` : `${bank.fullName(player)} a accès à la banque. MP fermés : donne-lui ce code banquier en privé.`, code: sent ? null : code });
+    }));
+
+    app.post("/api/panel/bank/bankers/:id/role", panelAuth, need("bankers"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const role = String(req.body?.role || "");
+        const p = office.setBankerRole(await actorOf(req), { discordId: id, role });
+        await bankLog(req, { title: "🎖️ Rang de banquier changé", targetId: id, fields: [{ name: "🪪 Banquier", value: bank.fullName(p), inline: true }, { name: "🎖️ Rang", value: office.ROLE_LABELS[role], inline: true }] });
+        res.json({ ok: true, message: `${bank.fullName(p)} est maintenant ${office.ROLE_LABELS[role]}.` });
+    }));
+
+    app.post("/api/panel/bank/bankers/:id/remove", panelAuth, need("bankers"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const { player } = office.removeBanker(await actorOf(req), { discordId: id, note: req.body?.note });
+        await bankLog(req, { title: "🚪 Banquier retiré", targetId: id, color: 0xE74C3C, fields: [{ name: "🪪 Banquier", value: bank.fullName(player), inline: true }] });
+        live.emit(id, "imperialBanker", {});
+        res.json({ ok: true, message: `${bank.fullName(player)} n'a plus accès à la banque.` });
+    }));
+
+    app.post("/api/panel/bank/bankers/:id/code", panelAuth, need("bankers"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const { player, code } = office.newBankerCode(await actorOf(req), { discordId: id });
+        const sent = await sendBankerCode(id, code, "🔑 Nouveau code banquier");
+        await bankLog(req, { title: "🔑 Nouveau code banquier", targetId: id, fields: [{ name: "🪪 Banquier", value: bank.fullName(player), inline: true }] });
+        res.json({ ok: true, message: sent ? "Nouveau code envoyé en MP." : "MP fermés : donne-lui ce code en privé.", code: sent ? null : code });
+    }));
+}
+
+module.exports = { registerPanelBankRoutes };
