@@ -1,0 +1,453 @@
+// =========================================
+// PANEL AFTER STORY
+// -----------------------------------------
+// Connexion Discord + rôle whitelist (panelAuth, voir panelAccess.js).
+// Ne recopie aucune règle : tout vient de bank.js, inventory.js, company.js
+// et characterService.js (le même code que /personnage).
+//   GET  /api/panel/me                  personnage, téléphone, compte Buckme, entreprise
+//   GET  /api/panel/inventory           cases, poids, liquide
+//   GET  /api/panel/icons/:id           icône d'un objet (assets/inventory/icons/<id>.png)
+//   GET  /api/panel/documents/:kind     carte d'identité / permis du joueur (WebP)
+//   POST /api/panel/character/preview   aperçu des papiers (rien n'est enregistré)
+//   POST /api/panel/character           création du personnage (une seule fois)
+//   GET  /api/panel/players?q=          joueurs à qui donner (whitelist + personnage)
+//   POST /api/panel/inventory/give      { slotId, quantity, toId }  (MP au receveur)
+//   POST /api/panel/inventory/drop      { slotId, quantity }        (récupérable 10 min)
+//   POST /api/panel/inventory/use       { slotId }                  (nourriture, boissons…)
+//   POST /api/panel/inventory/recover   { dropId }
+//   POST /api/panel/inventory/show      { slotId, toId }            (papiers montrés, voir panelShows.js)
+//   GET  /api/panel/shown               papiers qu'on me montre (+ /:id/image, /:id/dismiss)
+// =========================================
+
+const fs = require("fs");
+const path = require("path");
+const bank = require("../economy/bank");
+const inv = require("../inventory/inventory");
+const company = require("../company/company");
+const characters = require("../inventory/characterService");
+const { renderDocument } = require("../inventory/render");
+const { getItem, categoryOf } = require("../inventory/catalogue");
+const ui = require("../utils/embeds");
+const { GRADE_LABELS, permissionsOf } = require("./panelAccess");
+const { db } = require("../database/db");
+const { sendLog, sendDm } = require("./panelLog");
+const panelShows = require("./panelShows");
+
+const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
+const DOCUMENTS = ["carte_identite", "permis"];
+
+// Une icône existe-t-elle pour cet objet ? (le panel affiche le nom sinon)
+const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
+
+// Description affichée dans le panel : celle du catalogue si elle existe,
+// sinon une phrase tirée de la catégorie et de l'usage de l'objet
+function describe(item) {
+    if (item.description) return item.description;
+    if (item.cash) return "Argent liquide. Ne pèse rien jusqu'à 2 500 $, puis 0,1 kg par tranche de 1 000 $.";
+    if (item.document) return "Papiers officiels de ton personnage. Ils se montrent, mais ne se donnent pas et ne se jettent pas.";
+    const category = categoryOf(item).name;
+    const use = item.use?.kind === "consume"
+        ? `Se consomme avec « Utiliser » (1 unité).`
+        : "";
+    const stack = item.stackable ? "S'empile dans une seule case." : "Prend une case par objet.";
+    return `${category}. ${use ? `${use} ` : ""}${stack}`;
+}
+
+function characterOut(c) {
+    if (!c) return null;
+    return {
+        firstName: c.first_name,
+        lastName: c.last_name,
+        fullName: inv.fullName(c),
+        sex: c.sex,
+        age: c.age,
+        nationality: c.nationality,
+        birthplace: c.birthplace,
+        createdAt: c.created_at
+    };
+}
+
+// grade : grade staff lu sur Discord (null pour un joueur)
+function panelMe(discordId, player, grade = null) {
+    const link = company.membershipOf(discordId);
+    const unlocked = Boolean(player?.buckme_unlocked);
+    return {
+        // null = pas encore de personnage (création dans le panel ou /personnage)
+        character: characterOut(inv.getCharacter(discordId)),
+        // null = pas encore de téléphone (/telephone sur Discord)
+        phone: player ? player.phone_number : null,
+        // Compte Buckme : null sans téléphone ; soldes seulement si le banquier l'a ouvert
+        account: player
+            ? {
+                number: player.account_number,
+                holder: bank.fullName(player),
+                unlocked,
+                currentBalance: unlocked ? player.current_balance : null,
+                savingsBalance: unlocked ? player.savings_balance : null
+            }
+            : null,
+        // Entreprise RP (/entreprise) : null si le joueur n'en fait pas partie
+        company: link ? { id: link.company.id, name: link.company.name, role: link.role } : null,
+        cash: inv.countOf(discordId, "argent"),
+        // Règles de création (le formulaire du panel suit les mêmes limites que /personnage)
+        characterRules: { limits: characters.LIMITS, sexes: characters.SEXES, photoMax: characters.PHOTO_MAX },
+        // Onglet Staff : visible seulement avec un grade (et seulement les actions permises)
+        staff: grade ? { grade, label: GRADE_LABELS[grade], can: permissionsOf(grade) } : null
+    };
+}
+
+// withImages : papiers du joueur connecté (le staff voit l'icône seulement)
+function panelInventory(discordId, { withImages = true } = {}) {
+    const data = inv.summary(discordId);
+    const character = withImages ? inv.getCharacter(discordId) : null;
+    return {
+        items: data.slots.map((s) => ({
+            id: s.id,
+            itemId: s.item_id,
+            name: s.item.name,
+            quantity: s.quantity,
+            // poids de la case en grammes (même calcul que le bot)
+            weight: inv.rowWeight(s.item_id, s.quantity),
+            unitWeight: s.item.weight,
+            icon: hasIcon(s.item_id) ? s.item_id : null,
+            category: categoryOf(s.item).name,
+            description: describe(s.item),
+            cash: Boolean(s.item.cash),
+            document: Boolean(s.item.document),
+            stackable: Boolean(s.item.stackable),
+            // « Utiliser » depuis le panel : nourriture, boissons, soins (les papiers se montrent sur Discord)
+            usable: s.item.use?.kind === "consume",
+            useText: s.item.use?.kind === "consume" ? s.item.use.text : null,
+            // Papiers : l'image dessinée par le bot (version = date de création du personnage)
+            image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${character.created_at}` : null
+        })),
+        weight: data.weight,
+        maxWeight: data.maxWeight,
+        slots: data.slots.length,
+        maxSlots: data.maxSlots,
+        cash: inv.countOf(discordId, "argent"),
+        // Objets jetés, récupérables 10 minutes par celui qui les a jetés
+        drops: inv.getDrops(discordId).map((d) => ({
+            id: d.id,
+            itemId: d.item_id,
+            name: d.item.name,
+            quantity: d.quantity,
+            cash: Boolean(d.item.cash),
+            icon: hasIcon(d.item_id) ? d.item_id : null,
+            expiresAt: d.expires_at
+        }))
+    };
+}
+
+// Photo envoyée par le panel : « data:image/…;base64,… » (déjà réduite par le navigateur)
+function photoBufferOf(dataUrl) {
+    if (!dataUrl) return null;
+    const match = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl));
+    if (!match) throw new inv.InventoryError("La photo doit être une image (PNG, JPG ou WebP).");
+    return Buffer.from(match[2], "base64");
+}
+
+const dataUrl = (buffer) => `data:image/webp;base64,${buffer.toString("base64")}`;
+
+// Limite simple en mémoire : n essais par minute et par joueur
+function makeLimiter(max) {
+    const hits = new Map();
+    return (key) => {
+        const now = Date.now();
+        const entry = hits.get(key);
+        if (!entry || entry.resetAt < now) {
+            hits.set(key, { count: 1, resetAt: now + 60_000 });
+            return true;
+        }
+        entry.count += 1;
+        return entry.count <= max;
+    };
+}
+
+// « 3 × Pain » ou « 150,00 $ » (comme sur Discord)
+const qtyText = (item, qty) => item.cash ? bank.formatMoney(qty * 100) : `${inv.formatCount(qty)} × ${item.name}`;
+
+function registerPanelRoutes(app, { panelAuth, client, directory }) {
+    const previewLimiter = makeLimiter(20);
+    const createLimiter = makeLimiter(5);
+
+    // Papiers déjà dessinés (dessiner une carte prend du temps) : 200 au plus
+    const documentCache = new Map();
+    async function documentImage(discordId, kind, character) {
+        const key = `${discordId}:${kind}:${character.created_at}`;
+        if (!documentCache.has(key)) {
+            if (documentCache.size >= 200) documentCache.delete(documentCache.keys().next().value);
+            documentCache.set(key, renderDocument(kind, character));
+        }
+        try {
+            return await documentCache.get(key);
+        } catch (error) {
+            documentCache.delete(key);
+            throw error;
+        }
+    }
+
+    // Erreurs « normales » (champ invalide, déjà créé…) => message lisible
+    const handle = (fn) => async (req, res) => {
+        try {
+            await fn(req, res);
+        } catch (error) {
+            if (error instanceof inv.InventoryError || error instanceof bank.BankError) {
+                return res.status(400).json({ error: error.message });
+            }
+            console.error("❌ Erreur panel :", error);
+            res.status(500).json({ error: "Erreur du serveur, réessaie." });
+        }
+    };
+
+    app.get("/api/panel/me", panelAuth, (req, res) => {
+        res.json(panelMe(req.discordId, req.player, req.grade));
+    });
+
+    app.get("/api/panel/inventory", panelAuth, (req, res) => {
+        res.json(panelInventory(req.discordId));
+    });
+
+    // Seuls les objets du catalogue : impossible de lire un autre fichier
+    app.get("/api/panel/icons/:id", panelAuth, (req, res) => {
+        const item = getItem(String(req.params.id).replace(/\.png$/, ""));
+        if (!item || !hasIcon(item.id)) return res.status(404).json({ error: "Icône introuvable." });
+        res.setHeader("Cache-Control", "private, max-age=86400");
+        res.sendFile(path.join(ICONS, `${item.id}.png`));
+    });
+
+    // Carte d'identité / permis du joueur connecté, dessinés comme sur Discord
+    app.get("/api/panel/documents/:kind", panelAuth, handle(async (req, res) => {
+        const kind = String(req.params.kind).replace(/\.webp$/, "");
+        const character = inv.getCharacter(req.discordId);
+        if (!DOCUMENTS.includes(kind) || !character) return res.status(404).json({ error: "Document introuvable." });
+        const image = await documentImage(req.discordId, kind, character);
+        res.setHeader("Cache-Control", "private, max-age=3600");
+        res.type("image/webp").send(image);
+    }));
+
+    app.post("/api/panel/character/preview", panelAuth, handle(async (req, res) => {
+        if (!previewLimiter(req.discordId)) throw new inv.InventoryError("Trop d'aperçus d'un coup. Attends une minute.");
+        const { photo, ...input } = req.body || {};
+        const docs = await characters.previewCharacter({ input, photoBuffer: photoBufferOf(photo) });
+        res.json({ idCard: dataUrl(docs.idCard), licence: dataUrl(docs.licence) });
+    }));
+
+    app.post("/api/panel/character", panelAuth, handle(async (req, res) => {
+        if (!createLimiter(req.discordId)) throw new inv.InventoryError("Trop d'essais. Attends une minute.");
+        const { photo, ...input } = req.body || {};
+        const photoBuffer = photoBufferOf(photo);
+        if (!photoBuffer) throw new inv.InventoryError("Ajoute une photo de ton personnage.");
+        const character = await characters.createCharacter({ discordId: req.discordId, input, photoBuffer });
+
+        // Log dans le salon staff, comme /personnage (ne bloque jamais la réponse)
+        const member = client.users?.fetch ? await client.users.fetch(req.discordId).catch(() => null) : null;
+        characters.logNewCharacter(client, { member, character, source: "Panel After Story" }).catch(() => {});
+
+        res.json(panelMe(req.discordId, bank.getPlayer(req.discordId), req.grade));
+    }));
+
+    /* ---------- Actions sur l'inventaire (mêmes règles que /inventaire) ---------- */
+
+    const actionLimiter = makeLimiter(40);
+    const searchLimiter = makeLimiter(60);
+    const rpField = (id) => {
+        const c = inv.getCharacter(id);
+        return c ? { name: "🪪 Identité RP", value: inv.fullName(c), inline: true } : null;
+    };
+    const quantityOf = (value) => {
+        const n = Number(value ?? 1);
+        if (!Number.isInteger(n) || n < 1) throw new inv.InventoryError("Quantité invalide.");
+        return n;
+    };
+    const idOf = (value, message) => {
+        const n = Number(value);
+        if (!Number.isInteger(n) || n < 1) throw new inv.InventoryError(message);
+        return n;
+    };
+    const busy = (req) => {
+        if (!actionLimiter(req.discordId)) throw new inv.InventoryError("Doucement : trop d'actions d'un coup. Attends une minute.");
+        if (!inv.getCharacter(req.discordId)) throw new inv.InventoryError("Crée d'abord ton personnage.");
+    };
+
+    // Peut-on recevoir un objet ? Personnage + whitelist (ou staff) sur le serveur
+    async function canReceive(discordId) {
+        if (!inv.getCharacter(discordId)) return false;
+        if (await directory.isWhitelisted(discordId).catch(() => false)) return true;
+        return Boolean(await directory.staffGrade(discordId).catch(() => null));
+    }
+
+    // Joueurs à qui donner : nom RP, pseudo du serveur ou nom d'utilisateur Discord
+    app.get("/api/panel/players", panelAuth, handle(async (req, res) => {
+        if (!searchLimiter(req.discordId)) throw new inv.InventoryError("Trop de recherches d'un coup. Attends un peu.");
+        const q = String(req.query.q || "").trim().slice(0, 50);
+        const found = new Map(); // id => membre Discord (undefined : à charger)
+        if (q.length >= 2) {
+            const like = `%${q.replace(/[%_]/g, "")}%`;
+            for (const row of db.prepare(`
+                SELECT discord_id FROM characters WHERE (first_name || ' ' || last_name) LIKE ? OR last_name LIKE ?
+                ORDER BY first_name, last_name LIMIT 25`).all(like, like)) found.set(row.discord_id, undefined);
+            for (const m of await directory.search(q).catch(() => [])) found.set(m.id, m);
+        } else {
+            for (const row of db.prepare("SELECT discord_id FROM characters ORDER BY first_name, last_name LIMIT 40").all()) {
+                found.set(row.discord_id, undefined);
+            }
+        }
+        found.delete(req.discordId);
+
+        const rows = await Promise.all([...found.entries()].map(async ([id, m]) => {
+            if (!(await canReceive(id))) return null;
+            const member = m === undefined ? await directory.member(id).catch(() => null) : m;
+            return {
+                id,
+                rpName: inv.fullName(inv.getCharacter(id)),
+                displayName: member?.displayName || null,
+                username: member?.username || null,
+                avatar: member?.avatar || null
+            };
+        }));
+        res.json({ players: rows.filter(Boolean).sort((a, b) => a.rpName.localeCompare(b.rpName, "fr")).slice(0, 25) });
+    }));
+
+    app.post("/api/panel/inventory/give", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const toId = String(req.body?.toId || "");
+        if (!/^[A-Za-z0-9_]{1,32}$/.test(toId)) throw new inv.InventoryError("Choisis le joueur à qui donner.");
+        if (toId === req.discordId) throw new inv.InventoryError("Tu ne peux pas te donner un objet à toi-même.");
+        if (!(await canReceive(toId))) {
+            throw new inv.InventoryError("Ce joueur ne peut pas recevoir d'objet (pas de personnage, ou plus d'accès au serveur).");
+        }
+
+        const result = inv.give({
+            fromId: req.discordId, toId,
+            slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire."),
+            quantity: quantityOf(req.body?.quantity)
+        });
+        const what = qtyText(result.item, result.quantity);
+        const giver = inv.getCharacter(req.discordId);
+        sendDm(client, toId, { embeds: [ui.success(
+            "🎁 Tu as reçu un objet",
+            `**${giver ? inv.fullName(giver) : "Quelqu'un"}** t'a donné **${what}**. Ouvre ton inventaire (panel ou \`/inventaire\`) pour le voir.`
+        )] });
+        sendLog(client, {
+            title: "🤝 Objet donné", memberId: req.discordId,
+            fields: [
+                rpField(req.discordId),
+                { name: "📦 Objet", value: `${result.item.emoji} ${what}`, inline: true },
+                { name: "🎯 À", value: `<@${toId}> (${inv.fullName(result.receiver)})`, inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `Tu as donné ${what} à ${inv.fullName(result.receiver)}.`, inventory: panelInventory(req.discordId) });
+    }));
+
+    app.post("/api/panel/inventory/drop", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = inv.drop({
+            discordId: req.discordId,
+            slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire."),
+            quantity: quantityOf(req.body?.quantity)
+        });
+        const what = qtyText(result.item, result.quantity);
+        sendLog(client, {
+            title: "🗑️ Objet jeté", memberId: req.discordId,
+            fields: [
+                rpField(req.discordId),
+                { name: "📦 Objet", value: `${result.item.emoji} ${what}`, inline: true },
+                { name: "⏳ Disparaît", value: `<t:${Math.floor(result.expiresAt / 1000)}:R>`, inline: true }
+            ]
+        });
+        res.json({
+            ok: true,
+            message: `Tu as jeté ${what}. Tu peux le récupérer pendant ${inv.DROP_MINUTES} minutes.`,
+            inventory: panelInventory(req.discordId)
+        });
+    }));
+
+    app.post("/api/panel/inventory/use", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = inv.consume({ discordId: req.discordId, slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire.") });
+        sendLog(client, {
+            title: "✋ Objet utilisé", memberId: req.discordId,
+            fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
+        });
+        const left = result.left > 0 ? ` Il t'en reste ${inv.formatCount(result.left)}.` : "";
+        res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${left}`, inventory: panelInventory(req.discordId) });
+    }));
+
+    /* ---------- Montrer ses papiers (comme « Montrer » sur Discord) ---------- */
+
+    const DOC_TITLES = { carte_identite: "Carte d'identité", permis: "Permis de conduire" };
+    const DOC_NAMES = { carte_identite: "sa carte d'identité", permis: "son permis de conduire" };
+    const MY_DOC_NAMES = { carte_identite: "ta carte d'identité", permis: "ton permis de conduire" };
+
+    app.post("/api/panel/inventory/show", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const slot = inv.getSlot(req.discordId, idOf(req.body?.slotId, "Document introuvable dans ton inventaire."));
+        if (slot.item.use?.kind !== "show") throw new inv.InventoryError("Ce n'est pas un document.");
+        const toId = String(req.body?.toId || "");
+        if (!/^[A-Za-z0-9_]{1,32}$/.test(toId)) throw new inv.InventoryError("Choisis le joueur à qui montrer.");
+        if (toId === req.discordId) throw new inv.InventoryError("Choisis un autre joueur que toi.");
+        if (!(await canReceive(toId))) throw new inv.InventoryError("Ce joueur ne peut pas voir de document (pas de personnage, ou plus d'accès au serveur).");
+
+        const owner = inv.getCharacter(req.discordId);
+        const target = inv.getCharacter(toId);
+        panelShows.add({ targetId: toId, docId: slot.item_id, ownerId: req.discordId, ownerName: inv.fullName(owner) });
+        sendDm(client, toId, { embeds: [ui.info(
+            `${slot.item.emoji} Document montré`,
+            `**${inv.fullName(owner)}** te montre ${DOC_NAMES[slot.item_id] || slot.item.name}. Ouvre le panel After Story pour le voir (10 minutes).`
+        )] });
+        sendLog(client, {
+            title: "🪪 Papiers montrés", memberId: req.discordId,
+            fields: [
+                rpField(req.discordId),
+                { name: "📄 Document", value: slot.item.name, inline: true },
+                { name: "👀 À", value: `<@${toId}> (${inv.fullName(target)})`, inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `Tu montres ${MY_DOC_NAMES[slot.item_id] || slot.item.name} à ${inv.fullName(target)}. Le document s'affiche sur son panel.` });
+    }));
+
+    // Documents qu'on me montre (le panel vérifie toutes les quelques secondes)
+    app.get("/api/panel/shown", panelAuth, (req, res) => {
+        res.json({
+            shown: panelShows.pending(req.discordId).map((s) => ({
+                id: s.id,
+                docId: s.docId,
+                title: `${DOC_TITLES[s.docId] || "Document"} de ${s.ownerName}`,
+                ownerName: s.ownerName,
+                at: s.at,
+                image: `/api/panel/shown/${s.id}/image`
+            }))
+        });
+    });
+
+    // Image du document montré (seulement pour le joueur visé, tant qu'il est valable)
+    app.get("/api/panel/shown/:id/image", panelAuth, handle(async (req, res) => {
+        const show = panelShows.find(req.discordId, req.params.id);
+        const owner = show ? inv.getCharacter(show.ownerId) : null;
+        if (!show || !owner || !inv.countOf(show.ownerId, show.docId)) {
+            return res.status(404).json({ error: "Ce document n'existe plus." });
+        }
+        const image = await documentImage(show.ownerId, show.docId, owner);
+        res.setHeader("Cache-Control", "private, max-age=600");
+        res.type("image/webp").send(image);
+    }));
+
+    app.post("/api/panel/shown/:id/dismiss", panelAuth, (req, res) => {
+        panelShows.dismiss(req.discordId, req.params.id);
+        res.json({ ok: true });
+    });
+
+    app.post("/api/panel/inventory/recover", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = inv.recover({ discordId: req.discordId, dropId: idOf(req.body?.dropId, "Trop tard : cet objet a disparu.") });
+        const what = qtyText(result.item, result.quantity);
+        sendLog(client, {
+            title: "↩️ Objet récupéré", memberId: req.discordId,
+            fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${what}`, inline: true }]
+        });
+        res.json({ ok: true, message: `Tu as récupéré ${what}.`, inventory: panelInventory(req.discordId) });
+    }));
+}
+
+module.exports = { registerPanelRoutes, panelMe, panelInventory, describe };

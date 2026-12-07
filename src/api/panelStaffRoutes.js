@@ -1,0 +1,553 @@
+// =========================================
+// PANEL : ONGLET STAFF
+// -----------------------------------------
+// Accès : grade staff lu sur Discord (panelAccess.js) :
+//   Modérateur  : fiche joueur, historique, inventaire staff, reset téléphone
+//   Resp. staff : + banque, + ban Discord (vrai ban du serveur, voir panelModeration.js)
+//   Admin       : tout
+// Chaque route revérifie le grade côté serveur (le panel cache seulement les boutons).
+// Chaque action : fiche dans le salon de logs + ligne dans l'historique du panel.
+// Aucune règle n'est recopiée : tout passe par inventory.js, bank.js, panelStaff.js.
+//
+//   GET  /api/panel/staff/players?q=                 recherche (nom RP, pseudo, @, numéro)
+//   GET  /api/panel/staff/players/:id                fiche complète
+//   GET  /api/panel/staff/catalogue                  objets qu'on peut donner
+//   GET  /api/panel/staff/history?target=            historique des actions
+//   POST /api/panel/staff/players/:id/inventory/add       { itemId, quantity, motif }
+//   POST /api/panel/staff/players/:id/inventory/remove    { itemId, quantity, motif }
+//   POST /api/panel/staff/players/:id/inventory/clear     { motif }
+//   POST /api/panel/staff/players/:id/character/reset     { motif }
+//   POST /api/panel/staff/players/:id/phone/reset         { motif }
+//   POST /api/panel/staff/players/:id/bank/buckme         { open }
+//   POST /api/panel/staff/players/:id/bank/savings        { open }
+//   POST /api/panel/staff/players/:id/bank/move           { credit, amount, reason, account? }
+//   POST /api/panel/staff/players/:id/bank/pro            { name }   (le joueur devient patron)
+//   POST /api/panel/staff/players/:id/bank/pro-code       {}         (son entreprise)
+//   POST /api/panel/staff/players/:id/ban                 { reason, deleteMessageSeconds }
+//   POST /api/panel/staff/players/:id/unban               { motif }
+//   GET  /api/panel/staff/bans                            bannis du serveur
+// =========================================
+
+const fs = require("fs");
+const path = require("path");
+const { EmbedBuilder } = require("discord.js");
+const { db } = require("../database/db");
+const bank = require("../economy/bank");
+const inv = require("../inventory/inventory");
+const company = require("../company/company");
+const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
+const staffGive = require("../inventory/staffGive");
+const panelStaff = require("../staff/panelStaff");
+const ui = require("../utils/embeds");
+const { can, gradeRank, GRADE_LABELS } = require("./panelAccess");
+const { sendLog, sendDm } = require("./panelLog");
+const { createModeration } = require("./panelModeration");
+const { panelInventory } = require("./panelRoutes");
+
+const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
+const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
+const spaced = (n) => String(n).match(/.{1,2}/g).join(" ");
+const money = (cents) => bank.formatMoney(cents);
+const MAX_QUANTITY = 1_000_000;
+
+// Erreur lisible renvoyée au staff (400)
+const fail = (message) => new panelStaff.StaffError(message);
+
+function motifOf(body, { required = true } = {}) {
+    const text = String(body?.motif ?? body?.reason ?? "").trim().slice(0, 200);
+    if (required && text.length < 3) throw fail("Indique un motif (3 caractères minimum).");
+    return text;
+}
+
+function quantityOf(value) {
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > MAX_QUANTITY) throw fail("Quantité invalide (nombre entier entre 1 et 1 000 000).");
+    return n;
+}
+
+// Identifiant Discord (chiffres) ; lettres acceptées pour les tests
+const validId = (id) => /^[A-Za-z0-9_]{1,32}$/.test(String(id));
+
+function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
+    const moderation = client.panelModeration || createModeration(client);
+
+    // Grade minimum pour une route (vérifié à chaque appel)
+    const need = (permission) => (req, res, next) => {
+        if (!can(req.grade, permission)) {
+            return res.status(403).json({ error: "Ton grade ne permet pas cette action.", code: "forbidden" });
+        }
+        next();
+    };
+
+    const handle = (fn) => async (req, res) => {
+        try {
+            await fn(req, res);
+        } catch (error) {
+            if (error instanceof panelStaff.StaffError || error instanceof inv.InventoryError || error instanceof bank.BankError) {
+                return res.status(400).json({ error: error.message });
+            }
+            console.error("❌ Erreur staff panel :", error);
+            res.status(500).json({ error: "Erreur du serveur, réessaie." });
+        }
+    };
+
+    // Nom du staff (pseudo du serveur) pour l'historique
+    async function staffName(req) {
+        const m = await directory.member(req.discordId).catch(() => null);
+        return m?.displayName || m?.username || req.discordId;
+    }
+
+    // Cible d'une action : l'identifiant doit ressembler à un identifiant Discord
+    function targetOf(req) {
+        const id = String(req.params.id);
+        if (!validId(id)) throw fail("Joueur introuvable.");
+        return id;
+    }
+
+    // Nom affiché d'un joueur dans l'historique (RP sinon Discord)
+    async function targetName(discordId) {
+        const character = inv.getCharacter(discordId);
+        if (character) return inv.fullName(character);
+        const player = bank.getPlayer(discordId);
+        if (player) return bank.fullName(player);
+        const m = await directory.member(discordId).catch(() => null);
+        return m?.displayName || m?.username || String(discordId);
+    }
+
+    // Log Discord + historique du panel
+    async function done(req, { action, targetId, title, fields = [], details = "", color }) {
+        panelStaff.record({
+            staffId: req.discordId,
+            staffName: await staffName(req),
+            action,
+            targetId,
+            targetName: targetId ? await targetName(targetId) : "",
+            details
+        });
+        await sendLog(client, { title, memberId: targetId, staffId: req.discordId, fields, color });
+    }
+
+    // Une ligne de résultat de recherche
+    async function playerRow(discordId, member) {
+        const m = member === undefined ? await directory.member(discordId).catch(() => null) : member;
+        const character = inv.getCharacter(discordId);
+        const player = bank.getPlayer(discordId);
+        return {
+            id: String(discordId),
+            displayName: m?.displayName || null,
+            username: m?.username || null,
+            avatar: m?.avatar || null,
+            onServer: Boolean(m),
+            rpName: character ? inv.fullName(character) : player ? bank.fullName(player) : null,
+            hasCharacter: Boolean(character),
+            phone: player?.phone_number || null
+        };
+    }
+
+    /* ---------- Recherche et fiche ---------- */
+
+    app.get("/api/panel/staff/players", panelAuth, need("players"), handle(async (req, res) => {
+        const q = String(req.query.q || "").trim().slice(0, 50);
+        const ids = new Map(); // id => membre Discord (ou undefined : à charger)
+
+        if (q.length >= 2) {
+            const like = `%${q.replace(/[%_]/g, "")}%`;
+            // Nom RP du personnage ou du téléphone, numéro de téléphone
+            for (const row of db.prepare(`
+                SELECT discord_id FROM characters WHERE (first_name || ' ' || last_name) LIKE ? OR last_name LIKE ?
+                LIMIT 25`).all(like, like)) ids.set(row.discord_id, undefined);
+            for (const row of db.prepare(`
+                SELECT discord_id FROM players WHERE (first_name || ' ' || last_name) LIKE ? OR phone_number LIKE ?
+                LIMIT 25`).all(like, like)) ids.set(row.discord_id, undefined);
+            // Pseudo du serveur / nom d'utilisateur Discord
+            for (const m of await directory.search(q).catch(() => [])) ids.set(m.id, m);
+            // Identifiant Discord ou mention collée
+            const raw = q.replace(/[<@!>]/g, "");
+            if (validId(raw)) ids.set(raw, ids.get(raw));
+        } else {
+            // Sans recherche : les derniers personnages créés
+            for (const row of db.prepare("SELECT discord_id FROM characters ORDER BY created_at DESC LIMIT 20").all()) {
+                ids.set(row.discord_id, undefined);
+            }
+        }
+
+        const rows = await Promise.all([...ids.entries()].slice(0, 30).map(([id, m]) => playerRow(id, m)));
+        // Un identifiant inconnu partout n'est pas affiché
+        res.json({ players: rows.filter((r) => r.onServer || r.rpName) });
+    }));
+
+    app.get("/api/panel/staff/players/:id", panelAuth, need("players"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const row = await playerRow(id);
+        const character = inv.getCharacter(id);
+        const player = bank.getPlayer(id);
+        const bankLink = bank.getCompanyFor(id);
+        const rp = company.membershipOf(id);
+        const ban = await moderation.banOf(id).catch(() => null);
+        const grade = row.onServer ? await directory.staffGrade(id).catch(() => null) : null;
+        res.json({
+            ...row,
+            grade: grade ? { id: grade, label: GRADE_LABELS[grade] } : null,
+            character: character
+                ? {
+                    fullName: inv.fullName(character),
+                    sex: character.sex,
+                    age: character.age,
+                    nationality: character.nationality,
+                    birthplace: character.birthplace,
+                    createdAt: character.created_at
+                }
+                : null,
+            phone: player
+                ? {
+                    number: player.phone_number,
+                    holder: bank.fullName(player),
+                    account: player.account_number,
+                    buckmeUnlocked: Boolean(player.buckme_unlocked),
+                    savingsUnlocked: Boolean(player.savings_unlocked),
+                    currentBalance: player.current_balance,
+                    savingsBalance: player.savings_balance,
+                    createdAt: player.created_at
+                }
+                : null,
+            buckmePro: bankLink
+                ? {
+                    name: bankLink.company.name,
+                    account: bankLink.company.account_number,
+                    balance: bankLink.company.balance,
+                    role: bankLink.role
+                }
+                : null,
+            company: rp ? { name: rp.company.name, role: rp.role } : null,
+            inventory: panelInventory(id, { withImages: false }),
+            // Ban Discord (null : pas banni)
+            ban: ban ? { reason: ban.reason } : null,
+            history: panelStaff.history({ targetId: id, limit: 20 }).map(historyOut)
+        });
+    }));
+
+    app.get("/api/panel/staff/catalogue", panelAuth, need("inventory"), (req, res) => {
+        res.json({
+            items: ITEMS.filter((i) => !i.document).map((i) => ({
+                id: i.id,
+                name: i.name,
+                category: categoryOf(i).name,
+                stackable: Boolean(i.stackable),
+                cash: Boolean(i.cash),
+                weight: i.weight || 0,
+                icon: hasIcon(i.id) ? i.id : null
+            }))
+        });
+    });
+
+    app.get("/api/panel/staff/history", panelAuth, need("players"), handle(async (req, res) => {
+        const target = req.query.target && validId(req.query.target) ? String(req.query.target) : null;
+        res.json({ actions: panelStaff.history({ targetId: target, limit: 100 }).map(historyOut) });
+    }));
+
+    /* ---------- Inventaire staff (Modérateur et +) ---------- */
+
+    const rpField = (id) => {
+        const c = inv.getCharacter(id);
+        return c ? { name: "🪪 Identité RP", value: inv.fullName(c), inline: true } : null;
+    };
+    const bagField = (id) => {
+        const s = inv.summary(id);
+        return { name: "🎒 Inventaire maintenant", value: `${inv.formatWeight(s.weight)} / ${inv.formatWeight(s.maxWeight)} · ${s.slots.length}/${s.maxSlots} cases`, inline: true };
+    };
+
+    app.post("/api/panel/staff/players/:id/inventory/add", panelAuth, need("inventory"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const item = getItem(String(req.body?.itemId || ""));
+        if (!item) throw fail("Cet objet n'existe pas dans le catalogue.");
+        const quantity = item.stackable ? quantityOf(req.body?.quantity) : quantityOf(req.body?.quantity ?? 1);
+        const check = staffGive.preview(id, item.id, quantity);
+        if (check.problem) throw fail(check.problem);
+        inv.staffAdd({ discordId: id, itemId: item.id, quantity, staffId: req.discordId });
+        const what = staffGive.label(item, quantity);
+        await done(req, {
+            action: "inventory_add", targetId: id, title: "➕ Objet donné par le staff", details: `${what} · ${motif}`,
+            fields: [rpField(id), { name: "➕ Ajouté", value: what, inline: true }, bagField(id), { name: "📝 Motif", value: motif, inline: false }]
+        });
+        res.json({ ok: true, message: `${what} ajouté.`, inventory: panelInventory(id, { withImages: false }) });
+    }));
+
+    app.post("/api/panel/staff/players/:id/inventory/remove", panelAuth, need("inventory"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const item = getItem(String(req.body?.itemId || ""));
+        if (!item) throw fail("Cet objet n'existe pas dans le catalogue.");
+        const quantity = quantityOf(req.body?.quantity);
+        inv.staffRemove({ discordId: id, itemId: item.id, quantity, staffId: req.discordId });
+        const what = staffGive.label(item, quantity);
+        await done(req, {
+            action: "inventory_remove", targetId: id, title: "➖ Objet retiré par le staff", details: `${what} · ${motif}`,
+            fields: [rpField(id), { name: "➖ Retiré", value: what, inline: true }, bagField(id), { name: "📝 Motif", value: motif, inline: false }]
+        });
+        res.json({ ok: true, message: `${what} retiré.`, inventory: panelInventory(id, { withImages: false }) });
+    }));
+
+    app.post("/api/panel/staff/players/:id/inventory/clear", panelAuth, need("inventory"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const { removed } = inv.staffClear({ discordId: id, staffId: req.discordId });
+        const list = removed.length
+            ? removed.slice(0, 20).map((s) => staffGive.label(s.item, s.quantity)).join("\n") + (removed.length > 20 ? `\n… et ${removed.length - 20} autres` : "")
+            : "Inventaire déjà vide";
+        await done(req, {
+            action: "inventory_clear", targetId: id, title: "🧹 Inventaire vidé par le staff", details: `${removed.length} case(s) · ${motif}`,
+            color: ui.COLORS.warning,
+            fields: [rpField(id), { name: "🗑️ Retiré", value: list.slice(0, 1000), inline: false }, { name: "📝 Motif", value: motif, inline: false }]
+        });
+        res.json({ ok: true, message: `Inventaire vidé (${removed.length} case${removed.length > 1 ? "s" : ""}).`, inventory: panelInventory(id, { withImages: false }) });
+    }));
+
+    app.post("/api/panel/staff/players/:id/character/reset", panelAuth, need("inventory"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const old = inv.resetCharacter({ discordId: id, staffId: req.discordId });
+        await done(req, {
+            action: "character_reset", targetId: id, title: "♻️ Personnage réinitialisé", details: `${inv.fullName(old)} · ${motif}`,
+            color: ui.COLORS.warning,
+            fields: [
+                { name: "🪪 Ancienne identité RP", value: inv.fullName(old), inline: true },
+                { name: "📝 Motif", value: motif, inline: false }
+            ]
+        });
+        res.json({ ok: true, message: "Personnage réinitialisé : le joueur peut en recréer un." });
+    }));
+
+    /* ---------- Téléphone (Modérateur et +) ---------- */
+
+    app.post("/api/panel/staff/players/:id/phone/reset", panelAuth, need("phone"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const { player: old, company: lostCompany } = bank.resetPlayer(id);
+        await done(req, {
+            action: "phone_reset", targetId: id, title: "♻️ Réinitialisation du téléphone",
+            details: `${old.phone_number} · ${money(old.current_balance + old.savings_balance)} perdus · ${motif}`,
+            color: ui.COLORS.warning,
+            fields: [
+                { name: "🪪 Ancienne identité RP", value: bank.fullName(old), inline: true },
+                { name: "☎️ Ancien numéro", value: old.phone_number, inline: true },
+                { name: "🏦 Ancien compte", value: spaced(old.account_number), inline: false },
+                { name: "💸 Argent perdu", value: `${money(old.current_balance)} (courant) + ${money(old.savings_balance)} (épargne)`, inline: false },
+                lostCompany ? { name: "🏢 Retiré de l'entreprise", value: lostCompany.name, inline: false } : null,
+                { name: "📝 Motif", value: motif, inline: false }
+            ]
+        });
+        res.json({ ok: true, message: "Téléphone remis à zéro. Le joueur refera /telephone." });
+    }));
+
+    /* ---------- Banque (Resp. staff et +) ---------- */
+
+    app.post("/api/panel/staff/players/:id/bank/buckme", panelAuth, need("bank"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const open = Boolean(req.body?.open);
+        const p = bank.setBuckmeUnlocked(id, open);
+        await done(req, {
+            action: open ? "buckme_open" : "buckme_close", targetId: id,
+            title: open ? "🔓 Ouverture de compte Buckme" : "🔒 Fermeture de compte Buckme",
+            fields: [
+                { name: "🪪 Identité RP", value: bank.fullName(p), inline: true },
+                { name: "🏦 Compte", value: spaced(p.account_number), inline: true }
+            ]
+        });
+        res.json({ ok: true, message: open ? "Compte Buckme ouvert." : "Compte Buckme verrouillé." });
+    }));
+
+    app.post("/api/panel/staff/players/:id/bank/savings", panelAuth, need("bank"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const open = Boolean(req.body?.open);
+        const p = bank.setSavingsUnlocked(id, open);
+        await done(req, {
+            action: open ? "savings_open" : "savings_close", targetId: id,
+            title: open ? "🐷 Ouverture de l'épargne" : "🔒 Fermeture de l'épargne",
+            fields: [
+                { name: "🪪 Identité RP", value: bank.fullName(p), inline: true },
+                { name: "🐷 Solde épargne", value: money(p.savings_balance), inline: true }
+            ]
+        });
+        res.json({ ok: true, message: open ? "Épargne déverrouillée." : "Épargne verrouillée." });
+    }));
+
+    app.post("/api/panel/staff/players/:id/bank/move", panelAuth, need("bank"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const credit = Boolean(req.body?.credit);
+        const amount = Number(String(req.body?.amount ?? "").replace(",", "."));
+        if (!Number.isFinite(amount) || amount <= 0) throw fail("Montant invalide.");
+        const cents = Math.round(amount * 100);
+        const reason = String(req.body?.reason || "").trim().slice(0, 80) || null;
+        // Compte courant du joueur, ou son compte Buckme Pro
+        let accountNumber;
+        if (req.body?.account === "pro") {
+            const link = bank.getCompanyFor(id);
+            if (!link) throw fail("Ce joueur n'a pas de compte Buckme Pro.");
+            accountNumber = link.company.account_number;
+        } else {
+            const p = bank.getPlayer(id);
+            if (!p) throw fail("Ce joueur n'a pas encore de téléphone : il doit d'abord faire /telephone.");
+            accountNumber = p.account_number;
+        }
+        const account = bank.staffMove({
+            accountNumber, amountCents: cents, reason,
+            staffId: req.discordId, staffName: await staffName(req), credit
+        });
+        const balance = bank.balanceOf(account);
+        const ownerLabel = { player: "🪪 Titulaire", company: "🏢 Entreprise", imperial: "👑 Client Imperial" }[account.kind] || "🏦 Compte";
+        await done(req, {
+            action: credit ? "bank_credit" : "bank_debit", targetId: id,
+            title: credit ? "💰 Dépôt Buckme" : "💸 Retrait Buckme",
+            details: `${credit ? "+" : "-"}${money(cents)} · ${account.name}${reason ? ` · ${reason}` : ""}`,
+            fields: [
+                { name: ownerLabel, value: account.name, inline: true },
+                { name: "🏦 Compte", value: spaced(account.row.account_number), inline: true },
+                { name: credit ? "💰 Montant déposé" : "💸 Montant retiré", value: `**${money(cents)}**`, inline: false },
+                { name: "📊 Nouveau solde", value: money(balance), inline: true },
+                { name: "📝 Motif", value: reason || "Aucun motif précisé", inline: false }
+            ]
+        });
+        res.json({ ok: true, message: `${credit ? "Dépôt" : "Retrait"} de ${money(cents)} effectué. Nouveau solde : ${money(balance)}.` });
+    }));
+
+    // Code Buckme Pro envoyé en MP au patron (montré au staff seulement si les MP sont fermés)
+    async function sendCode(bossId, companyRow, code, title) {
+        const embed = new EmbedBuilder()
+            .setColor(ui.COLORS.bank)
+            .setTitle(title)
+            .setDescription("Ouvre **Buckme Pro** sur ton téléphone et tape ce code. Ne le partage avec personne.")
+            .addFields(
+                { name: "🏢 Entreprise", value: companyRow.name, inline: true },
+                { name: "🏦 Compte", value: spaced(companyRow.account_number), inline: true },
+                { name: "🔑 Code d'accès", value: `||${code}||`, inline: false }
+            )
+            .setFooter({ text: "After Story • Buckme Pro" })
+            .setTimestamp();
+        return sendDm(client, bossId, { embeds: [embed] });
+    }
+
+    app.post("/api/panel/staff/players/:id/bank/pro", panelAuth, need("bank"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const name = String(req.body?.name || "").trim();
+        if (name.length < 2) throw fail("Indique le nom de l'entreprise.");
+        const { company: created, code } = bank.createCompany({ name, ownerId: id });
+        const sent = await sendCode(id, created, code, "🏢 Ton compte Buckme Pro est ouvert");
+        await done(req, {
+            action: "pro_create", targetId: id, title: "🏢 Création d'un compte Buckme Pro", details: created.name,
+            fields: [
+                { name: "🏢 Entreprise", value: created.name, inline: true },
+                { name: "🏦 Compte", value: spaced(created.account_number), inline: true }
+            ]
+        });
+        res.json({
+            ok: true,
+            message: sent ? "Compte Buckme Pro créé. Code envoyé en MP au patron." : "Compte Buckme Pro créé. MP fermés : donne-lui ce code en privé.",
+            code: sent ? null : code
+        });
+    }));
+
+    app.post("/api/panel/staff/players/:id/bank/pro-code", panelAuth, need("bank"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const link = bank.getCompanyFor(id);
+        if (!link || link.role !== "boss") throw fail("Ce joueur n'est patron d'aucun compte Buckme Pro.");
+        const { company: row, code } = bank.regenerateCode(link.company.account_number);
+        const sent = await sendCode(row.owner_id, row, code, "🔑 Nouveau code Buckme Pro");
+        await done(req, {
+            action: "pro_code", targetId: id, title: "🔑 Nouveau code Buckme Pro", details: row.name,
+            fields: [{ name: "🏢 Entreprise", value: row.name, inline: true }]
+        });
+        res.json({
+            ok: true,
+            message: sent ? "Nouveau code envoyé en MP au patron. L'ancien ne marche plus." : "Nouveau code généré. MP fermés : donne-lui ce code en privé.",
+            code: sent ? null : code
+        });
+    }));
+
+    /* ---------- Ban du panel (Resp. staff et +) ---------- */
+
+    app.post("/api/panel/staff/players/:id/ban", panelAuth, need("ban"), handle(async (req, res) => {
+        const id = targetOf(req);
+        if (id === req.discordId) throw fail("Tu ne peux pas te bannir toi-même.");
+        // Un staff ne bannit pas un staff de grade égal ou supérieur
+        const targetGrade = await directory.staffGrade(id).catch(() => null);
+        if (targetGrade && gradeRank(targetGrade) >= gradeRank(req.grade)) {
+            throw fail(`Impossible : ce joueur est ${GRADE_LABELS[targetGrade]}, un grade égal ou supérieur au tien.`);
+        }
+        const reason = motifOf(req.body);
+        const deleteSeconds = Number(req.body?.deleteMessageSeconds) || 0;
+        const name = await staffName(req);
+
+        // MP au joueur avant le ban (après, Discord ne le permet plus), comme /ban
+        const dm = new EmbedBuilder()
+            .setColor(ui.COLORS.moderation)
+            .setTitle("🔨 Vous avez été banni d'After Story")
+            .addFields({ name: "📝 Motif", value: reason, inline: false })
+            .setFooter({ text: ui.FOOTER })
+            .setTimestamp();
+        // Vérifie d'abord que le ban est possible (sinon le joueur recevrait un MP pour rien)
+        await moderation.check(id);
+        const warned = await sendDm(client, id, { embeds: [dm] });
+
+        await moderation.ban(id, { reason: `${reason} | Staff : ${name} (panel)`, deleteMessageSeconds: deleteSeconds });
+        await done(req, {
+            action: "ban", targetId: id, title: "🔨 Bannissement", details: reason,
+            color: ui.COLORS.moderation,
+            fields: [
+                rpField(id),
+                { name: "📝 Motif", value: reason, inline: false },
+                { name: "🗑️ Messages supprimés", value: deleteLabel(deleteSeconds), inline: true },
+                { name: "📨 MP", value: warned ? "Prévenu en MP" : "MP fermés", inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `Joueur banni du serveur Discord${warned ? " et prévenu en MP" : ""}. Ses données sont gardées.` });
+    }));
+
+    app.post("/api/panel/staff/players/:id/unban", panelAuth, need("ban"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const name = await staffName(req);
+        const old = await moderation.unban(id, `${motif} | Staff : ${name} (panel)`);
+        await done(req, {
+            action: "unban", targetId: id, title: "✅ Débannissement", details: motif,
+            fields: [
+                rpField(id),
+                old.reason ? { name: "🔨 Ancien motif", value: old.reason.slice(0, 1000), inline: false } : null,
+                { name: "📝 Motif", value: motif, inline: false }
+            ]
+        });
+        res.json({ ok: true, message: "Joueur débanni : il peut revenir sur le serveur (il lui faut une nouvelle invitation)." });
+    }));
+
+    // Bannis du serveur (pour retrouver quelqu'un qui n'est plus sur le serveur)
+    app.get("/api/panel/staff/bans", panelAuth, need("ban"), handle(async (req, res) => {
+        const bans = await moderation.list();
+        res.json({
+            bans: bans.map((b) => {
+                const character = inv.getCharacter(b.id);
+                return { ...b, rpName: character ? inv.fullName(character) : null };
+            })
+        });
+    }));
+}
+
+function deleteLabel(seconds) {
+    if (!seconds) return "Aucun";
+    if (seconds < 86400) return `${seconds / 3600} h`;
+    return `${seconds / 86400} jour${seconds >= 2 * 86400 ? "s" : ""}`;
+}
+
+function historyOut(row) {
+    return {
+        id: row.id,
+        at: row.at,
+        staffId: row.staff_id,
+        staffName: row.staff_name,
+        action: row.action,
+        targetId: row.target_id,
+        targetName: row.target_name,
+        details: row.details
+    };
+}
+
+module.exports = { registerPanelStaffRoutes };

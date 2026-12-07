@@ -30,6 +30,9 @@ const { registerMessagesRoutes } = require("../phone/messages");
 const { registerCallRoutes } = require("../phone/calls");
 const { registerMediaRoutes } = require("../phone/media");
 const { registerSnapRoutes } = require("../phone/snapmatic");
+const { registerPanelRoutes } = require("./panelRoutes");
+const { createDirectory } = require("./panelAccess");
+const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -127,13 +130,47 @@ function createApiServer(client) {
 
     const findSession = db.prepare("SELECT * FROM sessions WHERE token_hash = ? AND expires_at > ?");
 
-    function auth(req, res, next) {
+    function sessionOf(req) {
         const token = parseCookies(req.headers.cookie)[SESSION_COOKIE];
-        const session = token ? findSession.get(sha256(token), Date.now()) : null;
+        return token ? findSession.get(sha256(token), Date.now()) : null;
+    }
+
+
+    // Téléphone : session ET téléphone (/telephone) obligatoires
+    function auth(req, res, next) {
+        const session = sessionOf(req);
         const player = session ? bank.getPlayer(session.discord_id) : null;
         if (!player) return res.status(401).json({ error: "Non connecté." });
         req.session = session;
         req.player = player;
+        next();
+    }
+
+    // Panel : session + rôle whitelist (ou grade staff) sur le serveur Discord, vérifiés à chaque appel.
+    // Personnage et téléphone pas obligatoires : req.player vaut null sans /telephone.
+    // req.grade : grade staff ("moderateur" | "respStaff" | "admin") ou null.
+    const directory = client.panelDirectory || createDirectory(client);
+    const isWhitelisted = (id) => directory.isWhitelisted(id);
+    async function panelAuth(req, res, next) {
+        const session = sessionOf(req);
+        if (!session) return res.status(401).json({ error: "Non connecté." });
+        let ok;
+        try {
+            req.grade = await directory.staffGrade(session.discord_id);
+            ok = Boolean(req.grade) || await isWhitelisted(session.discord_id);
+        } catch (error) {
+            console.error("❌ Panel : vérification whitelist impossible :", error?.message || error);
+            return res.status(503).json({ error: "Discord ne répond pas, réessaie dans un instant." });
+        }
+        if (!ok) {
+            return res.status(403).json({
+                error: "Tu dois être whitelisté sur le serveur Discord pour accéder au panel.",
+                code: "not_whitelisted"
+            });
+        }
+        req.session = session;
+        req.discordId = session.discord_id;
+        req.player = bank.getPlayer(session.discord_id);
         next();
     }
 
@@ -227,8 +264,12 @@ function createApiServer(client) {
         if (!userRes.ok) return back("error", `profil Discord illisible (${userRes.status})`);
         const user = await userRes.json();
 
-        // Le joueur doit avoir fait /telephone sur Discord
-        if (!bank.getPlayer(user.id)) return back("no_phone", `${user.id} n'a pas fait /telephone`);
+        // Avec un téléphone (/telephone) : connexion comme avant.
+        // Sans téléphone : connexion au panel seulement, s'il est whitelisté.
+        if (!bank.getPlayer(user.id)) {
+            const ok = await isWhitelisted(user.id).catch(() => false) || Boolean(await directory.staffGrade(user.id).catch(() => null));
+            if (!ok) return back("not_whitelisted", `${user.id} n'a pas le rôle whitelist`);
+        }
 
         openSession(res, user.id);
     }));
@@ -602,6 +643,9 @@ function createApiServer(client) {
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);
     registerSnapRoutes(app, tools);
+    // Panel After Story (même connexion que le téléphone)
+    registerPanelRoutes(app, { panelAuth, handle, client, directory });
+    registerPanelStaffRoutes(app, { panelAuth, client, directory });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));
