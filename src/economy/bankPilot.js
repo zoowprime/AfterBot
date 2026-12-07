@@ -177,7 +177,7 @@ function capacityOf(discordId, now = Date.now()) {
     const reasons = [];
     // Revenus : 4 semaines de rentrées × facteur du score
     let capacity = Math.round(weeklyIncome * 4 * factor) - outstanding;
-    reasons.push(`Rentrées moyennes ${formatMoney(weeklyIncome)} par semaine × 4 × ${factor} (score ${score.value}).`);
+    reasons.push(`Rentrées moyennes ${formatMoney(weeklyIncome)} par semaine × 4 × ${String(factor).replace(".", ",")} (score ${score.value}).`);
     if (outstanding) reasons.push(`Moins ${formatMoney(outstanding)} encore dus sur ses crédits.`);
     // Règles de la banque : 60 % des dépôts au total, 20 % par client
     const sum = loans.summary();
@@ -258,7 +258,8 @@ function diagnostic(now = Date.now()) {
         `${sum.late} crédit(s) en retard, ${formatMoney(lateAmount)} (${Math.round(lateShare * 100)} % des prêts).`);
     add(sum.seizable === 0, sum.seizable <= 2, "Saisies possibles", `${sum.seizable} dossier(s) saisissable(s).`);
 
-    const crisisSuggested = ratio > 0.8 || lateShare > 0.25;
+    // Pas d'alarme pour un seul dossier : il faut au moins 3 crédits en retard
+    const crisisSuggested = ratio > 0.8 || (lateShare > 0.25 && sum.late >= 3);
     return {
         deposits,
         outstanding: sum.outstanding,

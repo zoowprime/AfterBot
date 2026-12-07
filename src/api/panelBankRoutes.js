@@ -364,7 +364,20 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         }
     };
 
-    app.post("/api/panel/bank/clients/:id/:action", panelAuth, need("operate"), handle(async (req, res) => {
+    // Déclarée avant la route générique /clients/:id/:action
+    app.post("/api/panel/bank/clients/:id/score", panelAuth, need("operate"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const actor = await actorOf(req);
+        if (!actor.access?.staff && id === actor.id) throw fail("Tu ne peux pas modifier ton propre score.");
+        const before = pilot.scoreOf(id).value;
+        const reset = req.body?.value === null || req.body?.value === "" || req.body?.value === undefined;
+        const score = pilot.setScoreOverride(id, { value: reset ? null : req.body.value, note: req.body?.note, byName: actor.name });
+        office.audit(actor, { action: reset ? "score_reset" : "score_set", target: id, targetName: bank.fullName(bank.getPlayer(id)), oldValue: String(before), newValue: `Score Buck ${score.value}`, note: String(req.body?.note || "").slice(0, 200) });
+        res.json({ ok: true, score, capacity: pilot.capacityOf(id), message: reset ? `Score recalculé par le bot : ${score.value}.` : `Score Buck fixé à ${score.value}.` });
+    }));
+
+    // Une action inconnue ici laisse passer aux routes plus précises (/statement…)
+    app.post("/api/panel/bank/clients/:id/:action", (req, res, next) => next(ops[req.params.action] ? undefined : "route"), panelAuth, need("operate"), handle(async (req, res) => {
         const op = ops[req.params.action];
         if (!op) return res.status(404).json({ error: "Action inconnue." });
         const out = await op(req, targetOf(req));
@@ -737,17 +750,6 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         pilot.dismissAlert(key, { note: req.body?.note, byName: actor.name, restore });
         office.audit(actor, { action: restore ? "alert_restore" : "alert_dismiss", target: req.body?.ownerId && validId(req.body.ownerId) ? String(req.body.ownerId) : null, newValue: `Alerte ${key}`, note: String(req.body?.note || "").slice(0, 200) });
         res.json({ ok: true, message: restore ? "Alerte rouverte." : "Alerte classée." });
-    }));
-
-    app.post("/api/panel/bank/clients/:id/score", panelAuth, need("operate"), handle(async (req, res) => {
-        const id = targetOf(req);
-        const actor = await actorOf(req);
-        if (!actor.access?.staff && id === actor.id) throw fail("Tu ne peux pas modifier ton propre score.");
-        const before = pilot.scoreOf(id).value;
-        const reset = req.body?.value === null || req.body?.value === "" || req.body?.value === undefined;
-        const score = pilot.setScoreOverride(id, { value: reset ? null : req.body.value, note: req.body?.note, byName: actor.name });
-        office.audit(actor, { action: reset ? "score_reset" : "score_set", target: id, targetName: bank.fullName(bank.getPlayer(id)), oldValue: String(before), newValue: `Score Buck ${score.value}`, note: String(req.body?.note || "").slice(0, 200) });
-        res.json({ ok: true, score, capacity: pilot.capacityOf(id), message: reset ? `Score recalculé par le bot : ${score.value}.` : `Score Buck fixé à ${score.value}.` });
     }));
 
     /* ---------- Formules (Directeur) ---------- */

@@ -383,3 +383,16 @@ test("pilotage : Score Buck, correction, capacité, mode crise, alertes", async 
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.scores));
 });
+
+test("routes précises de la fiche client : relevé et score ne tombent pas dans « action inconnue »", async () => {
+    const resp = login("RESP");
+    const post = async (url, body) => {
+        const res = await fetch(base + url, { method: "POST", headers: { cookie: resp, "content-type": "application/json" }, body: JSON.stringify(body) });
+        return { status: res.status, body: await res.json() };
+    };
+    const st = await post("/api/panel/bank/clients/C2/statement", {});
+    assert.equal(st.status, 200);
+    const sc = await post("/api/panel/bank/clients/C2/score", { value: 700, note: "Test de route" });
+    assert.equal(sc.status, 200);
+    assert.equal(sc.body.score.value, 700);
+});
