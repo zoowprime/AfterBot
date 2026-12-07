@@ -17,11 +17,11 @@ if (!config.discord.token || !config.discord.clientId || !config.discord.guildId
     process.exit(1);
 }
 
+// GuildMembers : nécessaire pour l'arrivée des membres (rôle arrivant).
+// C'est un intent « privilégié » : il doit être activé dans le Developer Portal.
+const BASE_INTENTS = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates];
 const client = new Client({
-    intents: [
-        GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildVoiceStates
-    ]
+    intents: [...BASE_INTENTS, GatewayIntentBits.GuildMembers]
 });
 
 client.config = config;
@@ -156,4 +156,35 @@ client.on("interactionCreate", async (interaction) => {
 const { startApiServer } = require("./src/api/server");
 startApiServer(client);
 
-client.login(config.discord.token);
+// Si l'intent « Server Members » n'est pas activé dans le Developer Portal,
+// Discord ferme la connexion (code 4014) : le bot se reconnecte alors sans lui
+// (tout marche sauf le rôle arrivant automatique) au lieu de rester hors ligne.
+const DISALLOWED_INTENTS = 4014;
+let membersIntentDropped = false;
+
+async function loginWithoutMembersIntent() {
+    if (membersIntentDropped) return;
+    membersIntentDropped = true;
+    console.error("⚠️ Intent « Server Members » non activé (Developer Portal > Bot > Privileged Gateway Intents) : connexion sans lui, le rôle arrivant ne sera pas donné automatiquement.");
+    await client.destroy().catch(() => {});
+    client.options.intents = new IntentsBitField(BASE_INTENTS);
+    await client.login(config.discord.token);
+}
+
+client.on("shardDisconnect", (event) => {
+    if (event?.code !== DISALLOWED_INTENTS) return;
+    loginWithoutMembersIntent().catch((error) => {
+        console.error("❌ Connexion du bot impossible :", error);
+        process.exit(1);
+    });
+});
+
+client.login(config.discord.token).catch((error) => {
+    if (error?.code === "DisallowedIntents") return loginWithoutMembersIntent();
+    // Première connexion interrompue par la reconnexion sans l'intent : normal
+    if (membersIntentDropped) return undefined;
+    throw error;
+}).catch((error) => {
+    console.error("❌ Connexion du bot impossible :", error);
+    process.exit(1);
+});
