@@ -303,9 +303,10 @@ function depositCash({ discordId, dollars, account = "buckme" }) {
 
 // Retrait avec une carte IMPERIAL NOIR (compte Imperial rattaché) ou
 // IMPERIAL SOVEREIGN (compte de l'entreprise) => liquide
-function withdrawCashImperialCard({ discordId, cardId, dollars, sovereign = false }) {
+// family : 'noir' (défaut) | 'sovereign' | 'buckme' (ORIGIN, ÉCLIPSE, ATELIER)
+function withdrawCashImperialCard({ discordId, cardId, dollars, sovereign = false, family = sovereign ? "sovereign" : "noir" }) {
     checkQuantity(dollars);
-    const cards = require(sovereign ? "../economy/imperialSovereign" : "../economy/imperialCards");
+    const cards = require({ sovereign: "../economy/imperialSovereign", buckme: "../economy/bankCards" }[family] || "../economy/imperialCards");
     return transaction(() => {
         const { card, owner } = cards.withdrawInside({ cardId, holderId: discordId, amountCents: dollars * 100 });
         addRaw(discordId, "argent", dollars);

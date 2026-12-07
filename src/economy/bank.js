@@ -229,6 +229,8 @@ function resetPlayer(discordId) {
         const company = q.companyOfMember.get(id) || null;
 
         db.prepare("DELETE FROM company_members WHERE discord_id = ?").run(id);
+        // Cartes Buck Me : celles de son compte et celles qu'il portait sur d'autres comptes
+        db.prepare("DELETE FROM bank_cards WHERE (account_kind = 'player' AND owner_id = ?) OR holder_id = ?").run(id, id);
         db.prepare("DELETE FROM transactions WHERE account_number = ?").run(player.account_number);
         if (imperial?.account_number) {
             db.prepare("DELETE FROM transactions WHERE account_number = ?").run(imperial.account_number);

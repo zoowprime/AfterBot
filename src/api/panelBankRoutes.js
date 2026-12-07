@@ -7,7 +7,8 @@
 //   GET  /api/panel/bank/overview                 tableau de bord
 //   GET  /api/panel/bank/clients?q=&filter=       une ligne par client
 //   GET  /api/panel/bank/clients/:id              fiche client (tous ses comptes)
-//   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial
+//   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial,
+//                                                 card, card-limits, card-status (toutes les cartes du client)
 //   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
 //   GET  /api/panel/bank/bankers                  banquiers ; POST (ajout, rang, retrait, code) = staff
 //   GET  /api/panel/bank/audit?target=&before=    journal de la banque
@@ -18,6 +19,7 @@ const { EmbedBuilder } = require("discord.js");
 const bank = require("../economy/bank");
 const plans = require("../economy/bankPlans");
 const office = require("../economy/bankOffice");
+const officeCards = require("../economy/bankOfficeCards");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds");
 const live = require("./live");
@@ -147,7 +149,9 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
                 },
                 proLink: file.proLink ? { ...file.proLink, transactions: file.proLink.transactions.map(txOut) } : null,
                 imperialFile: file.imperialFile ? { ...file.imperialFile, transactions: file.imperialFile.transactions.map(txOut) } : null,
-                audit: file.audit.map(auditOut)
+                audit: file.audit.map(auditOut),
+                cards: officeCards.cardsOf(file.id),
+                cardAccounts: officeCards.issuableAccounts(file.id)
             }
         });
     }));
@@ -256,6 +260,58 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
             const sent = await sendCode(id, { title: "🔑 Nouveau code Buck Me Pro", app: "Buckme Pro", code, fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }] });
             await bankLog(req, { title: "🔑 Nouveau code Buck Me Pro", targetId: id, fields: [{ name: "🏢 Entreprise", value: company.name, inline: true }] });
             return { message: sent ? "Nouveau code envoyé en MP. L'ancien ne marche plus." : "Nouveau code généré. MP fermés : donne-lui ce code en privé.", code: sent ? null : code };
+        },
+        card: async (req, id) => {
+            const out = officeCards.issueCard(await actorOf(req), {
+                discordId: id, account: req.body?.account, holderId: req.body?.holderId || null, relation: req.body?.relation,
+                payLimit: req.body?.payLimit, withdrawLimit: req.body?.withdrawLimit, note: req.body?.note
+            });
+            await bankLog(req, {
+                title: "💳 Carte émise", targetId: id,
+                fields: [
+                    { name: "💳 Carte", value: `${out.typeName} •••• ${out.last4}`, inline: true },
+                    { name: "🪪 Titulaire", value: out.holderName, inline: true },
+                    { name: "🏦 Compte", value: out.account, inline: false },
+                    { name: "📊 Plafonds (30 j)", value: `Paiements ${money(out.payLimit)} · retraits ${money(out.withdrawLimit)}`, inline: false }
+                ]
+            });
+            refreshPhone([id, out.holderId]);
+            live.emit([id, out.holderId], "imperial", {});
+            return { message: `Carte ${out.typeName} •••• ${out.last4} émise pour ${out.holderName}.` };
+        },
+        "card-limits": async (req, id) => {
+            const out = officeCards.setCardLimits(await actorOf(req), {
+                family: String(req.body?.family || ""), cardId: req.body?.cardId,
+                payLimit: req.body?.payLimit, withdrawLimit: req.body?.withdrawLimit, note: req.body?.note
+            });
+            await bankLog(req, {
+                title: "📊 Plafonds de carte modifiés", targetId: id,
+                fields: [
+                    { name: "💳 Carte", value: `${out.typeName} •••• ${out.last4}`, inline: true },
+                    { name: "📊 Plafonds (30 j)", value: `Paiements ${money(out.payLimit)} · retraits ${money(out.withdrawLimit)}`, inline: false }
+                ]
+            });
+            refreshPhone([id, out.holderId]);
+            live.emit([id, out.holderId], "imperial", {});
+            return { message: `Plafonds de la carte •••• ${out.last4} enregistrés.` };
+        },
+        "card-status": async (req, id) => {
+            const action = String(req.body?.action || "");
+            const out = officeCards.setCardStatus(await actorOf(req), {
+                family: String(req.body?.family || ""), cardId: req.body?.cardId, action, note: req.body?.note
+            });
+            const titles = { suspend: "⏸️ Carte suspendue", reactivate: "▶️ Carte réactivée", disable: "⛔ Carte désactivée" };
+            await bankLog(req, {
+                title: titles[action], targetId: id,
+                fields: [
+                    { name: "💳 Carte", value: `${out.typeName} •••• ${out.last4}`, inline: true },
+                    { name: "🪪 Titulaire", value: out.holderName, inline: true },
+                    { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }
+                ]
+            });
+            refreshPhone([id, out.holderId]);
+            live.emit([id, out.holderId], "imperial", {});
+            return { message: `Carte •••• ${out.last4} : ${out.statusLabel.toLowerCase()}.` };
         },
         imperial: async (req, id) => {
             const action = String(req.body?.action || "");

@@ -425,6 +425,27 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_bank_audit_target ON bank_audit(target_id, id DESC);
 `);
 
+// Cartes Buck Me (ORIGIN, ÉCLIPSE, ATELIER) : voir economy/bankCards.js
+db.exec(`
+    CREATE TABLE IF NOT EXISTS bank_cards (
+        id              INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_kind    TEXT NOT NULL CHECK (account_kind IN ('player', 'company')),
+        owner_id        TEXT NOT NULL,
+        holder_id       TEXT NOT NULL,
+        kind            TEXT NOT NULL CHECK (kind IN ('primary', 'secondary')),
+        relation        TEXT NOT NULL DEFAULT '',
+        number          TEXT NOT NULL UNIQUE,
+        expires         TEXT NOT NULL,
+        status          TEXT NOT NULL DEFAULT 'active',
+        pay_limit       INTEGER NOT NULL,
+        withdraw_limit  INTEGER NOT NULL,
+        created_at      INTEGER NOT NULL,
+        created_by      TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_bank_cards_owner ON bank_cards(account_kind, owner_id);
+    CREATE INDEX IF NOT EXISTS idx_bank_cards_holder ON bank_cards(holder_id);
+`);
+
 // Exécute fn() dans une transaction : tout passe, ou rien ne bouge.
 function transaction(fn) {
     db.exec("BEGIN IMMEDIATE");

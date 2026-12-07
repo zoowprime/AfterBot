@@ -143,3 +143,42 @@ test("API : routes protégées par le rang", async () => {
     const audit = (await get(resp, "/api/panel/bank/audit")).body.entries;
     assert.ok(audit.some((a) => a.action === "imperial_activate"));
 });
+
+test("cartes : ORIGIN puis ÉCLIPSE selon la formule, plafonds, gel, /carte", () => {
+    const bankCards = require("../src/economy/bankCards");
+    const officeCards = require("../src/economy/bankOfficeCards");
+    const inv = require("../src/inventory/inventory");
+    // C2 : Buck Me (ORIGIN), compte gelé puis dégelé plus haut ; C1 : Premium (ÉCLIPSE)
+    const c2 = officeCards.issueCard(staff, { discordId: "C2", account: "player" });
+    assert.equal(c2.typeName, "ORIGIN");
+    assert.equal(c2.payLimit, 10_000_00); // plafond par défaut de la formule
+    assert.throws(() => officeCards.issueCard(staff, { discordId: "C2", account: "player" }), /carte principale/);
+    const c1 = officeCards.issueCard(staff, { discordId: "C1", account: "player", payLimit: "300" });
+    assert.equal(c1.typeName, "ÉCLIPSE");
+    assert.equal(c1.payLimit, 300_00);
+    // Carte secondaire : C2 paie avec l'argent de C1
+    const sec = officeCards.issueCard(staff, { discordId: "C1", account: "player", holderId: "C2", relation: "Conjoint", payLimit: 1000 });
+    assert.ok(sec.secondary);
+    const before = bank.getPlayer("C1").current_balance;
+    bankCards.pay({ cardId: sec.id, holderId: "C2", toAccount: bank.getPlayer("C2").account_number, amountCents: 400_00 });
+    assert.equal(bank.getPlayer("C1").current_balance, before - 400_00);
+    assert.throws(() => bankCards.pay({ cardId: sec.id, holderId: "C2", toAccount: bank.getPlayer("C2").account_number, amountCents: 700_00 }), /Plafond/);
+    // Plafond relevé par le banquier
+    officeCards.setCardLimits(staff, { family: "buckme", cardId: sec.id, payLimit: "5000" });
+    bankCards.pay({ cardId: sec.id, holderId: "C2", toAccount: bank.getPlayer("C2").account_number, amountCents: 700_00 });
+    // Retrait d'espèces avec la carte ORIGIN
+    inv.withdrawCashImperialCard({ discordId: "C2", cardId: c2.id, dollars: 100, family: "buckme" });
+    // Compte gelé : la carte ne passe plus
+    office.setFrozen(staff, { discordId: "C1", frozen: true, note: "Enquête" });
+    assert.throws(() => bankCards.pay({ cardId: c1.id, holderId: "C1", toAccount: bank.getPlayer("C2").account_number, amountCents: 100 }), /gelé/);
+    office.setFrozen(staff, { discordId: "C1", frozen: false });
+    // Suspendue puis désactivée par la banque
+    officeCards.setCardStatus(staff, { family: "buckme", cardId: c1.id, action: "suspend", note: "Fraude" });
+    assert.throws(() => bankCards.pay({ cardId: c1.id, holderId: "C1", toAccount: bank.getPlayer("C2").account_number, amountCents: 100 }), /suspendue/);
+    officeCards.setCardStatus(staff, { family: "buckme", cardId: c1.id, action: "disable" });
+    // Carte IMPERIAL NOIR depuis le même outil (C2 est client Impérial)
+    const noir = officeCards.issueCard(staff, { discordId: "C2", account: "noir" });
+    assert.equal(noir.typeName, "IMPERIAL NOIR");
+    const list = officeCards.cardsOf("C2").map((c) => c.typeName);
+    assert.ok(list.includes("ORIGIN") && list.includes("IMPERIAL NOIR") && list.includes("ÉCLIPSE"));
+});
