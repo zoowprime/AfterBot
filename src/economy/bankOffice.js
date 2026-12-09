@@ -186,13 +186,13 @@ function listClients({ query = "", filter = "all" } = {}) {
 
 function requirePlayer(discordId) {
     const player = bank.getPlayer(discordId);
-    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone : il doit d'abord faire /telephone.");
+    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone : il doit d'abord créer son personnage sur le panel.");
     return player;
 }
 
 function rowOf(discordId) {
     const row = q.players.all().find((r) => r.discord_id === String(discordId));
-    if (!row) throw new BankError("Ce joueur n'a pas encore de téléphone : il doit d'abord faire /telephone.");
+    if (!row) throw new BankError("Ce joueur n'a pas encore de téléphone : il doit d'abord créer son personnage sur le panel.");
     return row;
 }
 

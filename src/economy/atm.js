@@ -30,7 +30,7 @@ function getPin(discordId) {
 function setPin(discordId, pin) {
     if (!isValidPin(pin)) throw new BankError("Le code doit contenir exactement 4 chiffres.");
     const row = q.get.get(String(discordId));
-    if (!row) throw new BankError("Tu n'as pas encore de téléphone (commande /telephone).");
+    if (!row) throw new BankError("Tu n'as pas encore de téléphone : crée ton personnage sur le panel.");
     q.setPin.run(String(pin), String(discordId));
 }
 

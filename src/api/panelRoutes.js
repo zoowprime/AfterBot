@@ -33,6 +33,7 @@ const bankOffice = require("../economy/bankOffice");
 const { db } = require("../database/db");
 const { sendLog, sendDm } = require("./panelLog");
 const panelShows = require("./panelShows");
+const { ensurePhone } = require("../phone/ensurePhone");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const DOCUMENTS = ["carte_identite", "permis"];
@@ -247,7 +248,9 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const member = client.users?.fetch ? await client.users.fetch(req.discordId).catch(() => null) : null;
         characters.logNewCharacter(client, { member, character, source: "Panel After Story" }).catch(() => {});
 
-        res.json(panelMe(req.discordId, bank.getPlayer(req.discordId), req.grade));
+        // Le téléphone (numéro 555, compte Buckme) est débloqué tout de suite
+        const player = ensurePhone(client, req.discordId);
+        res.json(panelMe(req.discordId, player, req.grade));
     }));
 
     /* ---------- Actions sur l'inventaire (mêmes règles que /inventaire) ---------- */
@@ -330,7 +333,7 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const giver = inv.getCharacter(req.discordId);
         sendDm(client, toId, { embeds: [ui.success(
             "🎁 Tu as reçu un objet",
-            `**${giver ? inv.fullName(giver) : "Quelqu'un"}** t'a donné **${what}**. Ouvre ton inventaire (panel ou \`/inventaire\`) pour le voir.`
+            `**${giver ? inv.fullName(giver) : "Quelqu'un"}** t'a donné **${what}**. Ouvre ton inventaire sur le panel pour le voir.`
         )] });
         sendLog(client, {
             title: "🤝 Objet donné", memberId: req.discordId,

@@ -214,7 +214,7 @@ function resetPlayer(discordId) {
         }
         const imperial = q.imperialById.get(id);
         if (imperial && imperial.balance > 0) {
-            throw new BankError(`Ce joueur a encore ${formatMoney(imperial.balance)} sur son compte Buck Me Imperial. Un banquier doit d'abord le vider (/banque debiter).`);
+            throw new BankError(`Ce joueur a encore ${formatMoney(imperial.balance)} sur son compte Buck Me Imperial. Un banquier doit d'abord le vider (Banque du panel).`);
         }
         // Administrateur d'une entreprise Imperial : la banque doit d'abord en désigner un autre
         const imperialCompany = q.imperialAdminOf.get(id);
@@ -254,7 +254,7 @@ function resetPlayer(discordId) {
 
 function requirePlayer(discordId) {
     const player = getPlayer(discordId);
-    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (commande /telephone).");
+    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (il doit d'abord créer son personnage sur le panel).");
     return player;
 }
 

@@ -142,13 +142,13 @@ function createCard({ accountKind, ownerId, holderId, relation = "", payLimit, w
             plan = "pro";
         } else {
             const player = bank.getPlayer(ownerId);
-            if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (/telephone).");
+            if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (il doit d'abord créer son personnage sur le panel).");
             if (!player.buckme_unlocked) throw new BankError("Le compte Buck Me de ce joueur n'est pas ouvert.");
             mainHolder = player.discord_id;
             plan = player.bank_plan === "premium" ? "premium" : "buckme";
         }
         const holder = String(holderId || mainHolder);
-        if (!bank.getPlayer(holder)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (/telephone).");
+        if (!bank.getPlayer(holder)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (personnage à créer sur le panel).");
         const allowed = allowedHolders(accountKind, ownerId);
         if (allowed && !allowed.includes(holder)) {
             throw new BankError("Pour un compte Pro, la carte va au patron ou à un membre de l'équipe.");

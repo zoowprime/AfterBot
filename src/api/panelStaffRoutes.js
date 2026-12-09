@@ -364,7 +364,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 { name: "📝 Motif", value: motif, inline: false }
             ]
         });
-        res.json({ ok: true, message: "Téléphone remis à zéro. Le joueur refera /telephone." });
+        res.json({ ok: true, message: "Téléphone remis à zéro. Un nouveau numéro lui sera attribué à sa prochaine connexion au panel." });
     }));
 
     /* ---------- Entreprise RP (Resp. staff et +, comme /entreprise creer) ---------- */
@@ -375,9 +375,9 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         await sendDm(client, id, { embeds: [ui.success(
             "🏢 Ton entreprise est ouverte !",
             `Tu es le patron de **${created.name}**.\n\n` +
-            "• `/mon-entreprise stockage` : déposer, retirer et gérer le stock\n" +
-            "• `/mon-entreprise recruter` / `virer` : ton équipe\n" +
-            "• `/mon-entreprise employes` : la liste de tes employés"
+            "Gère-la depuis le panel, onglet **Métiers** :\n" +
+            "• ouvrir ou fermer le service\n" +
+            "• le stock, ton équipe et les candidatures (CV) des joueurs"
         )] });
         await done(req, {
             action: "company_create", targetId: id, title: "🏗️ Entreprise créée", details: created.name,
@@ -480,12 +480,45 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         if (!validId(employeeId)) throw fail("Choisis un joueur.");
         company.staffHire({ companyId: c.id, employeeId, staffId: req.discordId });
         const who = await targetName(employeeId);
-        await sendDm(client, employeeId, { embeds: [ui.success("🏢 Nouvel emploi", `Le staff t'a ajouté à l'entreprise **${c.name}**. Ouvre \`/mon-entreprise\`.`)] });
+        await sendDm(client, employeeId, { embeds: [ui.success("🏢 Nouvel emploi", `Le staff t'a ajouté à l'entreprise **${c.name}**. Ouvre l'onglet Métiers du panel.`)] });
         await done(req, {
             action: "company_hire", targetId: employeeId, title: "👷 Embauche par le staff", details: c.name,
             fields: [{ name: "🏢 Entreprise", value: `${c.name} (#${c.id})`, inline: true }]
         });
         res.json({ ok: true, message: `${who} travaille maintenant chez « ${c.name} ».` });
+    }));
+
+    // Renommer (ex-/entreprise renommer)
+    app.post("/api/panel/staff/companies/:companyId/rename", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const old = c.name;
+        const renamed = company.renameCompany({ companyId: c.id, name: req.body?.name, staffId: req.discordId });
+        await done(req, {
+            action: "company_rename", targetId: renamed.boss_id, title: "✏️ Entreprise renommée", details: `${old} → ${renamed.name}`,
+            fields: [{ name: "🏢 Entreprise", value: `${old} → ${renamed.name} (#${renamed.id})`, inline: false }]
+        });
+        res.json({ ok: true, message: `« ${old} » s'appelle maintenant « ${renamed.name} ».` });
+    }));
+
+    // Changer de patron (ex-/entreprise changer-patron) : l'ancien reste employé par défaut
+    app.post("/api/panel/staff/companies/:companyId/boss", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const newBossId = String(req.body?.bossId || "");
+        if (!validId(newBossId)) throw fail("Choisis le nouveau patron.");
+        const keep = req.body?.keepOldBoss !== false;
+        const { oldBossId, company: updated } = company.changeBoss({ companyId: c.id, newBossId, staffId: req.discordId, keepOldBoss: keep });
+        const [who, oldWho] = [await targetName(newBossId), await targetName(oldBossId)];
+        await sendDm(client, newBossId, { embeds: [ui.success("👑 Tu es patron !", `Le staff t'a confié **${updated.name}**. Gère-la depuis l'onglet Métiers du panel.`)] });
+        await sendDm(client, oldBossId, { embeds: [ui.info("🏢 Changement de patron", `**${who}** dirige maintenant **${updated.name}**. ${keep ? "Tu restes employé." : "Tu ne fais plus partie de l'entreprise."}`)] });
+        await done(req, {
+            action: "company_boss", targetId: newBossId, title: "👑 Nouveau patron", details: `${updated.name} · ${oldWho} → ${who}`,
+            fields: [
+                { name: "🏢 Entreprise", value: `${updated.name} (#${updated.id})`, inline: true },
+                { name: "👑 Patron", value: who, inline: true },
+                { name: "↩️ Ancien patron", value: `${oldWho} (${keep ? "reste employé" : "parti"})`, inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `${who} dirige maintenant « ${updated.name} ».` });
     }));
 
     app.post("/api/panel/staff/companies/:companyId/fire", panelAuth, need("company"), handle(async (req, res) => {
@@ -554,7 +587,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             accountNumber = link.company.account_number;
         } else {
             const p = bank.getPlayer(id);
-            if (!p) throw fail("Ce joueur n'a pas encore de téléphone : il doit d'abord faire /telephone.");
+            if (!p) throw fail("Ce joueur n'a pas encore de téléphone : il doit d'abord créer son personnage sur le panel.");
             accountNumber = p.account_number;
         }
         const account = bank.staffMove({

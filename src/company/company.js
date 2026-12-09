@@ -150,7 +150,7 @@ function getLogs(companyId, limit = 15) {
 function createCompany({ bossId, name, staffId }) {
     const clean = cleanName(name);
     return transaction(() => {
-        if (!inv.getCharacter(bossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        if (!inv.getCharacter(bossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(bossId);
         if (current) {
             throw new CompanyError(`Ce joueur fait déjà partie de **${current.company.name}** (${current.role === "boss" ? "patron" : "employé"}).`);
@@ -224,7 +224,7 @@ function changeBoss({ companyId, newBossId, staffId, keepOldBoss = true }) {
         const company = getCompany(companyId);
         if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
         if (company.boss_id === String(newBossId)) throw new CompanyError("Ce joueur est déjà le patron.");
-        if (!inv.getCharacter(newBossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        if (!inv.getCharacter(newBossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(newBossId);
         if (current && current.company.id !== company.id) {
             throw new CompanyError(`Ce joueur fait déjà partie de **${current.company.name}**.`);
@@ -246,7 +246,7 @@ function staffHire({ companyId, employeeId, staffId }) {
         const company = getCompany(companyId);
         if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
         if (String(employeeId) === company.boss_id) throw new CompanyError("Ce joueur est déjà le patron de cette entreprise.");
-        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(employeeId);
         if (current) {
             throw new CompanyError(current.company.id === company.id
@@ -282,7 +282,7 @@ function hire({ bossId, employeeId }) {
     return transaction(() => {
         const { company } = requireBoss(bossId);
         if (String(employeeId) === String(bossId)) throw new CompanyError("Tu es déjà le patron de ton entreprise.");
-        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+        if (!inv.getCharacter(employeeId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(employeeId);
         if (current) {
             throw new CompanyError(current.company.id === company.id

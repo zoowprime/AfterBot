@@ -101,7 +101,7 @@ function requireCompany(companyId) {
 
 function requirePlayer(discordId) {
     const player = bank.getPlayer(discordId);
-    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (commande /telephone).");
+    if (!player) throw new BankError("Ce joueur n'a pas encore de téléphone (il doit d'abord créer son personnage sur le panel).");
     return player;
 }
 

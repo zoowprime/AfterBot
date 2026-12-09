@@ -88,3 +88,28 @@ test("ATM du panel : 3 codes faux bloquent aussi /atm", async () => {
     assert.ok(atm.lockedMinutes("ANA") > 0);
     assert.equal((await call(ana, "POST", "/api/panel/atm/unlock", { pin: "1234" })).status, 400);
 });
+
+test("cartes dans le panel (ex-/carte) : infos, paiement, retrait, plafond", async () => {
+    const staff = { id: "STAFF", name: "Staff", access: { role: "directeur", staff: true } };
+    bank.createPlayer({ discordId: "CID", firstName: "Cid", lastName: "Test" });
+    inv.createCharacter({ discordId: "CID", firstName: "Cid", lastName: "Test", nationality: "Américaine", sex: "Homme", birthplace: "Vice City", age: 30, photo: null });
+    office.openAccount(staff, { discordId: "CID", plan: "buckme" });
+    office.moveMoney(staff, { discordId: "CID", credit: true, amountCents: 20_000_00, note: "Paie" });
+    require("../src/economy/bankOfficeCards").issueCard(staff, { discordId: "CID", account: "player" });
+    const cid = login("CID");
+    const list = await call(cid, "GET", "/api/panel/cards");
+    assert.equal(list.body.cards.length, 1);
+    const card = list.body.cards[0];
+    assert.equal(card.usable, true);
+    // Paiement vers le compte de Bob, puis retrait de liquide
+    const bob = bank.getPlayer("ANA"); // compte ouvert (gelé : il peut encore recevoir)
+    const paid = await call(cid, "POST", "/api/panel/cards/pay", { key: card.key, toAccount: bob.account_number, amount: "150", motif: "Café" });
+    assert.equal(paid.status, 200, paid.body.error);
+    assert.equal(bank.getPlayer("CID").current_balance, 20_000_00 - 150_00);
+    const out = await call(cid, "POST", "/api/panel/cards/withdraw", { key: card.key, dollars: 100 });
+    assert.equal(out.status, 200, out.body.error);
+    assert.equal(out.body.cash, 100);
+    // Au-delà du plafond de retrait de la carte ORIGIN (2 000 $) : refusé ; carte d'un autre : refusée
+    assert.equal((await call(cid, "POST", "/api/panel/cards/withdraw", { key: card.key, dollars: 5000 })).status, 400);
+    assert.equal((await call(login("BOB"), "POST", "/api/panel/cards/withdraw", { key: card.key, dollars: 10 })).status, 400);
+});

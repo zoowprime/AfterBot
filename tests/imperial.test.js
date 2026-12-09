@@ -7,7 +7,6 @@ const { db } = require("../src/database/db");
 const bank = require("../src/economy/bank");
 const imperial = require("../src/economy/imperial");
 const { createApiServer } = require("../src/api/server");
-const command = require("../src/commands/imperial");
 
 const client = { config: { discord: { clientId: "1" }, api: { port: 0, phoneUrl: "http://localhost:5173", clientSecret: "x" } } };
 let server, base;
@@ -96,38 +95,6 @@ test("reset du téléphone : l'accès part, le journal reste", () => {
     bank.resetPlayer("I2");
     assert.equal(imperial.getStatus("I2"), "none");
     assert.equal(imperial.getHistory("I2").length, 1);
-});
-
-test("/imperial activer : code en MP, réponse et log", async () => {
-    bank.createPlayer({ discordId: "I3", firstName: "Ada", lastName: "Noir" });
-    const dms = [];
-    const target = {
-        id: "I3", username: "ada", tag: "ada", toString: () => "<@I3>",
-        displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png",
-        send: async (m) => dms.push(m)
-    };
-    const replies = [], logs = [];
-    const interaction = {
-        user: { id: "900", username: "Banquier", tag: "Banquier", toString: () => "<@900>" },
-        member: { displayName: "Banquier" },
-        replied: false,
-        client: {
-            config: { channels: { logs: "LOGS" } },
-            channels: { fetch: async () => ({ send: async (m) => logs.push(m) }) }
-        },
-        options: {
-            getUser: () => target,
-            getString: () => null,
-            getSubcommand: () => "activer"
-        },
-        reply: async (p) => { interaction.replied = true; replies.push(p); }
-    };
-    await command.execute(interaction);
-    assert.equal(imperial.getStatus("I3"), "active");
-    assert.equal(dms.length, 1);
-    assert.match(JSON.stringify(dms[0].embeds[0].toJSON()), /\|\|\d{6}\|\|/);
-    assert.match(replies[0].embeds[0].toJSON().title, /activé/);
-    assert.equal(logs.length, 1);
 });
 
 test("compte Imperial séparé : dépôt banquier, virements dans les deux sens, audit", async () => {
@@ -373,30 +340,6 @@ test("espace banquier : nomination, code, clients, dépôt, cartes, demandes, au
     assert.equal(r.status, 403);
     const all = bankers.getAudit({ limit: 200 }).map((a) => a.action);
     assert.ok(all.includes("banker_add") && all.includes("banker_remove"));
-});
-
-test("/imperial banquier-ajouter et banquier-retirer", async () => {
-    bank.createPlayer({ discordId: "B3", firstName: "Hugo", lastName: "Grant" });
-    const replies = [];
-    const make = (sub) => ({
-        client: { config: { channels: {} } },
-        user: { id: "900", username: "boss", tag: "boss", toString: () => "<@900>" },
-        member: { displayName: "Boss" },
-        options: {
-            getSubcommand: () => sub,
-            getUser: (n) => (n === "joueur" ? { id: "B3", username: "hugo", tag: "hugo", displayAvatarURL: () => "https://cdn.discordapp.com/embed/avatars/0.png", send: async () => { throw new Error("MP fermés"); }, toString: () => "<@B3>" } : null),
-            getString: () => null
-        },
-        reply: async (p) => replies.push(p),
-        replied: false,
-        deferred: false
-    });
-    await command.execute(make("banquier-ajouter"));
-    const bankers = require("../src/economy/imperialBankers");
-    assert.equal(bankers.isBanker("B3"), true);
-    assert.match(JSON.stringify(replies.at(-1)), /MP fermés/);
-    await command.execute(make("banquier-retirer"));
-    assert.equal(bankers.isBanker("B3"), false);
 });
 
 test("contrats : épargne, crédit, placement, opérations, clôture, audit, reset bloqué", async () => {

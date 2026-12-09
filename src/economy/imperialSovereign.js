@@ -129,7 +129,7 @@ function usage(card) {
 
 // Le titulaire doit faire partie de l'entreprise (administrateur ou collaborateur)
 function checkHolder(company, holderId) {
-    if (!bank.getPlayer(holderId)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (/telephone).");
+    if (!bank.getPlayer(holderId)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (personnage à créer sur le panel).");
     if (!companies.peopleOf(company.id).includes(String(holderId))) {
         throw new BankError("Le titulaire doit d'abord être ajouté comme collaborateur de l'entreprise.");
     }

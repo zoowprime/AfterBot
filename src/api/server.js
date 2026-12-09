@@ -37,6 +37,7 @@ const { registerPanelBankRoutes } = require("./panelBankRoutes");
 const { registerPhoneBankRoutes } = require("./phoneBankRoutes");
 const { registerPanelJobRoutes } = require("./panelJobRoutes");
 const { registerPanelAtmRoutes } = require("./panelAtmRoutes");
+const { ensurePhone } = require("../phone/ensurePhone");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -140,10 +141,18 @@ function createApiServer(client) {
     }
 
 
-    // Téléphone : session ET téléphone (/telephone) obligatoires
+    // Téléphone : session ET téléphone (attribué à la création du personnage) obligatoires
     function auth(req, res, next) {
         const session = sessionOf(req);
-        const player = session ? bank.getPlayer(session.discord_id) : null;
+        let player = session ? bank.getPlayer(session.discord_id) : null;
+        // Personnage créé sur le panel mais téléphone pas encore attribué : on l'attribue
+        if (session && !player) {
+            try {
+                player = ensurePhone(client, session.discord_id);
+            } catch {
+                player = null;
+            }
+        }
         if (!player) return res.status(401).json({ error: "Non connecté." });
         req.session = session;
         req.player = player;
@@ -174,7 +183,13 @@ function createApiServer(client) {
         }
         req.session = session;
         req.discordId = session.discord_id;
-        req.player = bank.getPlayer(session.discord_id);
+        // Personnage créé => téléphone attribué automatiquement (plus de /telephone)
+        try {
+            req.player = ensurePhone(client, session.discord_id);
+        } catch (error) {
+            console.error("❌ Téléphone automatique impossible :", error?.message || error);
+            req.player = bank.getPlayer(session.discord_id);
+        }
         next();
     }
 
@@ -627,7 +642,7 @@ function createApiServer(client) {
         ui.sendLog(client, ui.logEmbed({
             title: "📥 Nouvelle demande Buck Me Imperial",
             color: 0xC9A45C,
-            description: `${bank.fullName(player)} : ${text}\nÀ traiter dans l'espace banquier ou avec /imperial demandes.`
+            description: `${bank.fullName(player)} : ${text}\nÀ traiter dans l'espace banquier ou dans la Banque du panel.`
         })).catch(() => {});
     }
 

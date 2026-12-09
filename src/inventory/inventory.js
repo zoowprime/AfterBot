@@ -213,7 +213,7 @@ function removeByItem(discordId, itemId, quantity, message) {
 function give({ fromId, toId, slotId, quantity }) {
     if (String(fromId) === String(toId)) throw new InventoryError("Tu ne peux pas te donner un objet à toi-même.");
     const receiver = getCharacter(toId);
-    if (!receiver) throw new InventoryError("Ce joueur n'a pas encore de personnage (`/personnage`).");
+    if (!receiver) throw new InventoryError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
     return transaction(() => {
         const slot = getSlot(fromId, slotId);
         if (slot.item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
@@ -279,7 +279,7 @@ function consume({ discordId, slotId }) {
 
 // ---------- Argent liquide ----------
 
-// account : "buckme" (par défaut), "pro" ou "imperial" (distributeur /atm)
+// account : "buckme" (par défaut), "pro" ou "imperial" (distributeur : ATM du panel)
 function withdrawCash({ discordId, dollars, account = "buckme" }) {
     checkQuantity(dollars);
     return transaction(() => {
@@ -319,7 +319,7 @@ function withdrawCashImperialCard({ discordId, cardId, dollars, sovereign = fals
 
 function staffAdd({ discordId, itemId, quantity, staffId }) {
     const item = requireItem(itemId);
-    if (item.document) throw new InventoryError("Les papiers sont créés uniquement par `/personnage`.");
+    if (item.document) throw new InventoryError("Les papiers sont créés uniquement à la création du personnage (panel).");
     return transaction(() => {
         addRaw(discordId, itemId, quantity, "ce joueur");
         log(discordId, "staff_add", itemId, quantity, null, staffId);

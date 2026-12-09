@@ -154,7 +154,7 @@ function createCard({ ownerId, holderId, relation = "", payLimit = DEFAULT_PAY_L
         const client = requireClient(ownerId);
         if (client.status === "revoked") throw new BankError("L'accès de ce client est révoqué.");
         const holder = String(holderId || ownerId);
-        if (!bank.getPlayer(holder)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (/telephone).");
+        if (!bank.getPlayer(holder)) throw new BankError("Le titulaire de la carte n'a pas encore de téléphone (personnage à créer sur le panel).");
         const kind = holder === String(ownerId) ? "primary" : "secondary";
         if (kind === "primary") {
             const current = cardsOfOwner(ownerId).find((c) => c.kind === "primary" && !FINAL.includes(c.status));

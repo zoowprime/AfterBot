@@ -14,6 +14,9 @@
 //   GET  /api/panel/atm/:session/transactions?account=buckme|savings|pro|imperial
 //   POST /api/panel/atm/:session/move  { account, withdraw, dollars }
 //   POST /api/panel/atm/:session/logout
+//   GET  /api/panel/cards                       mes cartes et ce qu'il reste à dépenser (ex-/carte infos)
+//   POST /api/panel/cards/pay      { key, toAccount, amount, motif }  (ex-/carte payer)
+//   POST /api/panel/cards/withdraw { key, dollars }                   (ex-/carte retirer)
 // =========================================
 
 const bank = require("../economy/bank");
@@ -22,6 +25,9 @@ const inv = require("../inventory/inventory");
 const screens = require("../atm/screens");
 const live = require("./live");
 const { sendLog } = require("./panelLog");
+const cardUse = require("../economy/cardUse");
+
+const GOLD = 0xC9A45C;
 
 const LABELS = { buckme: "Buckme", savings: "Livret Buckme", pro: "Buckme Pro", imperial: "Buck Me Imperial" };
 
@@ -93,7 +99,7 @@ function registerPanelAtmRoutes(app, { panelAuth, client }) {
 
     app.post("/api/panel/atm/unlock", panelAuth, handle(async (req, res) => {
         const id = req.discordId;
-        if (!bank.getPlayer(id)) throw fail("Tu n'as pas encore de compte Buckme : fais d'abord /telephone.");
+        if (!bank.getPlayer(id)) throw fail("Tu n'as pas encore de compte Buckme : crée d'abord ton personnage sur le panel.");
         if (!atm.getPin(id)) throw fail("Tu n'as pas encore de code ATM. Choisis-le dans ton téléphone : app Buckme, rubrique « Code ATM ».");
         if (!bank.atmAccounts(id).length) throw fail("Tu n'as aucun compte ouvert (Buckme, Buckme Pro ou Buck Me Imperial). Va voir un banquier.");
         const pin = String(req.body?.pin || "");
@@ -156,6 +162,45 @@ function registerPanelAtmRoutes(app, { panelAuth, client }) {
             ]
         }).catch(() => {});
         res.json({ ok: true, message: `${withdraw ? "Retrait" : "Dépôt"} de ${amount} effectué.`, ...screen(id) });
+    }));
+
+    /* ---------- Cartes bancaires (ex-/carte) ---------- */
+
+    app.get("/api/panel/cards", panelAuth, handle(async (req, res) => {
+        res.json({ cards: cardUse.cardsOf(req.discordId), cash: inv.countOf(req.discordId, "argent") });
+    }));
+
+    app.post("/api/panel/cards/pay", panelAuth, handle(async (req, res) => {
+        const id = req.discordId;
+        const amountCents = Math.round(Number(String(req.body?.amount ?? "").replace(",", ".")) * 100);
+        if (!Number.isFinite(amountCents) || amountCents < 1) throw fail("Montant invalide.");
+        const motif = String(req.body?.motif || "").trim().slice(0, 80);
+        const out = cardUse.pay(id, { key: req.body?.key, toAccount: String(req.body?.toAccount || ""), amountCents, note: motif });
+        const fields = [
+            { name: "💳 Carte", value: out.name, inline: true },
+            { name: "🏦 Payé à", value: out.target.name, inline: true },
+            { name: "💵 Montant", value: `**${bank.formatMoney(amountCents)}**`, inline: false },
+            { name: "📊 Reste à dépenser (30 j)", value: bank.formatMoney(out.usage.payLeft), inline: true }
+        ];
+        if (motif) fields.push({ name: "📝 Motif", value: motif, inline: true });
+        await sendLog(client, { title: `💳 Paiement par carte · ${out.name} (panel)`, memberId: id, color: GOLD, fields }).catch(() => {});
+        res.json({ ok: true, message: `Paiement de ${bank.formatMoney(amountCents)} accepté (${out.target.name}).`, cards: cardUse.cardsOf(id), cash: inv.countOf(id, "argent") });
+    }));
+
+    app.post("/api/panel/cards/withdraw", panelAuth, handle(async (req, res) => {
+        const id = req.discordId;
+        const dollars = screens.parseDollars(req.body?.dollars);
+        if (!dollars) throw fail(`Montant invalide : un nombre entier entre 1 et ${screens.MAX_DOLLARS.toLocaleString("fr-FR")} $.`);
+        const out = cardUse.withdraw(id, { key: req.body?.key, dollars });
+        await sendLog(client, {
+            title: `💵 Retrait par carte · ${out.name} (panel)`, memberId: id, color: GOLD,
+            fields: [
+                { name: "💳 Carte", value: out.name, inline: true },
+                { name: "💵 Retiré", value: `**${bank.formatMoney(dollars * 100)}**`, inline: true },
+                { name: "💵 Liquide sur lui", value: bank.formatMoney(out.cash * 100), inline: true }
+            ]
+        }).catch(() => {});
+        res.json({ ok: true, message: `Retrait de ${bank.formatMoney(dollars * 100)} effectué : le liquide est dans ton inventaire.`, cards: cardUse.cardsOf(id), cash: out.cash });
     }));
 
     app.post("/api/panel/atm/:session/logout", panelAuth, handle(async (req, res) => {
