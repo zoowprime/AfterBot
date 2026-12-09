@@ -347,3 +347,65 @@ test("hôpital : caisse, filières d'approvisionnement, paie, factures, signalem
     care = (await call(out, "GET", "/api/panel/care")).body;
     assert.ok(care.prescriptions.some((p) => p.text.includes("Antalgique")));
 });
+
+test("hôpital : laboratoire, mini-jeu de production rejoué et noté par le serveur", async () => {
+    const hosp = company.membershipOf("DIR").company;
+    const lab = require("../src/hospital/lab");
+    const pharmacy = require("../src/hospital/pharmacy");
+    const nur = login("NUR");
+    const amb = login("AMB");
+    const base = `/api/panel/hospital/${hosp.id}`;
+    for (const [id, n] of [["ecorce_saule", 4], ["menthe", 2], ["eau_sterile", 2]]) pharmacy.addRaw(hosp.id, id, n);
+
+    // L'ambulancier n'a pas accès au labo ; il manque des ingrédients pour l'antibiotique
+    assert.equal((await call(amb, "POST", `${base}/lab/start`, { medId: "antalgique" })).status, 400);
+    assert.equal((await call(nur, "POST", `${base}/lab/start`, { medId: "antibiotique" })).status, 400);
+    let r = await call(nur, "POST", `${base}/lab/start`, { medId: "antalgique" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(pharmacy.countOf(hosp.id, "ecorce_saule"), 2);
+    assert.equal((await call(nur, "POST", `${base}/lab/start`, { medId: "antalgique" })).status, 400); // une à la fois
+    const { params: p, session } = r.body;
+    assert.equal(r.body.mine.id, session.id);
+
+    // Gestes parfaits construits à partir des paramètres
+    const grind = Array.from({ length: p.grind.beats }, (_, i) => p.grind.lead + i * p.grind.interval);
+    assert.equal(lab.scoreGrind(p.grind, grind), 100);
+    assert.ok(lab.scoreGrind(p.grind, grind.map((t) => t + 400)) < 20);
+    // Dosage : un pilote automatique qui suit la zone
+    const holds = [];
+    let g = 0;
+    let down = null;
+    for (let t = 0; t < p.dose.duration; t += p.dose.step) {
+        const hold = g < lab.doseZone(p.dose, t);
+        if (hold && down === null) down = t;
+        if (!hold && down !== null) { holds.push([down, t]); down = null; }
+        g = Math.max(0, Math.min(1, g + (hold ? p.dose.up : -p.dose.down) * (p.dose.step / 1000)));
+    }
+    if (down !== null) holds.push([down, p.dose.duration]);
+    assert.ok(lab.scoreDose(p.dose, holds) >= 90, String(lab.scoreDose(p.dose, holds)));
+    assert.ok(lab.scoreDose(p.dose, []) < 30);
+    // Mélange : tourner à la bonne vitesse dans le bon sens
+    const speed = ((2 * Math.PI) / p.mix.turn) * (p.mix.clockwise ? 1 : -1);
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+    const mix = Array.from({ length: 200 }, (_, i) => [i * 40, wrap(i * 40 * speed)]);
+    assert.ok(lab.scoreMix(p.mix, mix) >= 90);
+    assert.ok(lab.scoreMix(p.mix, mix.map(([t, a]) => [t, -a])) < 20); // mauvais sens
+
+    // Trop rapide : refusé ; à temps : qualité excellente, puis repos et rangement
+    assert.throws(() => lab.finish({ actorId: "NUR", companyId: hosp.id, sessionId: session.id, grind, dose: holds, mix, now: Date.now() + 1000 }), /trop rapide/);
+    const done = lab.finish({ actorId: "NUR", companyId: hosp.id, sessionId: session.id, grind, dose: holds, mix, now: Date.now() + 40_000 });
+    assert.equal(done.quality, "excellent");
+    assert.equal(done.status, "brewing");
+    assert.equal((await call(nur, "POST", `${base}/lab/${session.id}/collect`)).status, 400); // pas encore prêt
+    db.prepare("UPDATE hospital_lab SET ready_at = 0 WHERE id = ?").run(session.id);
+    const before = pharmacy.countOf(hosp.id, "antalgique", "excellent");
+    r = await call(nur, "POST", `${base}/lab/${session.id}/collect`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(pharmacy.countOf(hosp.id, "antalgique", "excellent"), before + 2);
+
+    // Une partie bâclée : ratée, ingrédients perdus
+    r = await call(nur, "POST", `${base}/lab/start`, { medId: "antalgique" });
+    const bad = lab.finish({ actorId: "NUR", companyId: hosp.id, sessionId: r.body.session.id, grind: [], dose: [], mix: [], now: Date.now() + 40_000 });
+    assert.equal(bad.status, "failed");
+    assert.equal(pharmacy.countOf(hosp.id, "ecorce_saule"), 0);
+});

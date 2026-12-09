@@ -16,6 +16,9 @@
 //   POST /api/panel/hospital/:companyId/finance/:op              fund | payout | salary | payroll | buy
 //   POST /api/panel/hospital/:companyId/bills                    { fileId, amount, motif }   facturer un dossier
 //   POST /api/panel/hospital/:companyId/bills/:billId/cancel
+//   GET  /api/panel/hospital/:companyId/lab                      recettes, lots au repos, ma préparation
+//   POST /api/panel/hospital/:companyId/lab/start                { medId }  → paramètres du mini-jeu
+//   POST /api/panel/hospital/:companyId/lab/:id/:op              finish { grind, dose, mix } | collect | abandon
 //   GET  /api/panel/care                             mes factures médicales et ordonnances (patient)
 //   POST /api/panel/care/bills/:id/pay               payer depuis mon compte Buckme
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
@@ -29,6 +32,7 @@ const licences = require("../hospital/licences");
 const patients = require("../hospital/patients");
 const pharmacy = require("../hospital/pharmacy");
 const finance = require("../hospital/finance");
+const lab = require("../hospital/lab");
 const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
@@ -312,6 +316,41 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         const companyId = Number(req.params.companyId);
         const bill = finance.cancelBill({ actorId: req.discordId, companyId, billId: req.params.billId });
         res.json({ ok: true, message: `Facture n° ${bill.id} annulée.`, ...finance.view(req.discordId, companyId) });
+    }));
+
+    /* ---------- Laboratoire (mini-jeu de production) ---------- */
+
+    app.get("/api/panel/hospital/:companyId/lab", panelAuth, handle(async (req, res) => {
+        res.json(lab.view(req.discordId, Number(req.params.companyId)));
+    }));
+
+    app.post("/api/panel/hospital/:companyId/lab/start", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const out = lab.start({ actorId: req.discordId, companyId, medId: String(req.body?.medId || "") });
+        res.json({ ok: true, message: `Ingrédients prêts : ${out.session.med}.`, session: out.session, params: out.params, ...lab.view(req.discordId, companyId) });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/lab/:sessionId/:op", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const args = { actorId: req.discordId, companyId, sessionId: Number(req.params.sessionId) };
+        let message;
+        let session = null;
+        if (req.params.op === "finish") {
+            const b = req.body || {};
+            session = lab.finish({ ...args, grind: b.grind, dose: b.dose, mix: b.mix });
+            message = session.status === "failed"
+                ? `Préparation ratée (${session.score}/100) : les ingrédients sont perdus.`
+                : `${session.med} : qualité ${session.qualityLabel.toLowerCase()} (${session.score}/100). Le lot repose.`;
+        } else if (req.params.op === "collect") {
+            session = lab.collect(args);
+            message = `${session.doses} × ${session.med} (${session.qualityLabel.toLowerCase()}) rangé(s) en pharmacie.`;
+        } else if (req.params.op === "abandon") {
+            lab.abandon(args);
+            message = "Préparation abandonnée : les ingrédients sont perdus.";
+        } else {
+            throw new company.CompanyError("Action inconnue.");
+        }
+        res.json({ ok: true, message, session, ...lab.view(req.discordId, companyId) });
     }));
 
     /* ---------- Côté patient ---------- */
