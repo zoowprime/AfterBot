@@ -8,6 +8,10 @@
 //   GET  /api/panel/hospital/:companyId/people?q=                citoyens pour ouvrir un dossier
 //   POST /api/panel/hospital/:companyId/patients                 { patientId, arrival, circumstance, reason, report }
 //   POST /api/panel/hospital/:companyId/patients/:fileId/:action report | triage | vitals | stabilize | scan | interview | diagnose | note | discharge
+//   GET  /api/panel/hospital/:companyId/pharmacy                 stock (qualités), registre des stupéfiants, produits que j'ai sur moi
+//   POST /api/panel/hospital/:companyId/pharmacy/deposit         { itemId, quantity }       inventaire → pharmacie
+//   POST /api/panel/hospital/:companyId/pharmacy/withdraw        { itemId, quantity, quality }  pharmacie → inventaire (gestion)
+//   POST /api/panel/hospital/:companyId/registry/sign            { ids | "all" }            secrétaire ou directeur
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
 //   POST /api/panel/health/players/:id/licences      { kind, action, motif }  délivrer / suspendre / rétablir / retirer
 // Les règles sont dans src/hospital/ (hospital.js : postes, licences.js : licences).
@@ -17,6 +21,7 @@ const company = require("../company/company");
 const hospital = require("../hospital/hospital");
 const licences = require("../hospital/licences");
 const patients = require("../hospital/patients");
+const pharmacy = require("../hospital/pharmacy");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
 const { sendDm, sendLog } = require("./panelLog");
@@ -182,6 +187,42 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
             sendDm(client, out.row.patient_id, { embeds: [ui.success("🏥 Sortie de l'hôpital", "Tu es autorisé à sortir. Prends soin de toi !")] }).catch(() => false);
         }
         res.json({ ok: true, message: out.message, file: patients.detail(out.row) });
+    }));
+
+    /* ---------- Pharmacie et registre ---------- */
+
+    function pharmacyOut(discordId, companyId) {
+        const a = hospital.requireAccess(discordId, companyId);
+        const mine = inv.getSlots(discordId).filter((sl) => pharmacy.isPharmacyItem(sl.item_id));
+        const carried = new Map();
+        for (const sl of mine) carried.set(sl.item_id, (carried.get(sl.item_id) || 0) + sl.quantity);
+        return {
+            ...pharmacy.stockView(a.company.id),
+            carried: [...carried.entries()].map(([id, quantity]) => ({ id, name: pharmacy.nameOfItem(id), quantity })),
+            registry: pharmacy.registry(a.company.id),
+            unsigned: pharmacy.unsignedCount(a.company.id),
+            qualities: pharmacy.QUALITY_LABELS
+        };
+    }
+
+    app.get("/api/panel/hospital/:companyId/pharmacy", panelAuth, handle(async (req, res) => {
+        res.json(pharmacyOut(req.discordId, Number(req.params.companyId)));
+    }));
+
+    app.post("/api/panel/hospital/:companyId/pharmacy/:op", panelAuth, handle(async (req, res) => {
+        if (!["deposit", "withdraw"].includes(req.params.op)) throw new company.CompanyError("Action inconnue.");
+        const args = { actorId: req.discordId, companyId: Number(req.params.companyId), itemId: String(req.body?.itemId || ""), quantity: req.body?.quantity, quality: String(req.body?.quality || "standard") };
+        const out = req.params.op === "deposit" ? pharmacy.deposit(args) : pharmacy.withdraw(args);
+        res.json({
+            ok: true,
+            message: req.params.op === "deposit" ? `${out.quantity} × ${out.item} rangé(s) en pharmacie.` : `${out.quantity} × ${out.item} sorti(s) de la pharmacie.`,
+            ...pharmacyOut(req.discordId, Number(req.params.companyId))
+        });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/registry/sign", panelAuth, handle(async (req, res) => {
+        const n = pharmacy.sign({ actorId: req.discordId, companyId: Number(req.params.companyId), ids: req.body?.ids });
+        res.json({ ok: true, message: n ? `${n} ligne(s) signée(s) au registre.` : "Rien à signer.", ...pharmacyOut(req.discordId, Number(req.params.companyId)) });
     }));
 
     app.post("/api/panel/hospital/:companyId/role", panelAuth, handle(async (req, res) => {

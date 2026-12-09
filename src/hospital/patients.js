@@ -21,6 +21,7 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const hospital = require("./hospital");
 const { PATHOLOGIES, CIRCUMSTANCES, getPathology, getCircumstance, draw, protocolOf } = require("./pathologies");
+const pharmacy = require("./pharmacy");
 
 const { CompanyError } = company;
 
@@ -73,6 +74,70 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_hospital_events ON hospital_patient_events(file_id, id);
 `);
 
+// Traitement : doses données, gestes faits (chirurgie, réanimation, suivi), patient soigné
+for (const sql of [
+    "ALTER TABLE hospital_patients ADD COLUMN given TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE hospital_patients ADD COLUMN acts TEXT NOT NULL DEFAULT '{}'",
+    "ALTER TABLE hospital_patients ADD COLUMN treated INTEGER NOT NULL DEFAULT 0",
+    "ALTER TABLE hospital_patients ADD COLUMN prescription TEXT NOT NULL DEFAULT ''"
+]) {
+    try {
+        db.exec(sql);
+    } catch {
+        // colonne déjà là
+    }
+}
+
+const ACT_KEYS = { Chirurgie: "surgery", "Réanimation": "reanimation", "Suivi infirmier": "followup" };
+const ACT_LABELS = { surgery: "Chirurgie", reanimation: "Réanimation", followup: "Suivi infirmier" };
+
+function json(value, fallback = {}) {
+    try {
+        return JSON.parse(value) || fallback;
+    } catch {
+        return fallback;
+    }
+}
+
+// Ce qu'il faut réellement pour guérir (d'après la VRAIE pathologie) : { meds: { id: qty }, acts: [..] }
+// Un médicament avec une note (« si état de choc ») est facultatif.
+function needsOf(row) {
+    const p = getPathology(row.pathology);
+    const meds = {};
+    const acts = [];
+    for (const t of p?.treatment || []) {
+        if (t.act) acts.push(ACT_KEYS[t.act]);
+        else if (!t.note) meds[t.med] = (meds[t.med] || 0) + t.qty;
+    }
+    return { meds, acts };
+}
+
+// Reste à faire : { doses, total, acts: [..] }
+function remainingOf(row) {
+    const need = needsOf(row);
+    const given = json(row.given);
+    const done = json(row.acts);
+    let doses = 0;
+    let total = 0;
+    for (const [m, q] of Object.entries(need.meds)) {
+        total += q;
+        doses += Math.max(0, q - (given[m] || 0));
+    }
+    return { doses, total, acts: need.acts.filter((k) => !done[k]) };
+}
+
+// Traitement complet ? Le patient redevient stable et ne s'aggrave plus
+function checkCured(rowId, actorId) {
+    const row = getRow(rowId);
+    if (row.treated) return row;
+    const left = remainingOf(row);
+    if (left.doses === 0 && left.acts.length === 0) {
+        db.prepare("UPDATE hospital_patients SET treated = 1, level = 0, clock_at = ? WHERE id = ?").run(Date.now(), row.id);
+        addEvent(row.id, "cured", actorId, { text: "Traitement complet : le patient est stabilisé et se rétablit." });
+    }
+    return getRow(row.id);
+}
+
 function text(value, max = TEXT_MAX) {
     return String(value ?? "").replace(/\r/g, "").trim().slice(0, max);
 }
@@ -89,7 +154,7 @@ function advance(row, now = Date.now()) {
     if (!row || row.status !== "open") return row;
     const p = getPathology(row.pathology);
     const max = MAX_LEVEL[p?.severity] ?? 3;
-    if (row.level >= max) return row;
+    if (row.level >= max || row.treated) return row;
     const steps = Math.floor((now - row.clock_at) / STEP_MS);
     if (steps <= 0) return row;
     const level = Math.min(max, row.level + steps);
@@ -116,7 +181,7 @@ function getRow(fileId) {
 
 // Prochaine aggravation : ms restantes (null si aucune)
 function nextChangeIn(row, now = Date.now()) {
-    if (row.status !== "open") return null;
+    if (row.status !== "open" || row.treated) return null;
     const max = MAX_LEVEL[getPathology(row.pathology)?.severity] ?? 3;
     if (row.level >= max) return null;
     return Math.max(0, row.clock_at + STEP_MS - now);
@@ -173,6 +238,7 @@ function summary(row, now = Date.now()) {
         triage: row.triage || null,
         triageLabel: TRIAGE[row.triage] || null,
         diagnosis: row.diagnosis ? { id: row.diagnosis, name: getPathology(row.diagnosis)?.name || row.diagnosis } : null,
+        treated: Boolean(row.treated),
         status: row.status,
         statusLabel: STATUS_LABELS[row.status],
         closedAt: row.closed_at || null
@@ -195,6 +261,9 @@ function detail(row) {
         // Protocole conseillé pour le diagnostic posé (juste ou faux)
         protocol: diag ? protocolOf(diag) : null,
         closeNote: row.close_note,
+        prescription: row.prescription || "",
+        given: Object.entries(json(row.given)).map(([id, n]) => ({ id, name: pharmacy.nameOfItem(id), count: n })),
+        actsDone: Object.keys(json(row.acts)).map((k) => ACT_LABELS[k] || k),
         exams: { vitals: lastOf("vitals"), scan: lastOf("scan"), interview: lastOf("interview") },
         vitalsHistory: events.filter((e) => e.kind === "vitals").slice(-12).map((e) => ({ at: e.at, ...e.data })),
         events
@@ -237,6 +306,9 @@ const RULES = {
     interview: { test: (a) => a.can.medical, error: "L'interrogatoire médical est fait par un médecin licencié." },
     diagnose: { test: (a) => a.can.medical, error: "Seul un médecin licencié pose un diagnostic." },
     note: { test: (a) => Boolean(a.role), error: "Il faut un poste à l'hôpital." },
+    // Médecin : tout ; infirmier : ce qui est prescrit ; ambulancier : sérum (perfusion de base)
+    administer: { test: (a) => a.can.medical || a.can.nursing || a.role === "paramedic", error: "Seuls les soignants administrent des médicaments." },
+    resuscitate: { test: (a) => a.can.medical, error: "La réanimation est menée par un médecin licencié." },
     discharge: { test: (a) => a.can.desk || a.can.medical, error: "La sortie est signée par le secrétariat ou un médecin." }
 };
 
@@ -292,7 +364,9 @@ const ACTION_DONE = {
     interview: "Interrogatoire noté.",
     diagnose: "Diagnostic enregistré.",
     note: "Note ajoutée au dossier.",
-    discharge: "Dossier clos."
+    discharge: "Dossier clos.",
+    administer: "Médicament administré.",
+    resuscitate: "Réanimation notée."
 };
 
 function act({ actorId, companyId, fileId, action, body = {} }) {
@@ -321,6 +395,69 @@ function act({ actorId, companyId, fileId, action, body = {} }) {
         }
         case "vitals": {
             addEvent(row.id, "vitals", actorId, { ...measure(row), state: LEVELS[row.level] });
+            // Suivi infirmier (overdose) : une surveillance par un(e) infirmier(e) une fois les médicaments donnés
+            const left = remainingOf(row);
+            if (a.role === "nurse" && left.doses === 0 && left.acts.includes("followup")) {
+                const acts = { ...json(row.acts), followup: true };
+                db.prepare("UPDATE hospital_patients SET acts = ? WHERE id = ?").run(JSON.stringify(acts), row.id);
+                addEvent(row.id, "act", actorId, { act: "Suivi infirmier", text: "Surveillance infirmière assurée" });
+                checkCured(row.id, actorId);
+            }
+            break;
+        }
+        case "administer": {
+            const med = pharmacy.getMed(body.itemId);
+            if (!med) throw new CompanyError("Choisis un médicament.");
+            const quality = pharmacy.QUALITIES.includes(body.quality) ? body.quality : "standard";
+            const prescribed = (row.diagnosis ? protocolOf(getPathology(row.diagnosis)) : []).some((t) => t.med === med.id);
+            if (!a.can.medical) {
+                if (a.role === "paramedic" && med.id !== "serum") throw new CompanyError("L'ambulancier ne pose qu'une perfusion de sérum. Le reste est prescrit par un médecin.");
+                if (a.role !== "paramedic" && !prescribed) throw new CompanyError("Ce médicament n'est pas prescrit : il faut le diagnostic et l'accord d'un médecin.");
+            }
+            pharmacy.takeRaw(a.company.id, med.id, 1, quality);
+            pharmacy.registryRaw(a.company.id, { direction: "out", itemId: med.id, quality, quantity: 1, reason: `Patient n° ${row.id} (${row.patient_name})`, fileId: row.id, actorId });
+            const need = needsOf(row).meds[med.id] || 0;
+            const given = json(row.given);
+            const useful = (given[med.id] || 0) < need;
+            given[med.id] = (given[med.id] || 0) + 1;
+            db.prepare("UPDATE hospital_patients SET given = ? WHERE id = ?").run(JSON.stringify(given), row.id);
+            let effect;
+            const max = Math.min(2, MAX_LEVEL[p.severity] ?? 3);
+            const worsen = (why) => {
+                const level = getRow(row.id).level;
+                if (level < max) {
+                    db.prepare("UPDATE hospital_patients SET level = ?, clock_at = ? WHERE id = ?").run(level + 1, now, row.id);
+                    addEvent(row.id, "state", "", { from: LEVELS[level], to: LEVELS[level + 1], cause: why });
+                }
+            };
+            if (useful) {
+                effect = quality === "excellent" ? "Effet renforcé" : quality === "poor" ? "Effet réduit" : "Effet attendu";
+                // Le soin remet le compteur à zéro (excellent : 5 minutes de mieux)
+                db.prepare("UPDATE hospital_patients SET clock_at = ? WHERE id = ?").run(now + (quality === "excellent" ? 5 * 60_000 : 0), row.id);
+                const left = remainingOf(getRow(row.id));
+                if (left.total && left.doses <= left.total / 2 && row.level >= 2) {
+                    db.prepare("UPDATE hospital_patients SET level = 1 WHERE id = ?").run(row.id);
+                    addEvent(row.id, "state", "", { from: "critical", to: "unstable", cause: "Amélioration grâce au traitement" });
+                }
+                if (quality === "poor" && Math.random() < 0.35) worsen("Médicament de mauvaise qualité");
+            } else {
+                effect = "Sans effet utile";
+                if (med.narcotic && Math.random() < 0.3) worsen("Produit inadapté");
+            }
+            addEvent(row.id, "administer", actorId, { item: med.id, name: med.name, quality: pharmacy.QUALITY_LABELS[quality], narcotic: med.narcotic, effect });
+            checkCured(row.id, actorId);
+            break;
+        }
+        case "resuscitate": {
+            const needed = needsOf(row).acts.includes("reanimation");
+            if (needed) {
+                const acts = { ...json(row.acts), reanimation: true };
+                db.prepare("UPDATE hospital_patients SET acts = ?, clock_at = ? WHERE id = ?").run(JSON.stringify(acts), now, row.id);
+                addEvent(row.id, "act", actorId, { act: "Réanimation", text: "Réanimation : le cœur repart" });
+                checkCured(row.id, actorId);
+            } else {
+                addEvent(row.id, "act", actorId, { act: "Réanimation", text: "Réanimation tentée : pas nécessaire" });
+            }
             break;
         }
         case "stabilize": {
@@ -361,8 +498,9 @@ function act({ actorId, companyId, fileId, action, body = {} }) {
             const note = text(body.note, 200);
             if (against && note.length < 3) throw new CompanyError("Indique pourquoi le patient part contre avis médical.");
             const status = against ? "left" : "discharged";
-            db.prepare("UPDATE hospital_patients SET status = ?, closed_at = ?, closed_by = ?, close_note = ? WHERE id = ?")
-                .run(status, now, String(actorId), note, row.id);
+            const prescription = a.can.medical ? text(body.prescription, 400) : "";
+            db.prepare("UPDATE hospital_patients SET status = ?, closed_at = ?, closed_by = ?, close_note = ?, prescription = ? WHERE id = ?")
+                .run(status, now, String(actorId), note, prescription, row.id);
             addEvent(row.id, "close", actorId, { status, note });
             break;
         }
@@ -376,5 +514,5 @@ function act({ actorId, companyId, fileId, action, body = {} }) {
 
 module.exports = {
     STEP_MS, LEVELS, LEVEL_LABELS, TRIAGE, ARRIVALS, PATHOLOGIES, CIRCUMSTANCES,
-    advance, getRow, allowedActions, requireFile, listFor, summary, detail, openFile, act, measure
+    advance, getRow, allowedActions, needsOf, remainingOf, checkCured, json, addEvent, requireFile, listFor, summary, detail, openFile, act, measure
 };

@@ -29,6 +29,8 @@ const CATEGORIES = [
     { id: "boissons", name: "Boissons", emoji: "🥤" },
     { id: "outils", name: "Outils", emoji: "🧰" },
     { id: "soins", name: "Soins", emoji: "🩹" },
+    { id: "medicaments", name: "Médicaments", emoji: "💊" },
+    { id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
     { id: "papiers", name: "Papiers", emoji: "🪪" }
 ];
 
@@ -109,7 +111,33 @@ const ITEMS = [
     { id: "crochet", category: "outils", name: "Crochet de serrure", emoji: "🗝️", weight: 50, stackable: true },
 
     // ---- Soins ----
-    { id: "bandage", category: "soins", name: "Bandage", emoji: "🩹", weight: 50, stackable: true, use: { kind: "consume", text: "mets" } }
+    { id: "bandage", category: "soins", name: "Bandage", emoji: "🩹", weight: 50, stackable: true, use: { kind: "consume", text: "mets" } },
+
+    // ---- Médicaments et ingrédients (pharmacie de l'hôpital, voir src/hospital/pharmacy.js) ----
+    { id: "antalgique", category: "medicaments", name: "Antalgique léger", emoji: "💊", weight: 60, stackable: true },
+    { id: "sirop_febrifuge", category: "medicaments", name: "Sirop fébrifuge", emoji: "💊", weight: 60, stackable: true },
+    { id: "serum", category: "medicaments", name: "Sérum physio.", emoji: "💊", weight: 60, stackable: true },
+    { id: "antibiotique", category: "medicaments", name: "Antibiotique", emoji: "💊", weight: 60, stackable: true },
+    { id: "hemostatique", category: "medicaments", name: "Hémostatique", emoji: "💊", weight: 60, stackable: true },
+    { id: "morphine", category: "medicaments", name: "Morphine", emoji: "💊", weight: 60, stackable: true },
+    { id: "anesthesiant", category: "medicaments", name: "Anesthésiant", emoji: "💊", weight: 60, stackable: true },
+    { id: "substitut", category: "medicaments", name: "Substitut sevrage", emoji: "💊", weight: 60, stackable: true },
+    { id: "adrenaline", category: "medicaments", name: "Adrénaline", emoji: "💊", weight: 60, stackable: true },
+    { id: "ecorce_saule", category: "ingredients_med", name: "Écorce de saule", emoji: "🌿", weight: 100, stackable: true },
+    { id: "menthe", category: "ingredients_med", name: "Menthe", emoji: "🌿", weight: 100, stackable: true },
+    { id: "eau_sterile", category: "ingredients_med", name: "Eau stérile", emoji: "🌿", weight: 100, stackable: true },
+    { id: "echinacee", category: "ingredients_med", name: "Échinacée", emoji: "🌿", weight: 100, stackable: true },
+    { id: "miel", category: "ingredients_med", name: "Miel", emoji: "🌿", weight: 100, stackable: true },
+    { id: "sel", category: "ingredients_med", name: "Sel", emoji: "🌿", weight: 100, stackable: true },
+    { id: "penicilline", category: "ingredients_med", name: "Pénicilline", emoji: "🌿", weight: 100, stackable: true },
+    { id: "ail_sauvage", category: "ingredients_med", name: "Ail sauvage", emoji: "🌿", weight: 100, stackable: true },
+    { id: "ortie", category: "ingredients_med", name: "Ortie", emoji: "🌿", weight: 100, stackable: true },
+    { id: "aloe_vera", category: "ingredients_med", name: "Aloe vera", emoji: "🌿", weight: 100, stackable: true },
+    { id: "pavot", category: "ingredients_med", name: "Pavot", emoji: "🌿", weight: 100, stackable: true },
+    { id: "alcool_medical", category: "ingredients_med", name: "Alcool médical", emoji: "🌿", weight: 100, stackable: true },
+    { id: "valeriane", category: "ingredients_med", name: "Valériane", emoji: "🌿", weight: 100, stackable: true },
+    { id: "ephedra", category: "ingredients_med", name: "Éphédra", emoji: "🌿", weight: 100, stackable: true },
+    { id: "digitale", category: "ingredients_med", name: "Digitale", emoji: "🌿", weight: 100, stackable: true }
 ];
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

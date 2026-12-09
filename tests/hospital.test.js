@@ -205,3 +205,65 @@ test("hôpital : dossier patient, triage, constantes, diagnostic, aggravation et
     const left = await call(doc, "POST", `${base}/${row.id}/discharge`, { againstAdvice: true, note: "Refuse les soins" });
     assert.equal(left.body.file.status, "left");
 });
+
+test("hôpital : pharmacie, médicaments au patient, qualité, registre des stupéfiants, guérison", async () => {
+    const hosp = company.membershipOf("DIR").company;
+    const patientsMod = require("../src/hospital/patients");
+    const pharmacy = require("../src/hospital/pharmacy");
+    const doc = login("DOC");
+    const nur = login("NUR");
+    const amb = login("AMB");
+    const dir = login("DIR");
+    const base = `/api/panel/hospital/${hosp.id}`;
+    // Dépôt depuis l'inventaire (DOC porte les produits)
+    for (const [id, q] of [["morphine", 3], ["serum", 4], ["antibiotique", 2], ["hemostatique", 2], ["anesthesiant", 2], ["antalgique", 1]]) inv.addRaw("DOC", id, q);
+    assert.equal((await call(doc, "POST", `${base}/pharmacy/deposit`, { itemId: "pain", quantity: 1 })).status, 400);
+    for (const id of ["morphine", "serum", "antibiotique", "hemostatique", "anesthesiant", "antalgique"]) {
+        const r = await call(doc, "POST", `${base}/pharmacy/deposit`, { itemId: id, quantity: inv.countOf("DOC", id) });
+        assert.equal(r.status, 200, JSON.stringify(r.body));
+    }
+    let ph = (await call(doc, "GET", `${base}/pharmacy`)).body;
+    assert.equal(ph.meds.find((m) => m.id === "morphine").byQuality.standard, 3);
+    assert.ok(ph.unsigned >= 2); // morphine + anesthésiant entrés au registre
+
+    // Blessure par balle : hémostatique, morphine, anesthésiant, antibiotique + chirurgie
+    const row = patientsMod.openFile({ actorId: "AMB", companyId: hosp.id, patientId: "OUT", arrival: "walk", circumstance: "gunshot" });
+    const file = `${base}/patients/${row.id}`;
+    // L'infirmier ne donne rien sans prescription ; l'ambulancier seulement du sérum
+    assert.equal((await call(nur, "POST", `${file}/administer`, { itemId: "morphine" })).status, 400);
+    assert.equal((await call(amb, "POST", `${file}/administer`, { itemId: "morphine" })).status, 400);
+    assert.equal((await call(amb, "POST", `${file}/administer`, { itemId: "serum" })).status, 200);
+    await call(doc, "POST", `${file}/vitals`);
+    await call(doc, "POST", `${file}/diagnose`, { pathology: "gunshot" });
+    // Une fois prescrit, l'infirmier injecte
+    assert.equal((await call(nur, "POST", `${file}/administer`, { itemId: "morphine" })).status, 200);
+    for (const id of ["hemostatique", "anesthesiant", "antibiotique"]) assert.equal((await call(doc, "POST", `${file}/administer`, { itemId: id })).status, 200);
+    let f = (await call(doc, "GET", file)).body.file;
+    assert.equal(f.state, "unstable"); // amélioré, mais il manque la chirurgie
+    assert.equal(f.treated, false);
+    assert.ok(f.given.some((g) => g.id === "morphine"));
+    // Plus de stock : erreur claire
+    assert.equal(pharmacy.countOf(hosp.id, "hemostatique"), 1);
+    // Chirurgie (faite par le mini-jeu à l'étape 6) : on la simule ici
+    db.prepare("UPDATE hospital_patients SET acts = ? WHERE id = ?").run(JSON.stringify({ surgery: true }), row.id);
+    patientsMod.checkCured(row.id, "DOC");
+    f = (await call(doc, "GET", file)).body.file;
+    assert.equal(f.state, "stable");
+    assert.equal(f.treated, true);
+    assert.equal(f.nextChangeIn, null);
+    // Sortie normale avec ordonnance
+    const out = await call(doc, "POST", `${file}/discharge`, { prescription: "Antalgique léger 3 fois par jour" });
+    assert.equal(out.body.file.prescription, "Antalgique léger 3 fois par jour");
+
+    // Registre : sorties de morphine et d'anesthésiant pour ce patient ; seul le secrétariat/directeur signe
+    ph = (await call(doc, "GET", `${base}/pharmacy`)).body;
+    assert.ok(ph.registry.some((r) => r.direction === "out" && r.itemId === "morphine" && r.fileId === row.id));
+    assert.equal((await call(nur, "POST", `${base}/registry/sign`, { ids: "all" })).status, 400);
+    // DIR est secrétaire depuis le premier test : il signe tout
+    const signed = await call(dir, "POST", `${base}/registry/sign`, { ids: "all" });
+    assert.equal(signed.status, 200, JSON.stringify(signed.body));
+    assert.equal(signed.body.unsigned, 0);
+    // Retrait vers l'inventaire : gestion seulement (DOC gère : pas de directeur en poste)
+    assert.equal((await call(nur, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 400);
+    assert.equal((await call(doc, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 200);
+});
