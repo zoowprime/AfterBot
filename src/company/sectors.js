@@ -5,6 +5,7 @@
 //   ""         : entreprise classique (équipe, stock, candidatures)
 //   "hospital" : Hôpital (postes médicaux, licences, patients, pharmacie,
 //                bloc opératoire) : voir src/hospital/
+//   "farm"     : Ferme (compostage → engrais, cultures, élevage) : voir src/farm/
 //   les autres : pour l'instant comme une entreprise classique (nom du
 //                secteur affiché partout) ; leurs outils viendront plus tard.
 // unique : une seule entreprise de ce secteur en ville (institutions).
@@ -48,6 +49,14 @@ const SECTORS = [
         unique: true,
         description: "La banque de la ville. Ses outils restent dans la catégorie Banque du panel.",
         activity: "Comptes, cartes, crédits et services aux entreprises."
+    },
+    {
+        id: "farm",
+        name: "Ferme",
+        emoji: "🚜",
+        icon: "leaf",
+        description: "Fournisseur agricole : engrais, graines, fumier, cultures pour les fast-foods, élevage. Outils dans l'onglet « Ferme ».",
+        activity: "Production agricole : engrais, graines, fruits et légumes."
     },
     {
         id: "liquor",

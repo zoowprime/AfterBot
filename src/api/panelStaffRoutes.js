@@ -29,6 +29,8 @@
 //   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
+//   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
+//   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
@@ -65,6 +67,7 @@ const { sendLog, sendDm } = require("./panelLog");
 const { createModeration } = require("./panelModeration");
 const { panelInventory } = require("./panelRoutes");
 const presence = require("../session/presence");
+const farm = require("../farm/farm");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -493,6 +496,19 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: illegal.settings() });
+    }));
+
+    app.get("/api/panel/staff/farm", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ settings: farm.settings() });
+    }));
+
+    app.post("/api/panel/staff/farm/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = farm.setSettings({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "farm_settings", title: "🚜 Réglages des fermes modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: farm.settings() });
     }));
 
     app.post("/api/panel/staff/illegal/prices", panelAuth, need("company"), handle(async (req, res) => {

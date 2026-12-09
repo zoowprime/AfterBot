@@ -473,6 +473,7 @@ module.exports = {
     addToStock,
     stockSummary,
     getLogs,
+    log,
     createCompany,
     deleteCompany,
     renameCompany,

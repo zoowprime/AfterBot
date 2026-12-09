@@ -34,6 +34,7 @@ const CATEGORIES = [
     { id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
     { id: "papiers", name: "Papiers", emoji: "🪪" },
     { id: "pieces_armes", name: "Pièces d'armes", emoji: "🔩" },
+    { id: "agricole", name: "Agricole", emoji: "🌾" },
     { id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
 
@@ -158,8 +159,9 @@ const ITEMS = [
     { id: "douilles", category: "pieces_armes", name: "Lot de douilles", emoji: "🧱", weight: 300, stackable: true },
     { id: "poudre", category: "pieces_armes", name: "Poudre", emoji: "🧂", weight: 200, stackable: true },
     // Matières et produits (business Drogue)
-    { id: "graines_cannabis", category: "illegal", name: "Graines", emoji: "🌱", weight: 10, stackable: true },
-    { id: "engrais", category: "illegal", name: "Engrais", emoji: "🧪", weight: 500, stackable: true },
+    // Graines de chanvre et engrais : légaux, produits par les fermes (src/farm/)
+    { id: "graines_cannabis", category: "agricole", name: "Graines de chanvre", emoji: "🌱", weight: 10, stackable: true },
+    { id: "engrais", category: "agricole", name: "Sac d'engrais", emoji: "🌾", weight: 500, stackable: true },
     { id: "sachets_vides", category: "illegal", name: "Sachets vides", emoji: "🛍️", weight: 20, stackable: true },
     { id: "feuilles_coca", category: "illegal", name: "Feuilles de coca", emoji: "🍃", weight: 100, stackable: true },
     { id: "solvant", category: "illegal", name: "Solvant", emoji: "🧪", weight: 500, stackable: true },

@@ -1,0 +1,62 @@
+// =========================================
+// PANEL — ESPACE FERME (entreprise du secteur « farm »)
+// -----------------------------------------
+//   GET  /api/panel/farm/:companyId                         stock agricole, compostage (mon lot, temps d'attente, derniers lots)
+//   POST /api/panel/farm/:companyId/compost/start           → { id, params } du mini-jeu (reprend mon lot en cours)
+//   POST /api/panel/farm/:companyId/compost/:id/finish      { gestures: { mix, turn, bag } } → score, sacs d'engrais
+//   POST /api/panel/farm/:companyId/compost/:id/abandon
+// Réglages du staff : /api/panel/staff/farm (panelStaffRoutes.js).
+// Les règles sont dans src/farm/. Fermé hors session (rpGate).
+// =========================================
+
+const company = require("../company/company");
+const farm = require("../farm/farm");
+const compost = require("../farm/compost");
+const { getItem } = require("../inventory/catalogue");
+
+// Produits agricoles affichés dans l'espace Ferme (les autres objets restent dans l'onglet Stock)
+const FARM_ITEMS = ["engrais", "graines_cannabis"];
+
+function registerPanelFarmRoutes(app, { panelAuth }) {
+    const handle = (fn) => async (req, res) => {
+        try {
+            await fn(req, res);
+        } catch (error) {
+            if (error instanceof company.CompanyError) {
+                return res.status(400).json({ error: error.message.replace(/\*\*/g, "") });
+            }
+            console.error("❌ Erreur ferme panel :", error);
+            res.status(500).json({ error: "Erreur du serveur, réessaie." });
+        }
+    };
+    const companyIdOf = (req) => Number(req.params.companyId);
+
+    app.get("/api/panel/farm/:companyId", panelAuth, handle(async (req, res) => {
+        const a = farm.requireFarmer(req.discordId, companyIdOf(req));
+        res.json({
+            company: { id: a.company.id, name: a.company.name },
+            me: { role: a.role, isBoss: a.isBoss },
+            products: FARM_ITEMS.map((id) => ({ id, name: getItem(id)?.name || id, emoji: getItem(id)?.emoji || "", quantity: farm.stockCount(a.company.id, id) })),
+            compost: compost.view(req.discordId, a.company.id)
+        });
+    }));
+
+    app.post("/api/panel/farm/:companyId/compost/start", panelAuth, handle(async (req, res) => {
+        res.json(compost.start({ actorId: req.discordId, companyId: companyIdOf(req) }));
+    }));
+
+    app.post("/api/panel/farm/:companyId/compost/:id/:op", panelAuth, handle(async (req, res) => {
+        const args = { actorId: req.discordId, companyId: companyIdOf(req), id: Number(req.params.id) };
+        if (req.params.op === "finish") {
+            const out = compost.finish({ ...args, gestures: req.body?.gestures });
+            const message = out.sacks > 0
+                ? `${out.sacks} sac${out.sacks > 1 ? "s" : ""} d'engrais rangé${out.sacks > 1 ? "s" : ""} dans le stockage (score ${out.score}/100).`
+                : `Aucun sac rangé (score ${out.score}/100).`;
+            return res.json({ ...out, message: out.capped ? `${message} Stock plein : ${out.lost} sac${out.lost > 1 ? "s" : ""} perdu${out.lost > 1 ? "s" : ""}.` : message });
+        }
+        if (req.params.op === "abandon") return res.json({ ...compost.abandon(args), message: "Lot abandonné." });
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+}
+
+module.exports = { registerPanelFarmRoutes, FARM_ITEMS };
