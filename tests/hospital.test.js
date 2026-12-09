@@ -263,8 +263,8 @@ test("hôpital : pharmacie, médicaments au patient, qualité, registre des stup
     const signed = await call(dir, "POST", `${base}/registry/sign`, { ids: "all" });
     assert.equal(signed.status, 200, JSON.stringify(signed.body));
     assert.equal(signed.body.unsigned, 0);
-    // Retrait vers l'inventaire : gestion seulement (DOC gère : pas de directeur en poste)
-    assert.equal((await call(nur, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 400);
+    // Retrait vers l'inventaire : stock courant pour tout poste, réserve sécurisée pour les soignants
+    assert.equal((await call(nur, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 200);
     assert.equal((await call(doc, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 200);
 });
 
@@ -466,4 +466,43 @@ test("hôpital : bloc opératoire, chirurgie rejouée et notée par le serveur, 
     assert.equal(bad.status, "failed");
     assert.equal(bad.died, true);
     assert.equal(patientsMod.getRow(shot.id).status, "dead");
+});
+
+test("hôpital : réserve sécurisée, journal des mouvements, vol déclaré, inventaire des stupéfiants", async () => {
+    const hosp = company.membershipOf("DIR").company;
+    const pharmacy = require("../src/hospital/pharmacy");
+    const finance = require("../src/hospital/finance");
+    const amb = login("AMB");
+    const nur = login("NUR");
+    const dir = login("DIR");
+    const base = `/api/panel/hospital/${hosp.id}`;
+    pharmacy.addRaw(hosp.id, "morphine", 4);
+    pharmacy.addRaw(hosp.id, "serum", 4);
+    // L'ambulancier ne voit pas la réserve et ne peut pas y toucher ; le stock courant, si
+    let ph = (await call(amb, "GET", `${base}/pharmacy`)).body;
+    assert.equal(ph.meds.find((m) => m.id === "morphine").locked, true);
+    assert.equal(ph.ingredients.find((i) => i.id === "pavot").quantity, null);
+    assert.equal(ph.moves.length, 0); // pas le journal
+    assert.equal((await call(amb, "POST", `${base}/pharmacy/withdraw`, { itemId: "morphine", quantity: 1 })).status, 400);
+    assert.equal((await call(amb, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 200);
+    // L'infirmier a accès à la réserve : sortie notée au registre et au journal
+    assert.equal((await call(nur, "POST", `${base}/pharmacy/withdraw`, { itemId: "morphine", quantity: 1 })).status, 200);
+    ph = (await call(dir, "GET", `${base}/pharmacy`)).body;
+    assert.ok(ph.moves.some((m) => m.kind === "withdraw" && m.itemId === "morphine" && m.actor.startsWith("Cid")));
+    assert.ok(ph.moves.some((m) => m.kind === "withdraw" && m.itemId === "serum" && m.actor.startsWith("Dan")));
+
+    // Vol déclaré par le secrétariat (DIR) : stock, registre, signalement
+    assert.equal((await call(nur, "POST", `${base}/pharmacy/theft`, { items: [{ itemId: "morphine", quantity: 1 }], note: "Armoire forcée" })).status, 400);
+    const before = pharmacy.countOf(hosp.id, "morphine", "standard");
+    const r = await call(dir, "POST", `${base}/pharmacy/theft`, { items: [{ itemId: "morphine", quantity: 2 }], note: "Armoire forcée cette nuit", suspect: "Homme cagoulé" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(pharmacy.countOf(hosp.id, "morphine", "standard"), before - 2);
+    assert.ok(r.body.registry.some((x) => x.reason === "Vol déclaré"));
+    assert.ok(finance.flags().some((f) => f.kind === "theft" && f.note.includes("cagoulé")));
+
+    // Inventaire : la morphine achetée au marché noir (hors registre) crée un écart
+    const st = await call(dir, "POST", `${base}/pharmacy/stocktake`);
+    assert.equal(st.status, 200, JSON.stringify(st.body));
+    const morphine = st.body.stocktake.find((x) => x.id === "morphine");
+    assert.notEqual(morphine.gap, 0);
 });

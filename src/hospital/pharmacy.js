@@ -88,6 +88,31 @@ db.exec(`
         signed_at     INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS idx_hospital_registry ON hospital_registry(company_id, id DESC);
+
+    -- Journal des mouvements de la pharmacie (qui a pris quoi) : traçabilité, vols internes
+    CREATE TABLE IF NOT EXISTS hospital_moves (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id  INTEGER NOT NULL,
+        kind        TEXT NOT NULL,              -- deposit | withdraw | theft | stocktake
+        item_id     TEXT NOT NULL DEFAULT '',
+        quality     TEXT NOT NULL DEFAULT 'standard',
+        quantity    INTEGER NOT NULL DEFAULT 0,
+        actor_id    TEXT NOT NULL DEFAULT '',
+        note        TEXT NOT NULL DEFAULT '',
+        at          INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_hospital_moves ON hospital_moves(company_id, id DESC);
+
+    -- Signalements (même table que finance.js) : vols, marché noir
+    CREATE TABLE IF NOT EXISTS hospital_flags (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_id  INTEGER NOT NULL,
+        kind        TEXT NOT NULL,
+        actor_id    TEXT NOT NULL DEFAULT '',
+        note        TEXT NOT NULL DEFAULT '',
+        at          INTEGER NOT NULL,
+        closed      INTEGER NOT NULL DEFAULT 0
+    );
 `);
 
 /* ---------- Stock ---------- */
@@ -130,22 +155,29 @@ function registryRaw(companyId, { direction, itemId, quality = "standard", quant
         .run(Number(companyId), direction, itemId, quality, quantity, reason || "", fileId, String(actorId || ""), Date.now());
 }
 
-function stockView(companyId) {
+// Réserve sécurisée : stupéfiants et ingrédients sensibles
+const isReserveItem = (id) => Boolean(getMed(id)?.narcotic || getIngredient(id)?.sensitive);
+
+// access : si fourni et sans droit sur la réserve, les quantités de la réserve sont masquées
+function stockView(companyId, access = null) {
     const rows = stockRows(companyId);
+    const hidden = access ? !canUseReserve(access) : false;
     const meds = MEDS.map((m) => {
         const byQuality = Object.fromEntries(QUALITIES.map((q) => [q, rows.find((r) => r.item_id === m.id && r.quality === q)?.quantity || 0]));
         const total = QUALITIES.reduce((s, q) => s + byQuality[q], 0);
-        return { id: m.id, name: m.name, category: m.category, narcotic: m.narcotic, total, low: total < 3, byQuality };
+        if (hidden && m.narcotic) return { id: m.id, name: m.name, category: m.category, narcotic: true, reserve: true, locked: true, total: null, low: false, byQuality: { poor: 0, standard: 0, excellent: 0 } };
+        return { id: m.id, name: m.name, category: m.category, narcotic: m.narcotic, reserve: m.narcotic, total, low: total < 3, byQuality };
     });
-    const ingredients = INGREDIENTS.map((i) => ({
-        id: i.id, name: i.name, sensitive: Boolean(i.sensitive), quantity: rows.find((r) => r.item_id === i.id)?.quantity || 0
-    }));
+    const ingredients = INGREDIENTS.map((i) => {
+        const locked = hidden && Boolean(i.sensitive);
+        return { id: i.id, name: i.name, sensitive: Boolean(i.sensitive), reserve: Boolean(i.sensitive), locked, quantity: locked ? null : rows.find((r) => r.item_id === i.id)?.quantity || 0 };
+    });
     return { meds, ingredients };
 }
 
 /* ---------- Droits ---------- */
 
-// Réserve : directeur, médecins et infirmiers ; retrait vers un inventaire : gestion (directeur ou médecin sans directeur)
+// Réserve sécurisée : patron, directeur, médecins et infirmiers. Stock courant : tout membre qui a un poste.
 function canUseReserve(a) {
     return a.isBoss || ["director", "doctor", "nurse"].includes(a.role);
 }
@@ -162,6 +194,7 @@ function deposit({ actorId, companyId, itemId, quantity }) {
         inv.removeByItem(actorId, itemId, qty, `Tu n'as pas ${qty} × ${nameOfItem(itemId)} sur toi.`);
         addRaw(a.company.id, itemId, qty, "standard");
         registryRaw(a.company.id, { direction: "in", itemId, quantity: qty, reason: "Dépôt depuis un inventaire", actorId });
+        moveRaw(a.company.id, { kind: "deposit", itemId, quantity: qty, actorId });
         inv.logHistory(actorId, "pharmacy_deposit", itemId, qty, String(a.company.id));
         return { item: nameOfItem(itemId), quantity: qty };
     });
@@ -169,17 +202,80 @@ function deposit({ actorId, companyId, itemId, quantity }) {
 
 function withdraw({ actorId, companyId, itemId, quantity, quality = "standard" }) {
     const a = hospital.requireAccess(actorId, companyId);
-    if (!a.can.manage) throw new CompanyError("Seul le directeur (ou un médecin s'il n'y a pas de directeur) sort des produits de la pharmacie.");
     if (!isPharmacyItem(itemId)) throw new CompanyError("Produit inconnu.");
+    if (!a.role) throw new CompanyError("Il faut un poste à l'hôpital.");
+    if (isReserveItem(itemId) && !canUseReserve(a)) throw new CompanyError("Réserve sécurisée : seuls le directeur, les médecins et les infirmiers y ont accès.");
     const qty = Math.floor(Number(quantity));
     if (!Number.isInteger(qty) || qty < 1 || qty > 10_000) throw new CompanyError("Quantité invalide.");
     return transaction(() => {
         takeRaw(a.company.id, itemId, qty, quality);
         inv.addRaw(actorId, itemId, qty);
         registryRaw(a.company.id, { direction: "out", itemId, quality, quantity: qty, reason: "Retrait vers un inventaire", actorId });
+        moveRaw(a.company.id, { kind: "withdraw", itemId, quality, quantity: qty, actorId });
         inv.logHistory(actorId, "pharmacy_withdraw", itemId, qty, String(a.company.id));
         return { item: nameOfItem(itemId), quantity: qty };
     });
+}
+
+/* ---------- Journal, vols, inventaire ---------- */
+
+const MOVE_LABELS = { deposit: "Rangé", withdraw: "Sorti", theft: "Vol déclaré", stocktake: "Inventaire" };
+
+function moveRaw(companyId, { kind, itemId = "", quality = "standard", quantity = 0, actorId, note = "" }) {
+    db.prepare("INSERT INTO hospital_moves (company_id, kind, item_id, quality, quantity, actor_id, note, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(Number(companyId), kind, itemId, getMed(itemId) ? quality : "standard", quantity, String(actorId || ""), note, Date.now());
+}
+
+function moves(companyId, limit = 80) {
+    return db.prepare("SELECT * FROM hospital_moves WHERE company_id = ? ORDER BY id DESC LIMIT ?").all(Number(companyId), limit)
+        .map((m) => ({
+            id: m.id, kind: m.kind, kindLabel: MOVE_LABELS[m.kind] || m.kind, itemId: m.item_id, item: m.item_id ? nameOfItem(m.item_id) : "",
+            quality: getMed(m.item_id) ? QUALITY_LABELS[m.quality] : null, quantity: m.quantity, reserve: isReserveItem(m.item_id),
+            actor: company.nameOf(m.actor_id) || "", note: m.note, at: m.at
+        }));
+}
+
+function requireDesk(a) {
+    if (!a.can.desk && !a.can.manage) throw new CompanyError("Réservé au secrétariat et à la direction.");
+}
+
+// Déclarer un vol : les produits manquants sortent du stock, le registre et le Département de la Santé sont prévenus
+function reportTheft({ actorId, companyId, items, note, suspect = "" }) {
+    const a = hospital.requireAccess(actorId, companyId);
+    requireDesk(a);
+    const list = (Array.isArray(items) ? items : []).slice(0, 30)
+        .map((i) => ({ itemId: String(i?.itemId || ""), quality: QUALITIES.includes(i?.quality) ? i.quality : "standard", quantity: Math.floor(Number(i?.quantity)) }))
+        .filter((i) => isPharmacyItem(i.itemId) && Number.isInteger(i.quantity) && i.quantity > 0);
+    if (!list.length) throw new CompanyError("Indique au moins un produit volé.");
+    const text = String(note || "").trim().slice(0, 300);
+    if (text.length < 5) throw new CompanyError("Décris ce qui s'est passé (5 caractères au moins).");
+    const who = String(suspect || "").trim().slice(0, 80);
+    return transaction(() => {
+        for (const i of list) {
+            takeRaw(a.company.id, i.itemId, i.quantity, i.quality);
+            registryRaw(a.company.id, { direction: "out", itemId: i.itemId, quality: i.quality, quantity: i.quantity, reason: "Vol déclaré", actorId });
+            moveRaw(a.company.id, { kind: "theft", itemId: i.itemId, quality: i.quality, quantity: i.quantity, actorId, note: text });
+        }
+        const summary = list.map((i) => `${i.quantity} × ${nameOfItem(i.itemId)}`).join(", ");
+        db.prepare("INSERT INTO hospital_flags (company_id, kind, actor_id, note, at) VALUES (?, 'theft', ?, ?, ?)")
+            .run(a.company.id, String(actorId), `${summary}. ${text}${who ? ` Suspect : ${who}.` : ""}`, Date.now());
+        return { company: a.company, summary, note: text, suspect: who, reserve: list.some((i) => isReserveItem(i.itemId)) };
+    });
+}
+
+// Inventaire des stupéfiants : ce que le registre annonce face à ce qui est vraiment en stock
+function stocktake({ actorId, companyId }) {
+    const a = hospital.requireAccess(actorId, companyId);
+    requireDesk(a);
+    const rows = MEDS.filter((m) => m.narcotic).map((m) => {
+        const r = db.prepare(`SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN quantity ELSE -quantity END), 0) AS n
+            FROM hospital_registry WHERE company_id = ? AND item_id = ?`).get(a.company.id, m.id);
+        const actual = countOf(a.company.id, m.id);
+        return { id: m.id, name: m.name, expected: r.n, actual, gap: actual - r.n };
+    });
+    const gaps = rows.filter((r) => r.gap !== 0);
+    moveRaw(a.company.id, { kind: "stocktake", actorId, note: gaps.length ? gaps.map((g) => `${g.name} ${g.gap > 0 ? "+" : ""}${g.gap}`).join(", ") : "Conforme au registre" });
+    return { rows, gaps: gaps.length };
 }
 
 /* ---------- Registre ---------- */
@@ -217,5 +313,6 @@ function sign({ actorId, companyId, ids }) {
 
 module.exports = {
     MEDS, INGREDIENTS, QUALITIES, QUALITY_LABELS, getMed, getIngredient, isPharmacyItem, nameOfItem,
-    countOf, addRaw, takeRaw, registryRaw, stockView, canUseReserve, deposit, withdraw, registry, unsignedCount, sign
+    countOf, addRaw, takeRaw, registryRaw, stockView, canUseReserve, isReserveItem, deposit, withdraw, registry, unsignedCount, sign,
+    moveRaw, moves, reportTheft, stocktake
 };

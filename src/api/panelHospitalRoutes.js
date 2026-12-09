@@ -11,6 +11,8 @@
 //   GET  /api/panel/hospital/:companyId/pharmacy                 stock (qualités), registre des stupéfiants, produits que j'ai sur moi
 //   POST /api/panel/hospital/:companyId/pharmacy/deposit         { itemId, quantity }       inventaire → pharmacie
 //   POST /api/panel/hospital/:companyId/pharmacy/withdraw        { itemId, quantity, quality }  pharmacie → inventaire (gestion)
+//   POST /api/panel/hospital/:companyId/pharmacy/theft           { items: [{ itemId, quality, quantity }], note, suspect }  déclarer un vol
+//   POST /api/panel/hospital/:companyId/pharmacy/stocktake       inventaire des stupéfiants (registre ↔ stock)
 //   POST /api/panel/hospital/:companyId/registry/sign            { ids | "all" }            secrétaire ou directeur
 //   GET  /api/panel/hospital/:companyId/finance                  caisse, journal, salaires, factures, catalogue des filières
 //   POST /api/panel/hospital/:companyId/finance/:op              fund | payout | salary | payroll | buy
@@ -224,9 +226,13 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         const carried = new Map();
         for (const sl of mine) carried.set(sl.item_id, (carried.get(sl.item_id) || 0) + sl.quantity);
         return {
-            ...pharmacy.stockView(a.company.id),
+            ...pharmacy.stockView(a.company.id, a),
+            canReserve: pharmacy.canUseReserve(a),
+            canDesk: Boolean(a.can.desk || a.can.manage),
+            moves: a.can.desk || a.can.manage ? pharmacy.moves(a.company.id) : [],
             carried: [...carried.entries()].map(([id, quantity]) => ({ id, name: pharmacy.nameOfItem(id), quantity })),
-            registry: pharmacy.registry(a.company.id),
+            // Registre des stupéfiants : soignants de la réserve, secrétariat et direction
+            registry: pharmacy.canUseReserve(a) || a.can.desk || a.can.manage ? pharmacy.registry(a.company.id) : [],
             unsigned: pharmacy.unsignedCount(a.company.id),
             qualities: pharmacy.QUALITY_LABELS
         };
@@ -237,6 +243,30 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
     }));
 
     app.post("/api/panel/hospital/:companyId/pharmacy/:op", panelAuth, handle(async (req, res) => {
+        if (req.params.op === "theft") {
+            const companyId = Number(req.params.companyId);
+            const out = pharmacy.reportTheft({ actorId: req.discordId, companyId, items: req.body?.items, note: req.body?.note, suspect: req.body?.suspect });
+            sendLog(client, {
+                title: `🚨 Vol déclaré à ${out.company.name}`, memberId: req.discordId,
+                fields: [
+                    { name: "Produits", value: out.summary, inline: false },
+                    { name: "Déclaration", value: out.note, inline: false },
+                    out.suspect ? { name: "Suspect", value: out.suspect, inline: true } : null,
+                    out.reserve ? { name: "⚠️", value: "Des produits de la réserve sécurisée (stupéfiants, ingrédients sensibles) ont disparu.", inline: false } : null
+                ].filter(Boolean)
+            }).catch(() => false);
+            return res.json({ ok: true, message: "Vol déclaré : le registre est à jour et la plainte est transmise.", ...pharmacyOut(req.discordId, companyId) });
+        }
+        if (req.params.op === "stocktake") {
+            const companyId = Number(req.params.companyId);
+            const out = pharmacy.stocktake({ actorId: req.discordId, companyId });
+            return res.json({
+                ok: true,
+                message: out.gaps ? `Inventaire : ${out.gaps} écart(s) avec le registre.` : "Inventaire : stock conforme au registre.",
+                stocktake: out.rows,
+                ...pharmacyOut(req.discordId, companyId)
+            });
+        }
         if (!["deposit", "withdraw"].includes(req.params.op)) throw new company.CompanyError("Action inconnue.");
         const args = { actorId: req.discordId, companyId: Number(req.params.companyId), itemId: String(req.body?.itemId || ""), quantity: req.body?.quantity, quality: String(req.body?.quality || "standard") };
         const out = req.params.op === "deposit" ? pharmacy.deposit(args) : pharmacy.withdraw(args);
