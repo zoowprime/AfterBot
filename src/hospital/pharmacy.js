@@ -134,7 +134,8 @@ function stockView(companyId) {
     const rows = stockRows(companyId);
     const meds = MEDS.map((m) => {
         const byQuality = Object.fromEntries(QUALITIES.map((q) => [q, rows.find((r) => r.item_id === m.id && r.quality === q)?.quantity || 0]));
-        return { id: m.id, name: m.name, category: m.category, narcotic: m.narcotic, total: QUALITIES.reduce((s, q) => s + byQuality[q], 0), byQuality };
+        const total = QUALITIES.reduce((s, q) => s + byQuality[q], 0);
+        return { id: m.id, name: m.name, category: m.category, narcotic: m.narcotic, total, low: total < 3, byQuality };
     });
     const ingredients = INGREDIENTS.map((i) => ({
         id: i.id, name: i.name, sensitive: Boolean(i.sensitive), quantity: rows.find((r) => r.item_id === i.id)?.quantity || 0

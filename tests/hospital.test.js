@@ -267,3 +267,83 @@ test("hôpital : pharmacie, médicaments au patient, qualité, registre des stup
     assert.equal((await call(nur, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 400);
     assert.equal((await call(doc, "POST", `${base}/pharmacy/withdraw`, { itemId: "serum", quantity: 1 })).status, 200);
 });
+
+test("hôpital : caisse, filières d'approvisionnement, paie, factures, signalements", async () => {
+    const hosp = company.membershipOf("DIR").company;
+    const finance = require("../src/hospital/finance");
+    const pharmacy = require("../src/hospital/pharmacy");
+    const patientsMod = require("../src/hospital/patients");
+    const doc = login("DOC");
+    const nur = login("NUR");
+    const dir = login("DIR");
+    const out = login("OUT");
+    const base = `/api/panel/hospital/${hosp.id}`;
+    db.prepare("UPDATE players SET current_balance = ? WHERE discord_id = ?").run(2_000_000, "DOC"); // 20 000 $
+    db.prepare("UPDATE players SET current_balance = ? WHERE discord_id = ?").run(500_000, "OUT");
+
+    // Caisse : la gestion l'alimente, l'infirmier ne voit pas les comptes
+    assert.equal((await call(nur, "POST", `${base}/finance/fund`, { amount: 100 })).status, 400);
+    assert.equal((await call(doc, "POST", `${base}/finance/fund`, { amount: 50_000 })).status, 400); // pas assez sur le compte
+    let r = await call(doc, "POST", `${base}/finance/fund`, { amount: 15_000 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.balance, 1_500_000);
+    assert.equal(bank.getPlayer("DOC").current_balance, 500_000);
+
+    // Caisse de médicaments : instantané, registre pour les stupéfiants
+    const morphineBefore = pharmacy.countOf(hosp.id, "morphine");
+    r = await call(doc, "POST", `${base}/finance/buy`, { channel: "crate", itemId: "morphine", quantity: 2 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.balance, 1_500_000 - 2 * 52_000);
+    assert.equal(pharmacy.countOf(hosp.id, "morphine"), morphineBefore + 2);
+    assert.ok(pharmacy.registry(hosp.id).some((x) => x.reason === "Caisse livrée"));
+    // Fournisseur : ingrédients seulement
+    assert.equal((await call(doc, "POST", `${base}/finance/buy`, { channel: "supplier", itemId: "morphine", quantity: 1 })).status, 400);
+    assert.equal((await call(doc, "POST", `${base}/finance/buy`, { channel: "supplier", itemId: "pavot", quantity: 5 })).status, 200);
+    assert.equal(pharmacy.countOf(hosp.id, "pavot"), 5);
+    // Marché noir (hasard maîtrisé) : arnaque, puis livraison médiocre tracée, hors registre
+    const regBefore = pharmacy.registry(hosp.id).length;
+    const scam = finance.buy({ actorId: "DOC", companyId: hosp.id, channel: "black", itemId: "morphine", quantity: 1, random: () => 0.1 });
+    assert.equal(scam.outcome, "scam");
+    const seq = [0.1, 0.9, 0.1]; // tracé, pas d'arnaque, médiocre
+    const deal = finance.buy({ actorId: "DOC", companyId: hosp.id, channel: "black", itemId: "morphine", quantity: 1, random: () => seq.shift() });
+    assert.equal(deal.outcome, "delivered");
+    assert.equal(deal.quality, "poor");
+    assert.equal(pharmacy.countOf(hosp.id, "morphine", "poor"), 1);
+    assert.equal(pharmacy.registry(hosp.id).length, regBefore);
+    assert.ok(finance.flags().length >= 2);
+    // Le Département de la Santé voit les signalements
+    const resp = login("RESP");
+    await call(resp, "POST", "/api/panel/staff/players/BOSS2/health-official", { on: true });
+    const gov = (await call(login("BOSS2"), "GET", "/api/panel/health")).body;
+    assert.ok(gov.flags.some((f) => f.kind === "black_market"));
+
+    // Paie : salaire fixé, tout ou rien
+    assert.equal((await call(doc, "POST", `${base}/finance/salary`, { memberId: "NUR", amount: 800 })).status, 200);
+    assert.equal((await call(doc, "POST", `${base}/finance/salary`, { memberId: "OUT", amount: 800 })).status, 400);
+    const nurBefore = bank.getPlayer("NUR").current_balance;
+    r = await call(doc, "POST", `${base}/finance/payroll`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(bank.getPlayer("NUR").current_balance, nurBefore + 80_000);
+    db.prepare("UPDATE hospital_salaries SET salary = ? WHERE discord_id = 'NUR'").run(100_000_000);
+    assert.equal((await call(doc, "POST", `${base}/finance/payroll`)).status, 400);
+
+    // Facture : secrétariat (DIR) facture, le patient paie depuis son compte
+    const row = patientsMod.openFile({ actorId: "NUR", companyId: hosp.id, patientId: "OUT", arrival: "walk", circumstance: "fall" });
+    const file = (await call(dir, "GET", `${base}/patients/${row.id}`)).body.file;
+    assert.ok(file.suggestedBill > 0);
+    assert.equal(file.bill, null);
+    assert.equal((await call(nur, "POST", `${base}/bills`, { fileId: row.id, amount: 300 })).status, 400);
+    const bill = await call(dir, "POST", `${base}/bills`, { fileId: row.id, amount: 300, motif: "Consultation" });
+    assert.equal(bill.status, 200, JSON.stringify(bill.body));
+    assert.equal((await call(dir, "POST", `${base}/bills`, { fileId: row.id, amount: 300 })).status, 400); // déjà facturé
+    let care = (await call(out, "GET", "/api/panel/care")).body;
+    assert.equal(care.bills[0].status, "unpaid");
+    const before = finance.balanceOf(hosp.id);
+    const paid = await call(out, "POST", `/api/panel/care/bills/${care.bills[0].id}/pay`);
+    assert.equal(paid.status, 200, JSON.stringify(paid.body));
+    assert.equal(finance.balanceOf(hosp.id), before + 30_000);
+    assert.equal(bank.getPlayer("OUT").current_balance, 470_000);
+    assert.equal((await call(out, "POST", `/api/panel/care/bills/${care.bills[0].id}/pay`)).status, 400);
+    care = (await call(out, "GET", "/api/panel/care")).body;
+    assert.ok(care.prescriptions.some((p) => p.text.includes("Antalgique")));
+});

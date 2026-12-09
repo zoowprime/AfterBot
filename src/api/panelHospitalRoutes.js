@@ -12,6 +12,12 @@
 //   POST /api/panel/hospital/:companyId/pharmacy/deposit         { itemId, quantity }       inventaire → pharmacie
 //   POST /api/panel/hospital/:companyId/pharmacy/withdraw        { itemId, quantity, quality }  pharmacie → inventaire (gestion)
 //   POST /api/panel/hospital/:companyId/registry/sign            { ids | "all" }            secrétaire ou directeur
+//   GET  /api/panel/hospital/:companyId/finance                  caisse, journal, salaires, factures, catalogue des filières
+//   POST /api/panel/hospital/:companyId/finance/:op              fund | payout | salary | payroll | buy
+//   POST /api/panel/hospital/:companyId/bills                    { fileId, amount, motif }   facturer un dossier
+//   POST /api/panel/hospital/:companyId/bills/:billId/cancel
+//   GET  /api/panel/care                             mes factures médicales et ordonnances (patient)
+//   POST /api/panel/care/bills/:id/pay               payer depuis mon compte Buckme
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
 //   POST /api/panel/health/players/:id/licences      { kind, action, motif }  délivrer / suspendre / rétablir / retirer
 // Les règles sont dans src/hospital/ (hospital.js : postes, licences.js : licences).
@@ -22,6 +28,8 @@ const hospital = require("../hospital/hospital");
 const licences = require("../hospital/licences");
 const patients = require("../hospital/patients");
 const pharmacy = require("../hospital/pharmacy");
+const finance = require("../hospital/finance");
+const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
 const { sendDm, sendLog } = require("./panelLog");
@@ -100,7 +108,7 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
                 WHERE EXISTS (SELECT 1 FROM medical_licences l WHERE l.discord_id = c.discord_id AND l.character_created_at = c.created_at)
                 ORDER BY c.last_name LIMIT 50`).all();
         }
-        res.json({ me: req.discordId, players: rows.map(healthRow) });
+        res.json({ me: req.discordId, players: rows.map(healthRow), flags: finance.flags() });
     }));
 
     app.post("/api/panel/health/players/:id/licences", panelAuth, handle(async (req, res) => {
@@ -123,6 +131,12 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         res.json({ ok: true, message: `${out.kind.short} ${out.info.done} : ${c ? inv.fullName(c) : id}.`, player: c ? healthRow(c) : null });
     }));
 
+    app.post("/api/panel/health/flags/:id/close", panelAuth, handle(async (req, res) => {
+        requireOfficial(req);
+        finance.closeFlag(req.params.id);
+        res.json({ ok: true, message: "Signalement classé.", flags: finance.flags() });
+    }));
+
     /* ---------- Dossiers patients ---------- */
 
     // Prévient le patient (et l'équipe) quand un patient meurt faute de soins
@@ -143,7 +157,12 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         const a = hospital.requireAccess(discordId, companyId);
         const row = patients.advance(patients.requireFile(a.company.id, fileId));
         if (row.died) announceDeaths([row]);
-        return patients.detail(row);
+        return fileDetail(row);
+    }
+
+    // Dossier + facture (et tarif conseillé)
+    function fileDetail(row) {
+        return { ...patients.detail(row), bill: finance.billOfFile(row.id), suggestedBill: finance.suggestBill(row) };
     }
 
     app.get("/api/panel/hospital/:companyId/patients", panelAuth, handle(async (req, res) => {
@@ -175,7 +194,7 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
             arrival: b.arrival, circumstance: b.circumstance, reason: b.reason, report: b.report
         });
         sendDm(client, row.patient_id, { embeds: [ui.info("🏥 Prise en charge", `Tu es pris en charge à l'hôpital (dossier n° ${row.id}).\nReste en RP avec l'équipe soignante.`)] }).catch(() => false);
-        res.json({ ok: true, message: `Dossier n° ${row.id} ouvert pour ${row.patient_name}.`, file: patients.detail(row) });
+        res.json({ ok: true, message: `Dossier n° ${row.id} ouvert pour ${row.patient_name}.`, file: fileDetail(row) });
     }));
 
     app.post("/api/panel/hospital/:companyId/patients/:fileId/:action", panelAuth, handle(async (req, res) => {
@@ -186,7 +205,7 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         if (out.row.status === "discharged") {
             sendDm(client, out.row.patient_id, { embeds: [ui.success("🏥 Sortie de l'hôpital", "Tu es autorisé à sortir. Prends soin de toi !")] }).catch(() => false);
         }
-        res.json({ ok: true, message: out.message, file: patients.detail(out.row) });
+        res.json({ ok: true, message: out.message, file: fileDetail(out.row) });
     }));
 
     /* ---------- Pharmacie et registre ---------- */
@@ -223,6 +242,98 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
     app.post("/api/panel/hospital/:companyId/registry/sign", panelAuth, handle(async (req, res) => {
         const n = pharmacy.sign({ actorId: req.discordId, companyId: Number(req.params.companyId), ids: req.body?.ids });
         res.json({ ok: true, message: n ? `${n} ligne(s) signée(s) au registre.` : "Rien à signer.", ...pharmacyOut(req.discordId, Number(req.params.companyId)) });
+    }));
+
+    /* ---------- Caisse, approvisionnement, paie, factures ---------- */
+
+    app.get("/api/panel/hospital/:companyId/finance", panelAuth, handle(async (req, res) => {
+        res.json(finance.view(req.discordId, Number(req.params.companyId)));
+    }));
+
+    app.post("/api/panel/hospital/:companyId/finance/:op", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const b = req.body || {};
+        const actorId = req.discordId;
+        let message;
+        switch (req.params.op) {
+            case "fund": {
+                const out = finance.fund({ actorId, companyId, amount: b.amount });
+                message = `${formatMoney(out.amount)} versés dans la caisse.`;
+                break;
+            }
+            case "payout": {
+                const out = finance.payout({ actorId, companyId, amount: b.amount });
+                message = `${formatMoney(out.amount)} repris de la caisse vers ton compte.`;
+                break;
+            }
+            case "salary": {
+                const out = finance.setSalary({ actorId, companyId, memberId: String(b.memberId || ""), amount: b.amount });
+                message = out.salary ? `Salaire de ${out.name} : ${formatMoney(out.salary)}.` : `${out.name} n'a plus de salaire.`;
+                break;
+            }
+            case "payroll": {
+                const out = finance.runPayroll({ actorId, companyId });
+                const name = company.getCompany(companyId)?.name || "l'hôpital";
+                for (const p of out.paid) {
+                    sendDm(client, p.id, { embeds: [ui.success("💼 Salaire versé", `**${formatMoney(p.salary)}** de **${name}** sont arrivés sur ton compte Buckme.`)] }).catch(() => false);
+                }
+                message = `Paie versée : ${formatMoney(out.total)} à ${out.paid.length} membre(s).`;
+                break;
+            }
+            case "buy": {
+                const out = finance.buy({ actorId, companyId, channel: String(b.channel || ""), itemId: String(b.itemId || ""), quantity: b.quantity });
+                if (out.traced) {
+                    sendLog(client, {
+                        title: "🕵️ Hôpital : achat au marché noir repéré", memberId: actorId,
+                        fields: [{ name: "Commande", value: `${out.quantity} × ${out.item} (${formatMoney(out.total)})`, inline: false }]
+                    }).catch(() => false);
+                }
+                message = out.outcome === "scam"
+                    ? `Arnaque : le vendeur a disparu avec ${formatMoney(out.total)}. Rien n'a été livré.`
+                    : `${out.quantity} × ${out.item} livré(s) en pharmacie${out.quality === "poor" ? " (qualité médiocre)" : ""} pour ${formatMoney(out.total)}.`;
+                break;
+            }
+            default:
+                throw new company.CompanyError("Action inconnue.");
+        }
+        res.json({ ok: true, message, ...finance.view(actorId, companyId) });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/bills", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const bill = finance.createBill({ actorId: req.discordId, companyId, fileId: req.body?.fileId, amount: req.body?.amount, motif: req.body?.motif });
+        sendDm(client, bill.patientId, {
+            embeds: [ui.info("🧾 Facture médicale", `**${bill.hospital}** t'a facturé **${formatMoney(bill.amount)}** (${bill.motif}).\nTu peux la payer dans le panel : Actions → Soins et factures.`)]
+        }).catch(() => false);
+        res.json({ ok: true, message: `Facture de ${formatMoney(bill.amount)} envoyée à ${bill.patient}.`, bill });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/bills/:billId/cancel", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const bill = finance.cancelBill({ actorId: req.discordId, companyId, billId: req.params.billId });
+        res.json({ ok: true, message: `Facture n° ${bill.id} annulée.`, ...finance.view(req.discordId, companyId) });
+    }));
+
+    /* ---------- Côté patient ---------- */
+
+    function careOut(discordId) {
+        const files = db.prepare(`SELECT * FROM hospital_patients WHERE patient_id = ? AND status != 'open' ORDER BY id DESC LIMIT 20`).all(String(discordId));
+        return {
+            bills: finance.billsOfPatient(discordId),
+            prescriptions: files.filter((f) => f.prescription).map((f) => ({
+                fileId: f.id, hospital: company.getCompany(f.company_id)?.name || "Hôpital", text: f.prescription,
+                by: company.nameOf(f.closed_by) || "", at: f.closed_at
+            }))
+        };
+    }
+
+    app.get("/api/panel/care", panelAuth, handle(async (req, res) => {
+        res.json(careOut(req.discordId));
+    }));
+
+    app.post("/api/panel/care/bills/:id/pay", panelAuth, handle(async (req, res) => {
+        const bill = finance.payBill({ discordId: req.discordId, billId: req.params.id });
+        res.json({ ok: true, message: `Facture de ${formatMoney(bill.amount)} payée à ${bill.hospital}.`, ...careOut(req.discordId) });
     }));
 
     app.post("/api/panel/hospital/:companyId/role", panelAuth, handle(async (req, res) => {
