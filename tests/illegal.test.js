@@ -177,3 +177,32 @@ test("staff : réglages modifiables (Resp. staff+), journal complet", async () =
     const kinds = view.body.log.map((l) => l.kind);
     for (const k of ["manager_add", "order", "collect", "offer", "sale", "decline", "cancel", "settings"]) assert.ok(kinds.includes(k), k);
 });
+
+test("mode test du staff : commandes gratuites et immédiates, tablette hors session, nettoyage à la sortie", async () => {
+    const modo = await call(login("MODO"), "POST", "/api/panel/staff/illegal/test", { on: true });
+    assert.equal(modo.status, 403);
+    illegal.setManager({ discordId: "RESP", on: true, staffId: "RESP" });
+    const on = await call(login("RESP"), "POST", "/api/panel/staff/illegal/test", { on: true });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    // Hors session : la tablette s'ouvre quand même en mode test
+    const off = login("RESP", { inGame: false });
+    require("../src/session/presence").checkOut?.("RESP");
+    const view = await call(off, "GET", "/api/panel/illegal");
+    assert.equal(view.status, 200, JSON.stringify(view.body));
+    assert.equal(view.body.test, true);
+    const cash = inv.countOf("RESP", "argent");
+    const order = await call(off, "POST", "/api/panel/illegal/orders", { quantity: 2 });
+    assert.equal(order.status, 200, JSON.stringify(order.body));
+    assert.equal(inv.countOf("RESP", "argent"), cash);
+    const got = await call(off, "POST", `/api/panel/illegal/orders/${order.body.order.id}/collect`, {});
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    const give = await call(off, "POST", "/api/panel/staff/illegal/test/tablet", {});
+    assert.equal(give.status, 200);
+    assert.equal(inv.countOf("RESP", illegal.TABLET), 3);
+    const stop = await call(off, "POST", "/api/panel/staff/illegal/test", { on: false });
+    assert.equal(stop.status, 200);
+    assert.equal(inv.countOf("RESP", illegal.TABLET), 0);
+    // Mode test arrêté : de nouveau fermé hors session
+    const closed = await call(off, "GET", "/api/panel/illegal");
+    assert.equal(closed.status, 423);
+});

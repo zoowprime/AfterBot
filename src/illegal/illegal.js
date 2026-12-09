@@ -85,6 +85,12 @@ db.exec(`
         at        INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_illegal_log ON illegal_log(id DESC);
+    -- Mode test du staff : tablette sans attente (voir « Mode test » plus bas)
+    CREATE TABLE IF NOT EXISTS illegal_test (
+        discord_id TEXT PRIMARY KEY,
+        since      INTEGER NOT NULL,
+        tablets    INTEGER NOT NULL DEFAULT 0   -- tablettes créées en test (retirées à la sortie)
+    );
 `);
 
 const nameOf = (id) => company.nameOf(id) || String(id);
@@ -198,8 +204,57 @@ function orderedLastDay(managerId) {
         .get(String(managerId), Date.now() - 24 * 3600_000).n;
 }
 
+/* ---------- Mode test (staff) ----------
+   Voulu par Lenzo : tester la tablette sans attendre ni payer.
+   - commandes gratuites, livrées tout de suite, sans plafond par 24 h ;
+   - la tablette s'ouvre même hors session (rpGate) ;
+   - « Me donner une tablette » pour tester côté joueur ;
+   - à la sortie, les tablettes créées en test sont retirées de l'inventaire.
+   Tout est noté « [TEST] » au journal. */
+
+function isTest(discordId) {
+    return Boolean(db.prepare("SELECT 1 FROM illegal_test WHERE discord_id = ?").get(String(discordId)));
+}
+
+function addTestTablets(discordId, n) {
+    db.prepare("UPDATE illegal_test SET tablets = tablets + ? WHERE discord_id = ?").run(n, String(discordId));
+}
+
+function setTest({ discordId, on }) {
+    return transaction(() => {
+        if (on === isTest(discordId)) return { on, removed: 0 };
+        if (on) {
+            if (!inv.getCharacter(discordId)) throw new IllegalError("Il te faut un personnage pour tester la tablette.");
+            db.prepare("INSERT INTO illegal_test (discord_id, since) VALUES (?, ?)").run(String(discordId), Date.now());
+            log("test_on", { actorId: discordId, note: "[TEST]" });
+            return { on: true, removed: 0 };
+        }
+        const made = db.prepare("SELECT tablets FROM illegal_test WHERE discord_id = ?").get(String(discordId)).tablets;
+        const removed = Math.min(made, inv.countOf(discordId, TABLET));
+        if (removed > 0) inv.removeByItem(discordId, TABLET, removed);
+        db.prepare("DELETE FROM illegal_test WHERE discord_id = ?").run(String(discordId));
+        log("test_off", { actorId: discordId, itemId: TABLET, quantity: removed, note: "[TEST] tablettes de test retirées" });
+        return { on: false, removed };
+    });
+}
+
+function giveTestTablet(discordId) {
+    if (!isTest(discordId)) throw new IllegalError("Active d'abord le mode test.");
+    return transaction(() => {
+        try {
+            inv.addRaw(discordId, TABLET, 1);
+        } catch (error) {
+            if (error instanceof inv.InventoryError) throw new IllegalError(error.message);
+            throw error;
+        }
+        addTestTablets(discordId, 1);
+        log("test_tablet", { actorId: discordId, itemId: TABLET, quantity: 1, note: "[TEST]" });
+    });
+}
+
 function orderTablets({ managerId, quantity }) {
     requireManager(managerId);
+    const test = isTest(managerId);
     const qty = Number(quantity);
     const maxOrder = getSetting("max_per_order");
     if (!Number.isInteger(qty) || qty < 1) throw new IllegalError("Quantité invalide.");
@@ -207,8 +262,8 @@ function orderTablets({ managerId, quantity }) {
     return transaction(() => {
         const day = orderedLastDay(managerId);
         const maxDay = getSetting("max_per_day");
-        if (day + qty > maxDay) throw new IllegalError(`Plafond atteint : ${maxDay} tablettes par 24 h (déjà ${day} commandée(s)).`);
-        const price = getSetting("tablet_price");
+        if (!test && day + qty > maxDay) throw new IllegalError(`Plafond atteint : ${maxDay} tablettes par 24 h (déjà ${day} commandée(s)).`);
+        const price = test ? 0 : getSetting("tablet_price");
         const total = price * qty;
         if (total > 0) {
             const cash = inv.countOf(managerId, "argent");
@@ -225,10 +280,10 @@ function orderTablets({ managerId, quantity }) {
                 : `Tu ne peux stocker que ${cap.free} tablette(s) de plus (inventaire, stockage et livraisons en attente comprises).`);
         }
         const now = Date.now();
-        const eta = now + getSetting("tablet_delay") * 60_000;
+        const eta = test ? now : now + getSetting("tablet_delay") * 60_000;
         const id = Number(db.prepare("INSERT INTO illegal_orders (manager_id, item_id, quantity, unit_price, ordered_at, eta) VALUES (?, ?, ?, ?, ?, ?)")
             .run(String(managerId), TABLET, qty, price, now, eta).lastInsertRowid);
-        log("order", { actorId: managerId, itemId: TABLET, quantity: qty, amount: total });
+        log("order", { actorId: managerId, itemId: TABLET, quantity: qty, amount: total, note: test ? "[TEST]" : "" });
         return orderOut(db.prepare("SELECT * FROM illegal_orders WHERE id = ?").get(id), now);
     });
 }
@@ -251,6 +306,8 @@ function collect({ managerId, orderId, to = "inventory" }) {
             } else {
                 inv.addRaw(managerId, row.item_id, row.quantity);
                 inv.logHistory(managerId, "illegal_collect", row.item_id, row.quantity);
+                // Commande de test (gratuite) : ces tablettes repartiront à la sortie du mode test
+                if (row.unit_price === 0 && isTest(managerId)) addTestTablets(managerId, row.quantity);
             }
         } catch (error) {
             if (error instanceof inv.InventoryError || error instanceof company.CompanyError) throw new IllegalError(error.message);
@@ -383,7 +440,8 @@ const LOG_LABELS = {
     offer: "Offre de tablette", sale: "Tablette vendue", decline: "Offre refusée", cancel: "Offre annulée", settings: "Réglages modifiés",
     faction_create: "Faction créée", faction_invite: "Invitation envoyée", faction_join: "Membre recruté", faction_decline: "Invitation refusée",
     faction_kick: "Membre exclu", faction_leave: "Membre parti", faction_role: "Rôle changé", faction_lead: "Nouveau chef",
-    faction_dissolve: "Faction dissoute", faction_business: "Business attribué"
+    faction_dissolve: "Faction dissoute", faction_business: "Business attribué",
+    test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {
@@ -414,7 +472,8 @@ function overview(discordId) {
         manager,
         tablets: inv.countOf(discordId, TABLET),
         cash: inv.countOf(discordId, "argent"),
-        offers: offersReceived(discordId)
+        offers: offersReceived(discordId),
+        test: isTest(discordId)
     };
     if (manager) {
         out.shop = {
@@ -433,6 +492,9 @@ function overview(discordId) {
 
 module.exports = {
     TABLET,
+    isTest,
+    setTest,
+    giveTestTablet,
     log,
     nameOf,
     OFFER_MINUTES,

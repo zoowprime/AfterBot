@@ -33,6 +33,7 @@ const CATEGORIES = [
     { id: "medicaments", name: "Médicaments", emoji: "💊" },
     { id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
     { id: "papiers", name: "Papiers", emoji: "🪪" },
+    { id: "pieces_armes", name: "Pièces d'armes", emoji: "🔩" },
     { id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
 
@@ -144,14 +145,18 @@ const ITEMS = [
     // ---- Illégal (voir src/illegal/illegal.js) ----
     // L'avoir sur soi ouvre la tablette dans le panel (Métiers → Illégal)
     { id: "tablette_illegale", category: "illegal", name: "Tablette", emoji: "📱", weight: 700, stackable: false },
-    // Pièces d'armes (business Armes, voir src/illegal/businesses.js)
-    { id: "carcasse_pistolet", category: "illegal", name: "Carcasse pistolet", emoji: "🔩", weight: 400, stackable: true },
-    { id: "carcasse_fusil", category: "illegal", name: "Carcasse fusil", emoji: "🔩", weight: 1500, stackable: true },
-    { id: "canon_court", category: "illegal", name: "Canon court", emoji: "🔩", weight: 250, stackable: true },
-    { id: "canon_long", category: "illegal", name: "Canon long", emoji: "🔩", weight: 800, stackable: true },
-    { id: "mecanisme_arme", category: "illegal", name: "Mécanisme", emoji: "⚙️", weight: 200, stackable: true },
-    { id: "douilles", category: "illegal", name: "Lot de douilles", emoji: "🧱", weight: 300, stackable: true },
-    { id: "poudre", category: "illegal", name: "Poudre", emoji: "🧂", weight: 200, stackable: true },
+    // Pièces d'armes : partagées avec la future armurerie (voir src/weapons/parts.js)
+    { id: "carcasse_pistolet", category: "pieces_armes", name: "Carcasse pistolet", emoji: "🔩", weight: 400, stackable: true },
+    { id: "carcasse_smg", category: "pieces_armes", name: "Carcasse mitraillette", emoji: "🔩", weight: 900, stackable: true },
+    { id: "carcasse_pompe", category: "pieces_armes", name: "Carcasse fusil à pompe", emoji: "🔩", weight: 1400, stackable: true },
+    { id: "carcasse_fusil", category: "pieces_armes", name: "Carcasse fusil", emoji: "🔩", weight: 1500, stackable: true },
+    { id: "canon_court", category: "pieces_armes", name: "Canon court", emoji: "🔩", weight: 250, stackable: true },
+    { id: "canon_lisse", category: "pieces_armes", name: "Canon lisse", emoji: "🔩", weight: 700, stackable: true },
+    { id: "canon_long", category: "pieces_armes", name: "Canon long", emoji: "🔩", weight: 800, stackable: true },
+    { id: "mecanisme_arme", category: "pieces_armes", name: "Mécanisme", emoji: "⚙️", weight: 200, stackable: true },
+    { id: "lunette", category: "pieces_armes", name: "Lunette de visée", emoji: "🔭", weight: 400, stackable: true },
+    { id: "douilles", category: "pieces_armes", name: "Lot de douilles", emoji: "🧱", weight: 300, stackable: true },
+    { id: "poudre", category: "pieces_armes", name: "Poudre", emoji: "🧂", weight: 200, stackable: true },
     // Matières et produits (business Drogue)
     { id: "graines_cannabis", category: "illegal", name: "Graines", emoji: "🌱", weight: 10, stackable: true },
     { id: "engrais", category: "illegal", name: "Engrais", emoji: "🧪", weight: 500, stackable: true },

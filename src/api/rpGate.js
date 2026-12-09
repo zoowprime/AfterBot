@@ -35,8 +35,13 @@ const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0];
 const isOpen = (path) => OPEN.some((p) => path === p || path.startsWith(`${p}/`));
 
 // true si la requête peut passer ; sinon répond 423 et renvoie false
+// Mode test du staff (src/illegal/illegal.js) : la tablette s'ouvre aussi hors session
+const testOpen = (path, discordId) => (path === "/api/panel/illegal" || path.startsWith("/api/panel/illegal/"))
+    && require("../illegal/illegal").isTest(discordId);
+
 function allow(req, res, discordId) {
-    if (isOpen(pathOf(req)) || presence.isActive(discordId)) return true;
+    const path = pathOf(req);
+    if (isOpen(path) || presence.isActive(discordId) || testOpen(path, discordId)) return true;
     res.status(423).json(NOT_IN_SESSION);
     return false;
 }

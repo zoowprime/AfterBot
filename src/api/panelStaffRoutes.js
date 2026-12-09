@@ -25,6 +25,8 @@
 //   GET  /api/panel/staff/illegal                         gérants, réglages, journal de l'illégal
 //   POST /api/panel/staff/illegal/settings                { values: { tablet_price, … } }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/factions/:id/dissolve   { motif }  (Resp. staff+)
+//   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
+//   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
@@ -473,7 +475,9 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             managers: illegal.listManagers(),
             settings: illegal.settings(),
             factions: factions.listFactions().map((f) => ({ ...f, list: factions.members(f.id) })),
-            log: illegal.journal({ limit: 100 })
+            log: illegal.journal({ limit: 100 }),
+            test: illegal.isTest(req.discordId),
+            manager: illegal.isManager(req.discordId)
         });
     }));
 
@@ -484,6 +488,22 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: illegal.settings() });
+    }));
+
+    // Mode test : le staff teste la tablette (gérant ou joueur) sans attente ni paiement
+    app.post("/api/panel/staff/illegal/test", panelAuth, need("company"), handle(async (req, res) => {
+        const out = illegal.setTest({ discordId: req.discordId, on: Boolean(req.body?.on) });
+        await done(req, { action: out.on ? "illegal_test_on" : "illegal_test_off", targetId: req.discordId,
+            title: out.on ? "🧪 Tablette illégale : mode test activé" : "🧪 Tablette illégale : mode test arrêté",
+            details: out.on ? "" : `${out.removed} tablette(s) de test retirée(s)` });
+        res.json({ ok: true, message: out.on
+            ? "Mode test activé : commandes gratuites et immédiates, tablette ouverte même hors session."
+            : `Mode test arrêté${out.removed ? ` : ${out.removed} tablette(s) de test retirée(s)` : ""}.`, test: out.on });
+    }));
+
+    app.post("/api/panel/staff/illegal/test/tablet", panelAuth, need("company"), handle(async (req, res) => {
+        illegal.giveTestTablet(req.discordId);
+        res.json({ ok: true, message: "Tablette de test ajoutée à ton inventaire." });
     }));
 
     app.post("/api/panel/staff/illegal/factions/:fid/dissolve", panelAuth, need("company"), handle(async (req, res) => {

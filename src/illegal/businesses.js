@@ -2,41 +2,67 @@
 // ILLÉGAL — les business et leurs recettes
 // -----------------------------------------
 // Le gérant illégal attribue UN business à une faction depuis sa tablette.
-// Chaque business a ses recettes : ce qu'il faut (pièces / matières commandées
-// au gérant), ce que ça donne, et les conditions (lieu à posséder, membres en jeu).
-// Tous les membres de la faction voient les recettes de LEUR business.
+// Le marché est réparti entre plusieurs groupes (règle de Lenzo) :
+//   Armes légères  pistolets, mitraillettes à une main (+ chargeurs)
+//   Armes lourdes  fusils à pompe, fusils d'assaut, de précision (+ chargeurs)
+//   Weed           culture et conditionnement
+//   Cocaïne        cocaïne pure (meilleure qualité, moins chère) OU synthétisée
+//                  (coupée, plus de doses, plus chère) : la faction choisit à chaque fabrication
+// TOUTES les armes à feu du catalogue sont fabricables (sans numéro de série).
+// Les pièces viennent de src/weapons/parts.js (réutilisé plus tard par l'armurerie).
+// Chaque recette : ce qu'il faut, ce que ça donne, le lieu à posséder, les membres en jeu.
 // Les quantités sont des valeurs de départ, à ajuster avec le staff (économie en cours).
-// La fabrication elle-même (lieux, mini-jeux) arrive dans une étape suivante.
-//
-// Pour ajouter un business : copie un bloc. Pour une recette : copie une ligne de recipes.
-//   inputs / outputs : [itemId, quantité] (objets de src/inventory/catalogue.js)
-//   place            : lieu à posséder (système des lieux : étape fabrication)
-//   members          : membres de la faction en jeu au minimum
 // =========================================
 
 const { getItem } = require("../inventory/catalogue");
+const parts = require("../weapons/parts");
+
+const PLACES = { workshop: "Atelier clandestin", greenhouse: "Serre", lab: "Laboratoire" };
+
+// Une recette par arme de la catégorie, regroupées par classe, puis les chargeurs
+function weaponRecipes(weight) {
+    const list = parts.weaponsOf(weight).map((w) => ({
+        id: w.id, group: w.className, name: w.name, inputs: w.parts, outputs: [[w.id, 1]],
+        place: PLACES.workshop, members: weight === "heavy" ? 2 : 1
+    }));
+    list.push({ id: "ammo", group: "Munitions", name: "Chargeurs", inputs: parts.AMMO.inputs, outputs: parts.AMMO.outputs, place: PLACES.workshop, members: 1 });
+    return list;
+}
 
 const BUSINESSES = [
     {
-        id: "weapons",
-        name: "Armes",
+        id: "weapons_light",
+        name: "Armes légères",
         icon: "target",
-        summary: "Assembler des armes et des munitions à partir de pièces détachées.",
+        summary: "Assembler des pistolets et des mitraillettes à une main, sans numéro de série.",
+        recipes: weaponRecipes("light")
+    },
+    {
+        id: "weapons_heavy",
+        name: "Armes lourdes",
+        icon: "target",
+        summary: "Assembler des fusils à pompe, d'assaut et de précision, sans numéro de série.",
+        recipes: weaponRecipes("heavy")
+    },
+    {
+        id: "weed",
+        name: "Weed",
+        icon: "drop",
+        summary: "Cultiver le cannabis et le conditionner en pochons.",
         recipes: [
-            { id: "pistol", name: "Pistolet Klose K17", inputs: [["carcasse_pistolet", 1], ["canon_court", 1], ["mecanisme_arme", 1]], outputs: [["klose_k17", 1]], place: "Atelier clandestin", members: 2 },
-            { id: "rifle", name: "Fusil Duke 556", inputs: [["carcasse_fusil", 1], ["canon_long", 1], ["mecanisme_arme", 2]], outputs: [["duke_556", 1]], place: "Atelier clandestin", members: 2 },
-            { id: "ammo", name: "Chargeurs", inputs: [["douilles", 1], ["poudre", 1]], outputs: [["chargeur", 3]], place: "Atelier clandestin", members: 1 }
+            { id: "weed", group: "Culture", name: "Pochons de weed", inputs: [["graines_cannabis", 3], ["engrais", 1], ["sachets_vides", 1]], outputs: [["pochon_weed", 10]], place: PLACES.greenhouse, members: 1 }
         ]
     },
     {
-        id: "drugs",
-        name: "Drogue",
+        id: "cocaine",
+        name: "Cocaïne",
         icon: "drop",
-        summary: "Cultiver, extraire et conditionner des stupéfiants.",
+        summary: "Extraire la cocaïne pure, puis choisir : la garder pure (meilleure qualité, se vend moins cher) ou la synthétiser (coupée, se vend plus cher).",
         recipes: [
-            { id: "weed", name: "Weed", inputs: [["graines_cannabis", 3], ["engrais", 1], ["sachets_vides", 1]], outputs: [["pochon_weed", 10]], place: "Serre", members: 1 },
-            { id: "coke_pure", name: "Cocaïne pure", inputs: [["feuilles_coca", 5], ["solvant", 1]], outputs: [["cocaine_pure", 5]], place: "Laboratoire", members: 2 },
-            { id: "coke_cut", name: "Cocaïne synthétisée", inputs: [["cocaine_pure", 2], ["produit_coupe", 1], ["sachets_vides", 1]], outputs: [["cocaine_coupee", 6]], place: "Laboratoire", members: 2 }
+            { id: "coke_pure", group: "Extraction", name: "Cocaïne pure", inputs: [["feuilles_coca", 5], ["solvant", 1]], outputs: [["cocaine_pure", 5]], place: PLACES.lab, members: 2,
+                note: "Meilleure qualité, se vend moins cher." },
+            { id: "coke_cut", group: "Synthèse", name: "Cocaïne synthétisée", inputs: [["cocaine_pure", 2], ["produit_coupe", 1], ["sachets_vides", 1]], outputs: [["cocaine_coupee", 6]], place: PLACES.lab, members: 2,
+                note: "Coupée : plus de doses, se vend plus cher." }
         ]
     }
 ];
@@ -55,7 +81,7 @@ function businessOut(business) {
         icon: business.icon,
         summary: business.summary,
         recipes: business.recipes.map((r) => ({
-            id: r.id, name: r.name, place: r.place, members: r.members,
+            id: r.id, group: r.group, name: r.name, place: r.place, members: r.members, note: r.note || "",
             inputs: r.inputs.map(itemLine), outputs: r.outputs.map(itemLine)
         }))
     };
@@ -63,4 +89,4 @@ function businessOut(business) {
 
 const businessList = () => BUSINESSES.map((b) => ({ id: b.id, name: b.name, icon: b.icon, summary: b.summary }));
 
-module.exports = { BUSINESSES, getBusiness, businessOut, businessList };
+module.exports = { BUSINESSES, PLACES, getBusiness, businessOut, businessList };

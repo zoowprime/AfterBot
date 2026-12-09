@@ -99,16 +99,16 @@ test("recruter : seulement des joueurs avec tablette, invitation acceptée, co-c
 
 test("le gérant attribue un business, les membres voient les recettes", async () => {
     const f = factions.membershipOf("LEAD").faction;
-    const notMgr = await call(login("LEAD"), "POST", `/api/panel/illegal/factions/${f.id}/business`, { business: "weapons" });
+    const notMgr = await call(login("LEAD"), "POST", `/api/panel/illegal/factions/${f.id}/business`, { business: "weapons_light" });
     assert.equal(notMgr.status, 400);
     const mgr = login("MGR");
     const list = await call(mgr, "GET", "/api/panel/illegal");
     assert.ok(list.body.factions.some((x) => x.name === "Bikers du Nord"));
     assert.ok(list.body.businesses.length >= 2);
-    const set = await call(mgr, "POST", `/api/panel/illegal/factions/${f.id}/business`, { business: "weapons" });
+    const set = await call(mgr, "POST", `/api/panel/illegal/factions/${f.id}/business`, { business: "weapons_light" });
     assert.equal(set.status, 200, JSON.stringify(set.body));
     const mem = await call(login("MEM"), "GET", "/api/panel/illegal");
-    assert.equal(mem.body.faction.business.id, "weapons");
+    assert.equal(mem.body.faction.business.id, "weapons_light");
     assert.ok(mem.body.faction.business.recipes[0].inputs.length > 0);
     assert.equal(mem.body.faction.business.recipes[0].inputs[0].name, "Carcasse pistolet");
     // Sans tablette sur lui, le membre ne peut plus rien faire dans la faction
@@ -150,4 +150,17 @@ test("exclure, quitter, passer la main, dissoudre ; staff et reset du personnage
     const st = await call(login("RESP"), "POST", `/api/panel/staff/illegal/factions/${target.id}/dissolve`, { motif: "Test staff" });
     assert.equal(st.status, 200, JSON.stringify(st.body));
     assert.equal(factions.membershipOf("LONE"), null);
+});
+
+test("toutes les armes à feu du catalogue sont fabricables, réparties entre armes légères et lourdes", () => {
+    const parts = require("../src/weapons/parts");
+    const { getBusiness } = require("../src/illegal/businesses");
+    const light = getBusiness("weapons_light").recipes.map((r) => r.id);
+    const heavy = getBusiness("weapons_heavy").recipes.map((r) => r.id);
+    for (const w of parts.firearms()) {
+        assert.ok(parts.classOf(w.id), w.id);
+        assert.ok(light.includes(w.id) !== heavy.includes(w.id), `${w.id} doit être dans un seul business`);
+    }
+    assert.ok(getBusiness("cocaine").recipes.some((r) => r.id === "coke_pure"));
+    assert.ok(getBusiness("cocaine").recipes.some((r) => r.id === "coke_cut"));
 });
