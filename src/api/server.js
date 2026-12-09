@@ -39,6 +39,8 @@ const { registerPanelJobRoutes } = require("./panelJobRoutes");
 const { registerPanelAtmRoutes } = require("./panelAtmRoutes");
 const { registerPanelHospitalRoutes } = require("./panelHospitalRoutes");
 const { ensurePhone } = require("../phone/ensurePhone");
+const rpGate = require("./rpGate");
+const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -157,6 +159,8 @@ function createApiServer(client) {
         if (!player) return res.status(401).json({ error: "Non connecté." });
         req.session = session;
         req.player = player;
+        // Verrou RP : téléphone fermé tant que le joueur n'est pas pointé en jeu
+        if (!rpGate.allow(req, res, player.discord_id)) return;
         next();
     }
 
@@ -191,6 +195,8 @@ function createApiServer(client) {
             console.error("❌ Téléphone automatique impossible :", error?.message || error);
             req.player = bank.getPlayer(session.discord_id);
         }
+        // Verrou RP : tout sauf l'accueil, le pointage et le Staff demande d'être en jeu
+        if (!rpGate.allow(req, res, req.discordId)) return;
         next();
     }
 
@@ -671,6 +677,7 @@ function createApiServer(client) {
     registerPanelJobRoutes(app, { panelAuth, client });
     registerPanelAtmRoutes(app, { panelAuth, client });
     registerPanelHospitalRoutes(app, { panelAuth, client });
+    registerPanelSessionRoutes(app, { panelAuth, client });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));
@@ -690,6 +697,7 @@ function createApiServer(client) {
 function startApiServer(client) {
     const app = createApiServer(client);
     const { port } = client.config.api;
+    startPresenceSweep(client);
     return app.listen(port, () => {
         console.log(`🌐 Serveur du téléphone prêt sur le port ${port}`);
     });

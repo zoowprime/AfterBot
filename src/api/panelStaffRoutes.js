@@ -52,6 +52,7 @@ const { can, gradeRank, GRADE_LABELS } = require("./panelAccess");
 const { sendLog, sendDm } = require("./panelLog");
 const { createModeration } = require("./panelModeration");
 const { panelInventory } = require("./panelRoutes");
+const presence = require("../session/presence");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -202,9 +203,12 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const rp = company.membershipOf(id);
         const ban = await moderation.banOf(id).catch(() => null);
         const grade = row.onServer ? await directory.staffGrade(id).catch(() => null) : null;
+        const session = presence.stateOf(id);
         res.json({
             ...row,
             grade: grade ? { id: grade, label: GRADE_LABELS[grade] } : null,
+            // Pointage « En session » + faim / soif
+            session: { active: session.active, since: session.since, needs: session.needs },
             character: character
                 ? {
                     fullName: inv.fullName(character),
@@ -337,6 +341,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const id = targetOf(req);
         const motif = motifOf(req.body);
         const { character: old, company: lost } = company.resetCharacter({ discordId: id, staffId: req.discordId, reason: motif });
+        presence.forget(id);
         const companyText = companyResetText(lost);
         await done(req, {
             action: "character_reset", targetId: id, title: "♻️ Personnage réinitialisé",

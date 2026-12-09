@@ -36,6 +36,7 @@ const panelShows = require("./panelShows");
 const { ensurePhone } = require("../phone/ensurePhone");
 const licences = require("../hospital/licences");
 const { renderLicence } = require("../hospital/render");
+const presence = require("../session/presence");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const DOCUMENTS = ["carte_identite", "permis", "licence_medecin", "autorisation_infirmier"];
@@ -104,6 +105,8 @@ function panelMe(discordId, player, grade = null) {
         characterRules: { limits: characters.LIMITS, sexes: characters.SEXES, photoMax: characters.PHOTO_MAX },
         // Onglet Staff : visible seulement avec un grade (et seulement les actions permises)
         staff: grade ? { grade, label: GRADE_LABELS[grade], can: permissionsOf(grade) } : null,
+        // Pointage « En session » + faim et soif (le RP est fermé hors session)
+        session: presence.stateOf(discordId),
         // Catégorie Banque : Resp. staff / Admin (Directeur) ou banquier nommé par le staff
         bank: bankOffice.accessOf(discordId, grade)
     };
@@ -131,6 +134,9 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // « Utiliser » depuis le panel : nourriture, boissons, soins (les papiers se montrent sur Discord)
             usable: s.item.use?.kind === "consume",
             useText: s.item.use?.kind === "consume" ? s.item.use.text : null,
+            // Points de faim / soif rendus en le consommant
+            hunger: s.item.use?.hunger || 0,
+            thirst: s.item.use?.thirst || 0,
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
             image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),
@@ -139,6 +145,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
         slots: data.slots.length,
         maxSlots: data.maxSlots,
         cash: inv.countOf(discordId, "argent"),
+        // Faim et soif (ne baissent que pendant la session, voir src/session/presence.js)
+        needs: presence.stateOf(discordId).needs,
         // Objets jetés, récupérables 10 minutes par celui qui les a jetés
         drops: inv.getDrops(discordId).map((d) => ({
             id: d.id,
@@ -387,8 +395,10 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
             title: "✋ Objet utilisé", memberId: req.discordId,
             fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
         });
+        const fed = presence.nourish(req.discordId, result.item.use);
+        const gauges = fed ? ` Faim ${fed.hunger} %, soif ${fed.thirst} %.` : "";
         const left = result.left > 0 ? ` Il t'en reste ${inv.formatCount(result.left)}.` : "";
-        res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${left}`, inventory: panelInventory(req.discordId) });
+        res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${gauges}${left}`, inventory: panelInventory(req.discordId) });
     }));
 
     /* ---------- Montrer ses papiers (comme « Montrer » sur Discord) ---------- */

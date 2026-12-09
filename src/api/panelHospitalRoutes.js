@@ -38,6 +38,7 @@ const patients = require("../hospital/patients");
 const pharmacy = require("../hospital/pharmacy");
 const finance = require("../hospital/finance");
 const lab = require("../hospital/lab");
+const presence = require("../session/presence");
 const surgery = require("../hospital/surgery");
 const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
@@ -172,7 +173,13 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
 
     // Dossier + facture (et tarif conseillé)
     function fileDetail(row) {
-        return { ...patients.detail(row), bill: finance.billOfFile(row.id), suggestedBill: finance.suggestBill(row) };
+        return {
+            ...patients.detail(row),
+            bill: finance.billOfFile(row.id),
+            suggestedBill: finance.suggestBill(row),
+            // Faim / soif du patient : « affaibli » à 0 %
+            condition: presence.conditionOf(row.patient_id)
+        };
     }
 
     app.get("/api/panel/hospital/:companyId/patients", panelAuth, handle(async (req, res) => {

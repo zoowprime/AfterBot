@@ -50,6 +50,7 @@ function login(discordId) {
     const token = crypto.randomBytes(8).toString("hex");
     db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES (?, ?, ?)")
         .run(crypto.createHash("sha256").update(token).digest("hex"), discordId, Date.now() + 60000);
+    require("../src/session/presence").checkIn(discordId); // le joueur est pointé « en jeu »
     return `ap_session=${token}`;
 }
 

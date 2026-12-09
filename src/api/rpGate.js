@@ -1,0 +1,44 @@
+// =========================================
+// VERROU RP — « Tu dois être en jeu »
+// -----------------------------------------
+// Règle de Lenzo : tant que le joueur n'a pas pointé « Je suis en jeu »
+// (src/session/presence.js), tout le RP est fermé côté serveur :
+// inventaire, téléphone, Métiers (service, hôpital, banque), Actions
+// (ATM, carte)…
+//
+// Tout est fermé PAR DÉFAUT : une nouvelle adresse du panel ou du
+// téléphone est verrouillée automatiquement. Seules les adresses de la
+// liste OPEN ci-dessous restent ouvertes hors session.
+// Le verrou est posé dans panelAuth et auth (src/api/server.js).
+// =========================================
+
+const presence = require("../session/presence");
+
+const OPEN = [
+    // Panel : profil, pointage, création du personnage, icônes, onglet Staff
+    "/api/panel/me",
+    "/api/panel/session",
+    "/api/panel/character",
+    "/api/panel/icons",
+    "/api/panel/staff",
+    // Téléphone : profil et temps réel (pour se déverrouiller tout seul au pointage)
+    "/api/me",
+    "/api/live"
+];
+
+const NOT_IN_SESSION = {
+    error: "Tu n'es pas en jeu. Clique sur « Je suis en jeu » dans l'accueil du panel pour débloquer le RP.",
+    code: "not_in_session"
+};
+
+const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0];
+const isOpen = (path) => OPEN.some((p) => path === p || path.startsWith(`${p}/`));
+
+// true si la requête peut passer ; sinon répond 423 et renvoie false
+function allow(req, res, discordId) {
+    if (isOpen(pathOf(req)) || presence.isActive(discordId)) return true;
+    res.status(423).json(NOT_IN_SESSION);
+    return false;
+}
+
+module.exports = { OPEN, NOT_IN_SESSION, isOpen, allow };

@@ -10,6 +10,7 @@
 //   stackable  : true = s'empile dans une seule case (xN) ; false = 1 case par objet
 //   use        : ce que fait « Utiliser » (absent = ne s'utilise pas)
 //                { kind: "consume", text: "manges" } : retire 1 unité, ex. « Tu manges : Pain »
+//                  hunger / thirst (optionnels) : points de faim / soif rendus (sur 100, voir src/session/presence.js)
 //                { kind: "show" } : montrer le document à un joueur
 //   document   : true = papiers créés par /personnage (ne se donnent pas, ne se jettent pas)
 //
@@ -93,17 +94,17 @@ const ITEMS = [
     { id: "gilet_pare_balles", category: "equipement", name: "Protection pare-balles", emoji: "🦺", weight: 3500, stackable: false },
 
     // ---- Nourriture ----
-    { id: "pain", category: "nourriture", name: "Pain", emoji: "🍞", weight: 250, stackable: true, use: { kind: "consume", text: "manges" } },
-    { id: "burger", category: "nourriture", name: "Burger", emoji: "🍔", weight: 300, stackable: true, use: { kind: "consume", text: "manges" } },
-    { id: "sandwich", category: "nourriture", name: "Sandwich", emoji: "🥪", weight: 250, stackable: true, use: { kind: "consume", text: "manges" } },
-    { id: "chips", category: "nourriture", name: "Chips", emoji: "🥔", weight: 100, stackable: true, use: { kind: "consume", text: "manges" } },
-    { id: "donut", category: "nourriture", name: "Donut", emoji: "🍩", weight: 80, stackable: true, use: { kind: "consume", text: "manges" } },
+    { id: "pain", category: "nourriture", name: "Pain", emoji: "🍞", weight: 250, stackable: true, use: { kind: "consume", text: "manges", hunger: 25 } },
+    { id: "burger", category: "nourriture", name: "Burger", emoji: "🍔", weight: 300, stackable: true, use: { kind: "consume", text: "manges", hunger: 45 } },
+    { id: "sandwich", category: "nourriture", name: "Sandwich", emoji: "🥪", weight: 250, stackable: true, use: { kind: "consume", text: "manges", hunger: 35 } },
+    { id: "chips", category: "nourriture", name: "Chips", emoji: "🥔", weight: 100, stackable: true, use: { kind: "consume", text: "manges", hunger: 10 } },
+    { id: "donut", category: "nourriture", name: "Donut", emoji: "🍩", weight: 80, stackable: true, use: { kind: "consume", text: "manges", hunger: 15 } },
 
     // ---- Boissons ----
-    { id: "eau", category: "boissons", name: "Bouteille d'eau", emoji: "💧", weight: 500, stackable: true, use: { kind: "consume", text: "bois" } },
-    { id: "soda", category: "boissons", name: "Soda", emoji: "🥤", weight: 350, stackable: true, use: { kind: "consume", text: "bois" } },
-    { id: "cafe", category: "boissons", name: "Café", emoji: "☕", weight: 250, stackable: true, use: { kind: "consume", text: "bois" } },
-    { id: "biere", category: "boissons", name: "Bière", emoji: "🍺", weight: 350, stackable: true, use: { kind: "consume", text: "bois" } },
+    { id: "eau", category: "boissons", name: "Bouteille d'eau", emoji: "💧", weight: 500, stackable: true, use: { kind: "consume", text: "bois", thirst: 40 } },
+    { id: "soda", category: "boissons", name: "Soda", emoji: "🥤", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 25, hunger: 3 } },
+    { id: "cafe", category: "boissons", name: "Café", emoji: "☕", weight: 250, stackable: true, use: { kind: "consume", text: "bois", thirst: 15 } },
+    { id: "biere", category: "boissons", name: "Bière", emoji: "🍺", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 20 } },
 
     // ---- Outils ----
     { id: "kit_reparation", category: "outils", name: "Kit de réparation", emoji: "🧰", weight: 1500, stackable: false },

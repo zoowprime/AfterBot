@@ -25,6 +25,7 @@ function login(id) {
     const token = crypto.randomBytes(8).toString("hex");
     db.prepare("INSERT INTO sessions (token_hash, discord_id, expires_at) VALUES (?, ?, ?)")
         .run(crypto.createHash("sha256").update(token).digest("hex"), id, Date.now() + 60000);
+    require("../src/session/presence").checkIn(id); // le joueur est pointé « en jeu »
     return `ap_session=${token}`;
 }
 async function call(cookie, method, url, body) {
