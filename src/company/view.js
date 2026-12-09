@@ -62,6 +62,7 @@ function logLine(row) {
         lock: `🔒 ${actor} a bloqué les retraits des employés`,
         unlock: `🔓 ${actor} a ouvert les retraits aux employés`,
         rename: `✏️ Renommée par <@${row.actor_id}> : ${row.note}`,
+        sector: `🏷️ Secteur changé par <@${row.actor_id}> : ${row.note}`,
         boss: `👑 Nouveau patron (staff <@${row.actor_id}>) : ${target}`,
         delete: `🗑️ Entreprise fermée par <@${row.actor_id}>`
     }[row.action] || `${row.action}`;

@@ -3,8 +3,12 @@
 // -----------------------------------------
 // Un secteur débloque des outils de travail en plus de l'équipe et du stock.
 //   ""         : entreprise classique (équipe, stock, candidatures)
-//   "hospital" : Hôpital (postes médicaux, licences, et plus tard patients,
-//                pharmacie, bloc opératoire) : voir src/hospital/
+//   "hospital" : Hôpital (postes médicaux, licences, patients, pharmacie,
+//                bloc opératoire) : voir src/hospital/
+//   les autres : pour l'instant comme une entreprise classique (nom du
+//                secteur affiché partout) ; leurs outils viendront plus tard.
+// unique : une seule entreprise de ce secteur en ville (institutions).
+// icon   : nom de l'icône du panel (src/panel/icons.jsx côté AfterPhone).
 // Pour ajouter un secteur : une ligne ici, puis son module.
 // =========================================
 
@@ -13,10 +17,93 @@ const SECTORS = [
         id: "hospital",
         name: "Hôpital",
         emoji: "🏥",
-        // Institution d'État : un seul hôpital à la fois en ville
+        icon: "medical",
         unique: true,
         description: "Institution de santé : postes médicaux, licences d'exercer, patients, pharmacie et bloc opératoire.",
         activity: "Urgences, consultations, hospitalisation et chirurgie."
+    },
+    {
+        id: "government",
+        name: "Gouvernement de Leonida",
+        emoji: "🏛️",
+        icon: "gavel",
+        unique: true,
+        description: "Institution d'État : administration, lois et services publics de Leonida.",
+        activity: "Administration de l'État de Leonida."
+    },
+    {
+        id: "police",
+        name: "Vice City Police Department",
+        emoji: "🚓",
+        icon: "shield",
+        unique: true,
+        description: "Forces de l'ordre de Vice City : patrouilles, enquêtes et maintien de l'ordre.",
+        activity: "Police municipale de Vice City."
+    },
+    {
+        id: "bank",
+        name: "Banque Winchester",
+        emoji: "🏦",
+        icon: "bank",
+        unique: true,
+        description: "La banque de la ville. Ses outils restent dans la catégorie Banque du panel.",
+        activity: "Comptes, cartes, crédits et services aux entreprises."
+    },
+    {
+        id: "liquor",
+        name: "Liquor",
+        emoji: "🍾",
+        icon: "bottle",
+        description: "Magasin d'alcools et de boissons.",
+        activity: "Vente d'alcools et de boissons."
+    },
+    {
+        id: "store247",
+        name: "Alimentation 24/7",
+        emoji: "🛒",
+        icon: "bag",
+        description: "Supérette ouverte jour et nuit : nourriture, boissons, produits du quotidien.",
+        activity: "Supérette ouverte 24 h/24."
+    },
+    {
+        id: "fastfood",
+        name: "Fast Food",
+        emoji: "🍔",
+        icon: "food",
+        description: "Restauration rapide : menus, boissons, livraison.",
+        activity: "Restauration rapide."
+    },
+    {
+        id: "gunshop",
+        name: "Armurerie",
+        emoji: "🔫",
+        icon: "target",
+        description: "Vente d'armes et de munitions autorisées.",
+        activity: "Vente d'armes et de munitions."
+    },
+    {
+        id: "garage",
+        name: "Garage",
+        emoji: "🔧",
+        icon: "wrench",
+        description: "Réparation, entretien et dépannage de véhicules.",
+        activity: "Réparation et entretien de véhicules."
+    },
+    {
+        id: "dealership",
+        name: "Concessionnaire",
+        emoji: "🚗",
+        icon: "car",
+        description: "Vente de véhicules neufs et d'occasion.",
+        activity: "Vente de véhicules."
+    },
+    {
+        id: "realestate",
+        name: "Agence Immobilière",
+        emoji: "🏠",
+        icon: "key",
+        description: "Vente et location de logements et de locaux.",
+        activity: "Vente et location de biens immobiliers."
     }
 ];
 

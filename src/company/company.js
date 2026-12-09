@@ -161,6 +161,11 @@ function getLogs(companyId, limit = 15) {
 
 // ---------- Staff ----------
 
+// Secteur unique (Hôpital, Gouvernement, Police, Banque) déjà pris en ville
+function uniqueMessage(info, otherName) {
+    return `Le secteur « ${info.name} » est unique en ville : **${otherName}** l'occupe déjà.`;
+}
+
 function createCompany({ bossId, name, staffId, sector = "" }) {
     const clean = cleanName(name);
     const sectorId = String(sector || "");
@@ -169,7 +174,7 @@ function createCompany({ bossId, name, staffId, sector = "" }) {
     return transaction(() => {
         if (info?.unique) {
             const other = db.prepare("SELECT name FROM rp_companies WHERE sector = ?").get(info.id);
-            if (other) throw new CompanyError(`Il ne peut y avoir qu'un seul ${info.name.toLowerCase()} en ville : **${other.name}** existe déjà.`);
+            if (other) throw new CompanyError(uniqueMessage(info, other.name));
         }
         if (!inv.getCharacter(bossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(bossId);
@@ -235,6 +240,26 @@ function renameCompany({ companyId, name, staffId }) {
         db.prepare("UPDATE rp_companies SET name = ? WHERE id = ?").run(clean, company.id);
         log(company.id, "rename", { actorId: staffId, note: `${company.name} → ${clean}` });
         return { old: company.name, company: getCompany(company.id) };
+    });
+}
+
+// Change le secteur d'activité d'une entreprise existante ("" = classique).
+// Les données propres à un secteur (ex. postes de l'hôpital) restent en base mais ne s'affichent plus.
+function setSector({ companyId, sector = "", staffId }) {
+    const sectorId = String(sector || "");
+    const info = sectorId ? getSector(sectorId) : null;
+    if (sectorId && !info) throw new CompanyError("Ce secteur d'activité n'existe pas.");
+    return transaction(() => {
+        const company = getCompany(companyId);
+        if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
+        if ((company.sector || "") === sectorId) throw new CompanyError("L'entreprise est déjà dans ce secteur.");
+        if (info?.unique) {
+            const other = db.prepare("SELECT name FROM rp_companies WHERE sector = ? AND id != ?").get(info.id, company.id);
+            if (other) throw new CompanyError(uniqueMessage(info, other.name));
+        }
+        db.prepare("UPDATE rp_companies SET sector = ?, activity = ? WHERE id = ?").run(sectorId, info?.activity || "", company.id);
+        log(company.id, "sector", { actorId: staffId, note: `${getSector(company.sector)?.name || "Classique"} → ${info?.name || "Classique"}` });
+        return { old: company.sector || "", company: getCompany(company.id) };
     });
 }
 
@@ -448,6 +473,7 @@ module.exports = {
     createCompany,
     deleteCompany,
     renameCompany,
+    setSector,
     changeBoss,
     hire,
     fire,

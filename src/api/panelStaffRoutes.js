@@ -18,11 +18,12 @@
 //   POST /api/panel/staff/players/:id/inventory/clear     { motif }
 //   POST /api/panel/staff/players/:id/character/reset     { motif }
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
-//   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou "hospital")
+//   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou un id de company/sectors.js)
 //   POST /api/panel/staff/players/:id/licences            { kind, action, motif }  (licences médicales : issue | suspend | restore | revoke)
 //   POST /api/panel/staff/players/:id/health-official     { on }     (agent du gouvernement à la Santé)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
+//   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
 //   POST /api/panel/staff/companies/:companyId/hire       { employeeId }
 //   POST /api/panel/staff/companies/:companyId/fire       { employeeId, motif }
 //   POST /api/panel/staff/players/:id/bank/buckme         { open }
@@ -411,7 +412,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     // Secteurs proposés à la création
     app.get("/api/panel/staff/sectors", panelAuth, need("players"), (req, res) => {
-        res.json({ sectors: SECTORS.map((s) => ({ id: s.id, name: s.name, description: s.description, unique: Boolean(s.unique) })) });
+        res.json({ sectors: SECTORS.map((s) => ({ id: s.id, name: s.name, icon: s.icon || "briefcase", description: s.description, unique: Boolean(s.unique) })) });
     });
 
     /* ---------- Licences médicales (au nom du gouvernement) ---------- */
@@ -556,6 +557,21 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             fields: [{ name: "🏢 Entreprise", value: `${old} → ${renamed.name} (#${renamed.id})`, inline: false }]
         });
         res.json({ ok: true, message: `« ${old} » s'appelle maintenant « ${renamed.name} ».` });
+    }));
+
+    // Changer de secteur d'activité (ex. une entreprise créée avant que son secteur existe)
+    app.post("/api/panel/staff/companies/:companyId/sector", panelAuth, need("company"), handle(async (req, res) => {
+        const c = companyOf(req);
+        const { old, company: updated } = company.setSector({ companyId: c.id, sector: req.body?.sector || "", staffId: req.discordId });
+        await done(req, {
+            action: "company_sector", targetId: updated.boss_id, title: "🏷️ Secteur changé",
+            details: `${updated.name} · ${sectorLabel(old)} → ${sectorLabel(updated.sector)}`,
+            fields: [
+                { name: "🏢 Entreprise", value: `${updated.name} (#${updated.id})`, inline: true },
+                { name: "🏷️ Secteur", value: `${sectorLabel(old)} → ${sectorLabel(updated.sector)}`, inline: true }
+            ]
+        });
+        res.json({ ok: true, message: `« ${updated.name} » est maintenant dans le secteur ${sectorLabel(updated.sector)}.` });
     }));
 
     // Changer de patron (ex-/entreprise changer-patron) : l'ancien reste employé par défaut
