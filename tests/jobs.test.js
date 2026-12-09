@@ -113,6 +113,7 @@ test("staff (ex-/entreprise) : renommer et changer de patron depuis le panel", a
     const garage = jobs.directory().find((d) => d.name === "Garage Diaz");
     const renamed = await call(resp, "POST", `/api/panel/staff/companies/${garage.id}/rename`, { name: "Garage Diaz & Fils", motif: "Demande RP" });
     assert.equal(renamed.status, 200, renamed.body.error);
+    assert.match(renamed.body.message, /Garage Diaz & Fils/);
     assert.equal(company.getCompany(garage.id).name, "Garage Diaz & Fils");
     // Un joueur sans grade ne peut pas
     assert.equal((await call(login("JOB"), "POST", `/api/panel/staff/companies/${garage.id}/rename`, { name: "Nope" })).status, 403);

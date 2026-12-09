@@ -492,7 +492,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
     app.post("/api/panel/staff/companies/:companyId/rename", panelAuth, need("company"), handle(async (req, res) => {
         const c = companyOf(req);
         const old = c.name;
-        const renamed = company.renameCompany({ companyId: c.id, name: req.body?.name, staffId: req.discordId });
+        const { company: renamed } = company.renameCompany({ companyId: c.id, name: req.body?.name, staffId: req.discordId });
         await done(req, {
             action: "company_rename", targetId: renamed.boss_id, title: "✏️ Entreprise renommée", details: `${old} → ${renamed.name}`,
             fields: [{ name: "🏢 Entreprise", value: `${old} → ${renamed.name} (#${renamed.id})`, inline: false }]

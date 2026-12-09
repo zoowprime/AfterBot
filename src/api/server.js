@@ -243,7 +243,7 @@ function createApiServer(client) {
         res.redirect(`${phoneUrl}/?login=ok`);
     }
 
-    // Lien personnel donné par /telephone (bouton « Ouvrir mon téléphone »)
+    // Lien personnel de connexion (créé par createLoginLink ; plus envoyé par une commande depuis la fin de /telephone)
     app.get("/api/auth/link", (req, res) => {
         const discordId = useLoginLink(req.query.t);
         if (!discordId || !bank.getPlayer(discordId)) {
