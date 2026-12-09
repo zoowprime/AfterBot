@@ -5,6 +5,12 @@
 //   POST /api/panel/farm/:companyId/compost/start           → { id, params } du mini-jeu (reprend mon lot en cours)
 //   POST /api/panel/farm/:companyId/compost/:id/finish      { gestures: { mix, turn, bag } } → score, sacs d'engrais
 //   POST /api/panel/farm/:companyId/compost/:id/abandon
+//   POST /api/panel/farm/:companyId/fields/:slot/plant      { crop }  semer (1 sac d'engrais de la ferme)
+//   POST /api/panel/farm/:companyId/fields/:slot/clear      nettoyer une parcelle pourrie (patron : arracher)
+//   POST /api/panel/farm/:companyId/fields/:slot/harvest    → { id, params } du mini-jeu Récolte
+//   POST /api/panel/farm/:companyId/bake/start              → { id, params } du mini-jeu Fournil (blé retiré du stockage)
+//   POST /api/panel/farm/:companyId/games/:id/finish        { gestures } → score, quantité rangée
+//   POST /api/panel/farm/:companyId/games/:id/abandon
 // Réglages du staff : /api/panel/staff/farm (panelStaffRoutes.js).
 // Les règles sont dans src/farm/. Fermé hors session (rpGate).
 // =========================================
@@ -12,10 +18,11 @@
 const company = require("../company/company");
 const farm = require("../farm/farm");
 const compost = require("../farm/compost");
+const crops = require("../farm/crops");
 const { getItem } = require("../inventory/catalogue");
 
 // Produits agricoles affichés dans l'espace Ferme (les autres objets restent dans l'onglet Stock)
-const FARM_ITEMS = ["engrais", "graines_cannabis"];
+const FARM_ITEMS = ["engrais", "graines_cannabis", "tomate", "salade", "oignon", "ble", "pain"];
 
 function registerPanelFarmRoutes(app, { panelAuth }) {
     const handle = (fn) => async (req, res) => {
@@ -37,7 +44,8 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             company: { id: a.company.id, name: a.company.name },
             me: { role: a.role, isBoss: a.isBoss },
             products: FARM_ITEMS.map((id) => ({ id, name: getItem(id)?.name || id, emoji: getItem(id)?.emoji || "", quantity: farm.stockCount(a.company.id, id) })),
-            compost: compost.view(req.discordId, a.company.id)
+            compost: compost.view(req.discordId, a.company.id),
+            fields: crops.view(req.discordId, a.company.id)
         });
     }));
 
@@ -55,6 +63,37 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             return res.json({ ...out, message: out.capped ? `${message} Stock plein : ${out.lost} sac${out.lost > 1 ? "s" : ""} perdu${out.lost > 1 ? "s" : ""}.` : message });
         }
         if (req.params.op === "abandon") return res.json({ ...compost.abandon(args), message: "Lot abandonné." });
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+
+    app.post("/api/panel/farm/:companyId/fields/:slot/:op", panelAuth, handle(async (req, res) => {
+        const args = { actorId: req.discordId, companyId: companyIdOf(req), slot: Number(req.params.slot) };
+        if (req.params.op === "plant") {
+            const out = crops.plant({ ...args, crop: String(req.body?.crop || "") });
+            return res.json({ ...out, message: "C'est semé : 1 sac d'engrais utilisé." });
+        }
+        if (req.params.op === "clear") {
+            const out = crops.clear(args);
+            return res.json({ ...out, message: out.state === "rotten" ? "Parcelle nettoyée." : "Culture arrachée." });
+        }
+        if (req.params.op === "harvest") return res.json(crops.harvestStart(args));
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+
+    app.post("/api/panel/farm/:companyId/bake/start", panelAuth, handle(async (req, res) => {
+        res.json(crops.bakeStart({ actorId: req.discordId, companyId: companyIdOf(req) }));
+    }));
+
+    app.post("/api/panel/farm/:companyId/games/:id/:op", panelAuth, handle(async (req, res) => {
+        const args = { actorId: req.discordId, companyId: companyIdOf(req), id: Number(req.params.id) };
+        if (req.params.op === "finish") {
+            const out = crops.finish({ ...args, gestures: req.body?.gestures });
+            const message = out.amount > 0
+                ? `${out.amount} × ${out.itemName} rangé${out.amount > 1 ? "s" : ""} dans le stockage (score ${out.score}/100).`
+                : `Rien de bon à ranger (score ${out.score}/100).`;
+            return res.json({ ...out, message });
+        }
+        if (req.params.op === "abandon") return res.json({ ...crops.abandon(args), message: "Partie abandonnée." });
         res.status(404).json({ error: "Action inconnue." });
     }));
 }

@@ -137,3 +137,77 @@ test("réglages staff : modérateur refusé, resp. staff modifie, stock plein bl
     assert.strictEqual(full.status, 400);
     assert.match(full.body.error, /plein/);
 });
+
+const fieldRules = require("../src/farm/fieldRules");
+const crops = require("../src/farm/crops");
+
+test("règles des champs : cueillir les mûrs, éviter les verts ; pains dorés", () => {
+    let seed = 7;
+    const h = fieldRules.makeHarvest(() => (seed = (seed * 9301 + 49297) % 233280) / 233280);
+    assert.ok(h.list.some((it) => !it.ripe));
+    const ripe = h.list.filter((it) => it.ripe).map((it) => [it.at + 200, it.id]);
+    assert.strictEqual(fieldRules.scoreHarvest(h, ripe), 100);
+    const all = h.list.map((it) => [it.at + 200, it.id]);
+    assert.ok(fieldRules.scoreHarvest(h, all) < 100);
+    // Clic après la disparition : ne compte pas
+    assert.strictEqual(fieldRules.scoreHarvest(h, h.list.map((it) => [it.at + it.life + 50, it.id])), 0);
+
+    const b = fieldRules.makeBake(() => 0.5);
+    const perfect = b.rates.map((r, i) => [b.lead + 1000 / r, i]);
+    assert.strictEqual(fieldRules.scoreBake(b, perfect), 100);
+    assert.strictEqual(fieldRules.scoreBake(b, []), 0);
+    // Pain brûlé : le clic arrive trop tard
+    assert.strictEqual(fieldRules.scoreBake(b, b.rates.map((r, i) => [b.lead + 1500 / r, i])), 0);
+});
+
+test("cultures : semer avec l'engrais de la ferme, pousser, récolter, fournil", async () => {
+    // Remet de l'engrais et des réglages courts
+    farm.setSettings({ values: { engrais_max: 200, tomate_minutes: 1, ble_minutes: 1 } });
+    company.addToStock(farmId, "engrais", 3);
+    const before = farm.stockCount(farmId, "engrais");
+    const cookie = login("EMP");
+
+    const planted = await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/0/plant`, { crop: "tomate" });
+    assert.strictEqual(planted.status, 200, JSON.stringify(planted.body));
+    assert.strictEqual(farm.stockCount(farmId, "engrais"), before - 1);
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/0/plant`, { crop: "salade" })).status, 400);
+    // Pas encore mûr
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/0/harvest`)).status, 400);
+    db.prepare("UPDATE farm_plots SET ready_at = ? WHERE company_id = ? AND slot = 0").run(Date.now() - 1000, farmId);
+
+    const h = await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/0/harvest`);
+    assert.strictEqual(h.status, 200, JSON.stringify(h.body));
+    // Le patron ne peut pas récolter la même parcelle en même temps
+    assert.strictEqual((await call(login("BOSS"), "POST", `/api/panel/farm/${farmId}/fields/0/harvest`)).status, 400);
+    db.prepare("UPDATE farm_games SET started_at = ? WHERE id = ?").run(Date.now() - 30_000, h.body.id);
+    const gestures = h.body.params.list.filter((it) => it.ripe).map((it) => [it.at + 100, it.id]);
+    const fin = await call(cookie, "POST", `/api/panel/farm/${farmId}/games/${h.body.id}/finish`, { gestures });
+    assert.strictEqual(fin.status, 200, JSON.stringify(fin.body));
+    assert.strictEqual(fin.body.amount, crops.harvestYield("tomate", 100));
+    assert.strictEqual(farm.stockCount(farmId, "tomate"), fin.body.amount);
+    assert.strictEqual(crops.plotsView(farmId)[0].state, "empty");
+
+    // Pourriture : une culture mûre trop longtemps se nettoie
+    await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/1/plant`, { crop: "ble" });
+    db.prepare("UPDATE farm_plots SET ready_at = ? WHERE company_id = ? AND slot = 1").run(Date.now() - 100 * 3_600_000, farmId);
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/1/harvest`)).status, 400);
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/fields/1/clear`)).status, 200);
+
+    // Fournil : il faut du blé
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/bake/start`)).status, 400);
+    company.addToStock(farmId, "ble", 2);
+    const bake = await call(cookie, "POST", `/api/panel/farm/${farmId}/bake/start`);
+    assert.strictEqual(bake.status, 200, JSON.stringify(bake.body));
+    assert.strictEqual(farm.stockCount(farmId, "ble"), 0);
+    db.prepare("UPDATE farm_games SET started_at = ? WHERE id = ?").run(Date.now() - 60_000, bake.body.id);
+    const p = bake.body.params;
+    const done = await call(cookie, "POST", `/api/panel/farm/${farmId}/games/${bake.body.id}/finish`, { gestures: p.rates.map((r, i) => [p.lead + 1000 / r, i]) });
+    assert.strictEqual(done.status, 200, JSON.stringify(done.body));
+    assert.strictEqual(farm.stockCount(farmId, "pain"), farm.getSetting("bake_bread"));
+
+    // Abandon d'une fournée : le blé revient
+    company.addToStock(farmId, "ble", 2);
+    const again = await call(cookie, "POST", `/api/panel/farm/${farmId}/bake/start`);
+    assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/games/${again.body.id}/abandon`)).status, 200);
+    assert.strictEqual(farm.stockCount(farmId, "ble"), 2);
+});

@@ -162,6 +162,11 @@ const ITEMS = [
     // Graines de chanvre et engrais : légaux, produits par les fermes (src/farm/)
     { id: "graines_cannabis", category: "agricole", name: "Graines de chanvre", emoji: "🌱", weight: 10, stackable: true },
     { id: "engrais", category: "agricole", name: "Sac d'engrais", emoji: "🌾", weight: 500, stackable: true },
+    // Récoltes des fermes : ingrédients des fast-foods (le pain est dans Nourriture)
+    { id: "tomate", category: "agricole", name: "Tomate", emoji: "🍅", weight: 150, stackable: true },
+    { id: "salade", category: "agricole", name: "Salade", emoji: "🥬", weight: 300, stackable: true },
+    { id: "oignon", category: "agricole", name: "Oignon", emoji: "🧅", weight: 120, stackable: true },
+    { id: "ble", category: "agricole", name: "Botte de blé", emoji: "🌾", weight: 2000, stackable: true },
     { id: "sachets_vides", category: "illegal", name: "Sachets vides", emoji: "🛍️", weight: 20, stackable: true },
     { id: "feuilles_coca", category: "illegal", name: "Feuilles de coca", emoji: "🍃", weight: 100, stackable: true },
     { id: "solvant", category: "illegal", name: "Solvant", emoji: "🧪", weight: 500, stackable: true },
