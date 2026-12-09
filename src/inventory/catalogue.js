@@ -32,7 +32,8 @@ const CATEGORIES = [
     { id: "soins", name: "Soins", emoji: "🩹" },
     { id: "medicaments", name: "Médicaments", emoji: "💊" },
     { id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
-    { id: "papiers", name: "Papiers", emoji: "🪪" }
+    { id: "papiers", name: "Papiers", emoji: "🪪" },
+    { id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
 
 const ITEMS = [
@@ -138,7 +139,11 @@ const ITEMS = [
     { id: "alcool_medical", category: "ingredients_med", name: "Alcool médical", emoji: "🌿", weight: 100, stackable: true },
     { id: "valeriane", category: "ingredients_med", name: "Valériane", emoji: "🌿", weight: 100, stackable: true },
     { id: "ephedra", category: "ingredients_med", name: "Éphédra", emoji: "🌿", weight: 100, stackable: true },
-    { id: "digitale", category: "ingredients_med", name: "Digitale", emoji: "🌿", weight: 100, stackable: true }
+    { id: "digitale", category: "ingredients_med", name: "Digitale", emoji: "🌿", weight: 100, stackable: true },
+
+    // ---- Illégal (voir src/illegal/illegal.js) ----
+    // L'avoir sur soi ouvre la tablette dans le panel (Métiers → Illégal)
+    { id: "tablette_illegale", category: "illegal", name: "Tablette", emoji: "📱", weight: 700, stackable: false }
 ];
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

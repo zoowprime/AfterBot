@@ -468,6 +468,7 @@ module.exports = {
     getEmployees,
     getStock,
     getStockRow,
+    addToStock,
     stockSummary,
     getLogs,
     createCompany,

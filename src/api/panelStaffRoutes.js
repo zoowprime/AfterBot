@@ -21,6 +21,9 @@
 //   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou un id de company/sectors.js)
 //   POST /api/panel/staff/players/:id/licences            { kind, action, motif }  (licences médicales : issue | suspend | restore | revoke)
 //   POST /api/panel/staff/players/:id/health-official     { on }     (agent du gouvernement à la Santé)
+//   POST /api/panel/staff/players/:id/illegal-manager     { on }     (gérant illégal : tablettes)
+//   GET  /api/panel/staff/illegal                         gérants, réglages, journal de l'illégal
+//   POST /api/panel/staff/illegal/settings                { values: { tablet_price, … } }  (Resp. staff+)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
@@ -45,6 +48,7 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { SECTORS, getSector, sectorLabel } = require("../company/sectors");
 const licences = require("../hospital/licences");
+const illegal = require("../illegal/illegal");
 const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -102,7 +106,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             await fn(req, res);
         } catch (error) {
             if (error instanceof panelStaff.StaffError || error instanceof inv.InventoryError || error instanceof bank.BankError
-                || error instanceof company.CompanyError || error instanceof licences.LicenceError) {
+                || error instanceof company.CompanyError || error instanceof licences.LicenceError || error instanceof illegal.IllegalError) {
                 return res.status(400).json({ error: error.message });
             }
             console.error("❌ Erreur staff panel :", error);
@@ -254,6 +258,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             // Licences médicales (délivrées par le staff au nom du gouvernement)
             licences: character ? licences.licencesOf(id) : null,
             healthOfficial: licences.isOfficial(id),
+            illegalManager: illegal.isManager(id),
             inventory: panelInventory(id, { withImages: false }),
             // Ban Discord (null : pas banni)
             ban: ban ? { reason: ban.reason } : null,
@@ -444,6 +449,34 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             title: on ? "🏛️ Agent de la Santé nommé" : "🏛️ Agent de la Santé retiré", details: ""
         });
         res.json({ ok: true, message: on ? "Il est maintenant agent du gouvernement à la Santé." : "Il n'est plus agent du gouvernement.", licences: licences.licencesOf(id), healthOfficial: on });
+    }));
+
+    // Gérant illégal : commande les tablettes à l'étranger et les revend (Métiers → Illégal)
+    app.post("/api/panel/staff/players/:id/illegal-manager", panelAuth, need("company"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const on = illegal.setManager({ discordId: id, on: Boolean(req.body?.on), staffId: req.discordId });
+        if (on) {
+            await sendDm(client, id, { embeds: [ui.info("🕶️ Gérant illégal", "Tu es nommé **gérant illégal**.\nDepuis le panel, onglet **Métiers → Illégal**, tu commandes des tablettes à l'étranger (payées en liquide) et tu les revends aux joueurs au prix que tu veux.")] }).catch(() => false);
+        }
+        await done(req, {
+            action: on ? "illegal_manager_add" : "illegal_manager_remove", targetId: id,
+            title: on ? "🕶️ Gérant illégal nommé" : "🕶️ Gérant illégal retiré", details: ""
+        });
+        res.json({ ok: true, message: on ? "Il est maintenant gérant illégal." : "Il n'est plus gérant illégal.", illegalManager: on });
+    }));
+
+    // Vue staff de l'illégal : gérants, réglages (prix, délais, plafonds), journal
+    app.get("/api/panel/staff/illegal", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ managers: illegal.listManagers(), settings: illegal.settings(), log: illegal.journal({ limit: 100 }) });
+    }));
+
+    app.post("/api/panel/staff/illegal/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = illegal.setSettings({ values: req.body?.values, staffId: req.discordId });
+        if (changed.length) {
+            await done(req, { action: "illegal_settings", title: "🕶️ Réglages de l'illégal modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: illegal.settings() });
     }));
 
     /* ---------- Entreprise RP en détail (Modérateur et + pour voir, Resp. staff et + pour agir) ---------- */
