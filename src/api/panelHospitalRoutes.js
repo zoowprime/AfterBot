@@ -19,6 +19,9 @@
 //   GET  /api/panel/hospital/:companyId/lab                      recettes, lots au repos, ma préparation
 //   POST /api/panel/hospital/:companyId/lab/start                { medId }  → paramètres du mini-jeu
 //   POST /api/panel/hospital/:companyId/lab/:id/:op              finish { grind, dose, mix } | collect | abandon
+//   GET  /api/panel/hospital/:companyId/patients/:fileId/surgery         types d'opération + mon opération en cours
+//   POST /api/panel/hospital/:companyId/patients/:fileId/surgery/start   { operation } → paramètres du mini-jeu
+//   POST /api/panel/hospital/:companyId/surgery/:surgeryId/:op           finish { incision, intervention, suture } | abandon
 //   GET  /api/panel/care                             mes factures médicales et ordonnances (patient)
 //   POST /api/panel/care/bills/:id/pay               payer depuis mon compte Buckme
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
@@ -33,6 +36,7 @@ const patients = require("../hospital/patients");
 const pharmacy = require("../hospital/pharmacy");
 const finance = require("../hospital/finance");
 const lab = require("../hospital/lab");
+const surgery = require("../hospital/surgery");
 const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
@@ -144,9 +148,9 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
     /* ---------- Dossiers patients ---------- */
 
     // Prévient le patient (et l'équipe) quand un patient meurt faute de soins
-    function announceDeaths(rows) {
+    function announceDeaths(rows, why = "Faute de soins à temps, ton personnage n'a pas survécu à ses blessures.") {
         for (const r of rows) {
-            sendDm(client, r.patient_id, { embeds: [ui.error("🕯️ Décès", "Faute de soins à temps, ton personnage n'a pas survécu à ses blessures.\nRapproche-toi du staff pour la suite de ton RP.")] }).catch(() => false);
+            sendDm(client, r.patient_id, { embeds: [ui.error("🕯️ Décès", `${why}\nRapproche-toi du staff pour la suite de ton RP.`)] }).catch(() => false);
         }
     }
 
@@ -316,6 +320,33 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         const companyId = Number(req.params.companyId);
         const bill = finance.cancelBill({ actorId: req.discordId, companyId, billId: req.params.billId });
         res.json({ ok: true, message: `Facture n° ${bill.id} annulée.`, ...finance.view(req.discordId, companyId) });
+    }));
+
+    /* ---------- Bloc opératoire (mini-jeu de chirurgie) ---------- */
+
+    app.get("/api/panel/hospital/:companyId/patients/:fileId/surgery", panelAuth, handle(async (req, res) => {
+        hospital.requireAccess(req.discordId, Number(req.params.companyId));
+        res.json({ options: surgery.options(), current: surgery.current(req.discordId, Number(req.params.fileId)) });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/patients/:fileId/surgery/start", panelAuth, handle(async (req, res) => {
+        const out = surgery.start({ actorId: req.discordId, companyId: Number(req.params.companyId), fileId: Number(req.params.fileId), operation: String(req.body?.operation || "") });
+        res.json({ ok: true, message: `Patient au bloc : ${out.operation.name.toLowerCase()}.`, ...out });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/surgery/:surgeryId/:op", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const args = { actorId: req.discordId, companyId, surgeryId: Number(req.params.surgeryId) };
+        if (req.params.op === "abandon") {
+            surgery.abandon(args);
+            return res.json({ ok: true, message: "Opération interrompue." });
+        }
+        if (req.params.op !== "finish") throw new company.CompanyError("Action inconnue.");
+        const b = req.body || {};
+        const out = surgery.finish({ ...args, incision: b.incision, intervention: b.intervention, suture: b.suture });
+        if (out.died) announceDeaths([out.file], "Ton personnage n'a pas survécu à l'opération.");
+        const { file, ...result } = out;
+        res.json({ ok: true, message: `${out.operation} : ${out.statusLabel.toLowerCase()} (${out.score}/100).`, result, file: fileDetail(file) });
     }));
 
     /* ---------- Laboratoire (mini-jeu de production) ---------- */

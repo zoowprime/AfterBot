@@ -370,7 +370,7 @@ test("hôpital : laboratoire, mini-jeu de production rejoué et noté par le ser
     // Gestes parfaits construits à partir des paramètres
     const grind = Array.from({ length: p.grind.beats }, (_, i) => p.grind.lead + i * p.grind.interval);
     assert.equal(lab.scoreGrind(p.grind, grind), 100);
-    assert.ok(lab.scoreGrind(p.grind, grind.map((t) => t + 400)) < 20);
+    assert.ok(lab.scoreGrind(p.grind, grind.map((t) => t + p.grind.interval / 2)) < 20);
     // Dosage : un pilote automatique qui suit la zone
     const holds = [];
     let g = 0;
@@ -408,4 +408,62 @@ test("hôpital : laboratoire, mini-jeu de production rejoué et noté par le ser
     const bad = lab.finish({ actorId: "NUR", companyId: hosp.id, sessionId: r.body.session.id, grind: [], dose: [], mix: [], now: Date.now() + 40_000 });
     assert.equal(bad.status, "failed");
     assert.equal(pharmacy.countOf(hosp.id, "ecorce_saule"), 0);
+});
+
+test("hôpital : bloc opératoire, chirurgie rejouée et notée par le serveur, échec mortel", async () => {
+    const hosp = company.membershipOf("DIR").company;
+    const surgery = require("../src/hospital/surgery");
+    const patientsMod = require("../src/hospital/patients");
+    const pharmacy = require("../src/hospital/pharmacy");
+    const doc = login("DOC");
+    const nur = login("NUR");
+    const base = `/api/panel/hospital/${hosp.id}`;
+    db.prepare("UPDATE hospital_patients SET status = 'discharged' WHERE patient_id = 'OUT' AND status = 'open'").run();
+    pharmacy.addRaw(hosp.id, "anesthesiant", 5);
+    pharmacy.addRaw(hosp.id, "hemostatique", 5);
+
+    // Fracture ouverte (tirage forcé), patient instable
+    const row = patientsMod.openFile({ actorId: "NUR", companyId: hosp.id, patientId: "OUT", arrival: "walk", circumstance: "road", random: () => 0.6 });
+    assert.equal(patientsMod.getRow(row.id).pathology, "open_fracture");
+    const file = `${base}/patients/${row.id}`;
+    assert.equal((await call(nur, "POST", `${file}/surgery/start`, { operation: "fracture" })).status, 400); // pas médecin
+    assert.equal((await call(doc, "POST", `${file}/surgery/start`, { operation: "fracture" })).status, 400); // pas d'anesthésiant
+    assert.equal((await call(doc, "POST", `${file}/administer`, { itemId: "anesthesiant" })).status, 200);
+    let r = await call(doc, "POST", `${file}/surgery/start`, { operation: "fracture" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const p = r.body.params;
+    assert.equal((await call(doc, "GET", `${file}/surgery`)).body.current.id, r.body.id);
+
+    // Gestes parfaits
+    const incision = p.incision.line.flatMap(([x, y], i) => [[i * 80, x, y]]);
+    assert.equal(surgery.scoreIncision(p.incision, incision), 100);
+    assert.ok(surgery.scoreIncision(p.incision, incision.map(([t, x, y]) => [t, x, y + 60])) < 20);
+    const clicks = p.intervention.targets.map((g) => [g.at + 300, g.x, g.y]);
+    assert.equal(surgery.scoreIntervention(p.intervention, clicks), 100);
+    const h = p.intervention.hazards[0];
+    assert.equal(surgery.scoreIntervention(p.intervention, [...clicks, [500, h.x, h.y]]), 85);
+    const suture = p.suture.sequence.map((k, i) => [i * 1000 + 400, k]);
+    assert.equal(surgery.scoreSuture(p.suture, suture), 100);
+    assert.ok(surgery.scoreSuture(p.suture, suture.map(([t, k]) => [t + 5000, k])) < 60);
+
+    assert.throws(() => surgery.finish({ actorId: "DOC", companyId: hosp.id, surgeryId: r.body.id, incision, intervention: clicks, suture, now: Date.now() + 500 }), /trop rapide/);
+    const ok = surgery.finish({ actorId: "DOC", companyId: hosp.id, surgeryId: r.body.id, incision, intervention: clicks, suture, now: Date.now() + 30_000 });
+    assert.equal(ok.status, "success");
+    assert.equal(ok.score, 100);
+    assert.equal(patientsMod.json(patientsMod.getRow(row.id).acts).surgery, true);
+    assert.equal((await call(doc, "POST", `${file}/surgery/start`, { operation: "fracture" })).status, 400); // déjà opéré
+
+    db.prepare("UPDATE hospital_patients SET status = 'discharged' WHERE id = ?").run(row.id);
+    // Blessure par balle (critique) : mauvaise opération → inutile ; opération bâclée → décès
+    const shot = patientsMod.openFile({ actorId: "NUR", companyId: hosp.id, patientId: "OUT", arrival: "walk", circumstance: "gunshot" });
+    await call(doc, "POST", `${base}/patients/${shot.id}/administer`, { itemId: "anesthesiant" });
+    let s = surgery.start({ actorId: "DOC", companyId: hosp.id, fileId: shot.id, operation: "fracture" });
+    const useless = surgery.finish({ actorId: "DOC", companyId: hosp.id, surgeryId: s.id, incision, intervention: clicks, suture, now: Date.now() + 30_000 });
+    assert.equal(useless.status, "useless");
+    assert.equal(patientsMod.getRow(shot.id).status, "open");
+    s = surgery.start({ actorId: "DOC", companyId: hosp.id, fileId: shot.id, operation: "extraction" });
+    const bad = surgery.finish({ actorId: "DOC", companyId: hosp.id, surgeryId: s.id, incision: [], intervention: [], suture: [], now: Date.now() + 30_000 });
+    assert.equal(bad.status, "failed");
+    assert.equal(bad.died, true);
+    assert.equal(patientsMod.getRow(shot.id).status, "dead");
 });

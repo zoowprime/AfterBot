@@ -309,6 +309,8 @@ const RULES = {
     // Médecin : tout ; infirmier : ce qui est prescrit ; ambulancier : sérum (perfusion de base)
     administer: { test: (a) => a.can.medical || a.can.nursing || a.role === "paramedic", error: "Seuls les soignants administrent des médicaments." },
     resuscitate: { test: (a) => a.can.medical, error: "La réanimation est menée par un médecin licencié." },
+    // Bloc opératoire : mini-jeu (src/hospital/surgery.js)
+    operate: { test: (a) => a.can.medical, error: "Seul un médecin licencié opère." },
     discharge: { test: (a) => a.can.desk || a.can.medical, error: "La sortie est signée par le secrétariat ou un médecin." }
 };
 
