@@ -3,13 +3,17 @@
 // -----------------------------------------
 //   GET  /api/panel/hospital/:companyId              mon poste, mes droits, l'équipe (postes + licences), l'effectif
 //   POST /api/panel/hospital/:companyId/role         { memberId, role }   patron ou directeur
+//   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
+//   POST /api/panel/health/players/:id/licences      { kind, action, motif }  délivrer / suspendre / rétablir / retirer
 // Les règles sont dans src/hospital/ (hospital.js : postes, licences.js : licences).
 // =========================================
 
 const company = require("../company/company");
 const hospital = require("../hospital/hospital");
 const licences = require("../hospital/licences");
-const { sendDm } = require("./panelLog");
+const { db } = require("../database/db");
+const inv = require("../inventory/inventory");
+const { sendDm, sendLog } = require("./panelLog");
 const ui = require("../utils/embeds");
 
 function registerPanelHospitalRoutes(app, { panelAuth, client }) {
@@ -58,6 +62,53 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
 
     app.get("/api/panel/hospital/:companyId", panelAuth, handle(async (req, res) => {
         res.json(overview(req.discordId, Number(req.params.companyId)));
+    }));
+
+    /* ---------- Département de la Santé (gouvernement) ---------- */
+
+    function requireOfficial(req) {
+        if (!licences.isOfficial(req.discordId)) throw new licences.LicenceError("Réservé aux agents du gouvernement (Département de la Santé).");
+    }
+
+    function healthRow(c) {
+        return { id: c.discord_id, name: inv.fullName(c), licences: licences.licencesOf(c.discord_id) };
+    }
+
+    app.get("/api/panel/health", panelAuth, handle(async (req, res) => {
+        requireOfficial(req);
+        const q = String(req.query.q || "").trim().slice(0, 50);
+        let rows;
+        if (q.length >= 2) {
+            const like = `%${q.replace(/[%_]/g, "")}%`;
+            rows = db.prepare("SELECT * FROM characters WHERE (first_name || ' ' || last_name) LIKE ? OR last_name LIKE ? ORDER BY last_name LIMIT 25").all(like, like);
+        } else {
+            // Sans recherche : les titulaires d'une licence
+            rows = db.prepare(`
+                SELECT c.* FROM characters c
+                WHERE EXISTS (SELECT 1 FROM medical_licences l WHERE l.discord_id = c.discord_id AND l.character_created_at = c.created_at)
+                ORDER BY c.last_name LIMIT 50`).all();
+        }
+        res.json({ me: req.discordId, players: rows.map(healthRow) });
+    }));
+
+    app.post("/api/panel/health/players/:id/licences", panelAuth, handle(async (req, res) => {
+        requireOfficial(req);
+        const id = String(req.params.id);
+        if (!/^[A-Za-z0-9_]{1,32}$/.test(id)) throw new licences.LicenceError("Joueur introuvable.");
+        if (id === req.discordId) throw new licences.LicenceError("Tu ne peux pas agir sur ta propre licence.");
+        const out = licences.apply({ discordId: id, kind: req.body?.kind, action: req.body?.action, motif: req.body?.motif, actorId: req.discordId });
+        const agent = company.nameOf(req.discordId) || "Un agent";
+        await sendDm(client, id, { embeds: [ui.info(out.info.title, out.dm)] }).catch(() => false);
+        await sendLog(client, {
+            title: `🏛️ ${out.info.title}`, memberId: id,
+            fields: [
+                { name: "🏛️ Agent de la Santé", value: `<@${req.discordId}> (${agent})`, inline: true },
+                { name: "📄 Document", value: `${out.kind.title} (n° ${out.lic.number})`, inline: false },
+                out.motif ? { name: "📝 Motif", value: out.motif, inline: false } : null
+            ].filter(Boolean)
+        }).catch(() => false);
+        const c = inv.getCharacter(id);
+        res.json({ ok: true, message: `${out.kind.short} ${out.info.done} : ${c ? inv.fullName(c) : id}.`, player: c ? healthRow(c) : null });
     }));
 
     app.post("/api/panel/hospital/:companyId/role", panelAuth, handle(async (req, res) => {

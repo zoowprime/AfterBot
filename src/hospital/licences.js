@@ -4,8 +4,8 @@
 // - Médecin / chirurgien : « Licence d'exercer la médecine » (obligatoire pour soigner)
 // - Infirmier(e)         : « Autorisation d'exercer » (soins infirmiers)
 // - Ambulancier, secrétaire, directeur : aucun document (formation interne)
-// Il n'y a pas encore de gouvernement joué : c'est le staff qui délivre,
-// suspend, rétablit ou retire les licences (panel, fiche du joueur).
+// Qui délivre : le staff (fiche du joueur) et les agents du gouvernement
+// (Département de la Santé, nommés par le staff : onglet Métiers).
 // La licence est aussi un papier de l'inventaire : elle se montre à un
 // contrôle comme la carte d'identité. Suspendue : le papier reste mais porte
 // le tampon « SUSPENDUE ». Retirée : le papier disparaît.
@@ -155,6 +155,58 @@ function setStatus({ discordId, kind, status, reason, staffId }) {
     });
 }
 
+// ---------- Une action sur une licence (staff ou gouvernement) ----------
+
+const ACTIONS = {
+    issue: { title: "🩺 Licence délivrée", done: "délivrée" },
+    suspend: { title: "⏸️ Licence suspendue", done: "suspendue", status: "suspended" },
+    restore: { title: "▶️ Licence rétablie", done: "rétablie", status: "active" },
+    revoke: { title: "⛔ Licence retirée", done: "retirée", status: "revoked" }
+};
+
+// Retour : { lic, kind, info, motif, dm } (dm = texte du message privé au joueur)
+function apply({ discordId, kind, action, motif, actorId }) {
+    const k = kindOf(kind);
+    const info = ACTIONS[String(action)];
+    if (!info) throw new LicenceError("Action inconnue.");
+    const clean = cleanReason(motif, info.status === "suspended" || info.status === "revoked");
+    const lic = info.status
+        ? setStatus({ discordId, kind: k.id, status: info.status, reason: clean, staffId: actorId })
+        : issue({ discordId, kind: k.id, staffId: actorId });
+    const dm = {
+        issue: `Le Département de la Santé te délivre ta **${k.title.toLowerCase()}** (n° ${lic.number}).\nElle est rangée dans tes papiers : montre-la à tout contrôle depuis ton inventaire du panel.`,
+        suspend: `Ta **${k.short.toLowerCase()}** (n° ${lic.number}) est **suspendue**.\nMotif : ${clean}\nTant qu'elle est suspendue, soigner est un exercice illégal de la médecine.`,
+        restore: `Ta **${k.short.toLowerCase()}** (n° ${lic.number}) est de nouveau **valide**.`,
+        revoke: `Ta **${k.short.toLowerCase()}** (n° ${lic.number}) t'est **retirée** et le document est confisqué.\nMotif : ${clean}`
+    }[action];
+    return { lic, kind: k, info, motif: clean, dm };
+}
+
+// ---------- Agents du gouvernement (Département de la Santé) ----------
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS health_officials (
+        discord_id  TEXT PRIMARY KEY,
+        added_by    TEXT NOT NULL DEFAULT '',
+        added_at    INTEGER NOT NULL
+    );
+`);
+
+function isOfficial(discordId) {
+    return Boolean(db.prepare("SELECT 1 FROM health_officials WHERE discord_id = ?").get(String(discordId)));
+}
+
+function setOfficial({ discordId, on, staffId }) {
+    if (on) {
+        if (!inv.getCharacter(discordId)) throw new LicenceError("Ce joueur n'a pas de personnage.");
+        db.prepare("INSERT OR IGNORE INTO health_officials (discord_id, added_by, added_at) VALUES (?, ?, ?)")
+            .run(String(discordId), String(staffId || ""), Date.now());
+    } else {
+        db.prepare("DELETE FROM health_officials WHERE discord_id = ?").run(String(discordId));
+    }
+    return isOfficial(discordId);
+}
+
 // Pour dessiner le papier : la licence liée à l'objet de l'inventaire (null si ce n'est pas une licence)
 function licenceForItem(discordId, itemId) {
     const k = BY_ITEM.get(String(itemId));
@@ -163,4 +215,7 @@ function licenceForItem(discordId, itemId) {
     return { kind: k, licence: row };
 }
 
-module.exports = { KINDS, STATUS_LABELS, LicenceError, licencesOf, isLicensed, issue, setStatus, licenceForItem, view };
+module.exports = {
+    KINDS, ACTIONS, STATUS_LABELS, LicenceError, licencesOf, isLicensed, issue, setStatus, apply,
+    isOfficial, setOfficial, licenceForItem, view
+};

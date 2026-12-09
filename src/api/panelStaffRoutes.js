@@ -20,6 +20,7 @@
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
 //   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou "hospital")
 //   POST /api/panel/staff/players/:id/licences            { kind, action, motif }  (licences médicales : issue | suspend | restore | revoke)
+//   POST /api/panel/staff/players/:id/health-official     { on }     (agent du gouvernement à la Santé)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/hire       { employeeId }
@@ -247,6 +248,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 : null,
             // Licences médicales (délivrées par le staff au nom du gouvernement)
             licences: character ? licences.licencesOf(id) : null,
+            healthOfficial: licences.isOfficial(id),
             inventory: panelInventory(id, { withImages: false }),
             // Ban Discord (null : pas banni)
             ban: ban ? { reason: ban.reason } : null,
@@ -409,38 +411,33 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     /* ---------- Licences médicales (au nom du gouvernement) ---------- */
 
-    const LICENCE_ACTIONS = {
-        issue: { title: "🩺 Licence délivrée", done: "délivrée" },
-        suspend: { title: "⏸️ Licence suspendue", done: "suspendue", status: "suspended" },
-        restore: { title: "▶️ Licence rétablie", done: "rétablie", status: "active" },
-        revoke: { title: "⛔ Licence retirée", done: "retirée", status: "revoked" }
-    };
-
     app.post("/api/panel/staff/players/:id/licences", panelAuth, need("company"), handle(async (req, res) => {
         const id = targetOf(req);
-        const kind = licences.KINDS[String(req.body?.kind)];
-        const action = LICENCE_ACTIONS[String(req.body?.action)];
-        if (!kind || !action) throw fail("Action inconnue.");
-        const motif = action.status === "active" || !action.status ? motifOf(req.body, { required: false }) : motifOf(req.body);
-        const lic = action.status
-            ? licences.setStatus({ discordId: id, kind: kind.id, status: action.status, reason: motif, staffId: req.discordId })
-            : licences.issue({ discordId: id, kind: kind.id, staffId: req.discordId });
-        const dmText = {
-            issue: `Le Département de la Santé te délivre ta **${kind.title.toLowerCase()}** (n° ${lic.number}).\nElle est rangée dans tes papiers : montre-la à tout contrôle depuis ton inventaire du panel.`,
-            suspend: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) est **suspendue**.\nMotif : ${motif}\nTant qu'elle est suspendue, soigner est un exercice illégal de la médecine.`,
-            restore: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) est de nouveau **valide**.`,
-            revoke: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) t'est **retirée** et le document est confisqué.\nMotif : ${motif}`
-        }[req.body.action];
-        await sendDm(client, id, { embeds: [ui.info(action.title, dmText)] }).catch(() => false);
+        const out = licences.apply({ discordId: id, kind: req.body?.kind, action: req.body?.action, motif: req.body?.motif, actorId: req.discordId });
+        await sendDm(client, id, { embeds: [ui.info(out.info.title, out.dm)] }).catch(() => false);
         await done(req, {
-            action: `licence_${req.body.action}`, targetId: id, title: action.title,
-            details: `${kind.short} n° ${lic.number}${motif ? ` · ${motif}` : ""}`,
+            action: `licence_${req.body.action}`, targetId: id, title: out.info.title,
+            details: `${out.kind.short} n° ${out.lic.number}${out.motif ? ` · ${out.motif}` : ""}`,
             fields: [
-                { name: "📄 Document", value: `${kind.title} (n° ${lic.number})`, inline: false },
-                motif ? { name: "📝 Motif", value: motif, inline: false } : null
+                { name: "📄 Document", value: `${out.kind.title} (n° ${out.lic.number})`, inline: false },
+                out.motif ? { name: "📝 Motif", value: out.motif, inline: false } : null
             ].filter(Boolean)
         });
-        res.json({ ok: true, message: `${kind.short} ${action.done}.`, licences: licences.licencesOf(id) });
+        res.json({ ok: true, message: `${out.kind.short} ${out.info.done}.`, licences: licences.licencesOf(id), healthOfficial: licences.isOfficial(id) });
+    }));
+
+    // Agent du gouvernement (Département de la Santé) : peut délivrer et retirer les licences depuis Métiers
+    app.post("/api/panel/staff/players/:id/health-official", panelAuth, need("company"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const on = licences.setOfficial({ discordId: id, on: Boolean(req.body?.on), staffId: req.discordId });
+        if (on) {
+            await sendDm(client, id, { embeds: [ui.info("🏛️ Département de la Santé", "Tu es nommé agent du gouvernement à la Santé.\nTu délivres, suspends et retires les licences médicales depuis le panel, onglet **Métiers**.")] }).catch(() => false);
+        }
+        await done(req, {
+            action: on ? "health_official_add" : "health_official_remove", targetId: id,
+            title: on ? "🏛️ Agent de la Santé nommé" : "🏛️ Agent de la Santé retiré", details: ""
+        });
+        res.json({ ok: true, message: on ? "Il est maintenant agent du gouvernement à la Santé." : "Il n'est plus agent du gouvernement.", licences: licences.licencesOf(id), healthOfficial: on });
     }));
 
     /* ---------- Entreprise RP en détail (Modérateur et + pour voir, Resp. staff et + pour agir) ---------- */

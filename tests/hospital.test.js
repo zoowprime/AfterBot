@@ -127,4 +127,18 @@ test("hôpital : secteur à la création, un seul hôpital, postes, effectif et 
     company.resetCharacter({ discordId: "NUR", staffId: "RESP" });
     inv.createCharacter({ discordId: "NUR", firstName: "Cid", lastName: "Neuf", nationality: "Américaine", sex: "Homme", birthplace: "Vice City", age: 30, photo: null });
     assert.equal(require("../src/hospital/licences").isLicensed("NUR", "nurse"), false);
+
+    // Gouvernement : un agent de la Santé nommé par le staff délivre aussi les licences (pas sur lui-même)
+    const gov = login("OUT");
+    assert.equal((await call(gov, "GET", "/api/panel/health")).status, 400);
+    assert.equal((await call(resp, "POST", "/api/panel/staff/players/OUT/health-official", { on: true })).body.healthOfficial, true);
+    assert.equal((await call(gov, "GET", "/api/panel/jobs")).body.job.health, true);
+    const found = await call(gov, "GET", "/api/panel/health?q=Cid");
+    assert.ok(found.body.players.some((p) => p.id === "NUR"));
+    const govIssue = await call(gov, "POST", "/api/panel/health/players/NUR/licences", { kind: "nurse", action: "issue" });
+    assert.equal(govIssue.status, 200, JSON.stringify(govIssue.body));
+    assert.equal(govIssue.body.player.licences.nurse.status, "active");
+    assert.equal((await call(gov, "POST", "/api/panel/health/players/OUT/licences", { kind: "doctor", action: "issue" })).status, 400);
+    await call(resp, "POST", "/api/panel/staff/players/OUT/health-official", { on: false });
+    assert.equal((await call(gov, "POST", "/api/panel/health/players/NUR/licences", { kind: "nurse", action: "suspend", motif: "Test" })).status, 400);
 });

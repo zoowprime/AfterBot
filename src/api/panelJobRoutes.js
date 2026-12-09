@@ -24,6 +24,7 @@ const bank = require("../economy/bank");
 const bankOffice = require("../economy/bankOffice");
 const company = require("../company/company");
 const jobs = require("../company/jobs");
+const licences = require("../hospital/licences");
 const inv = require("../inventory/inventory");
 const { getItem } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
@@ -121,6 +122,8 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const access = bankAccess(req);
         return {
             company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "" } : null,
+            // Agent du gouvernement à la Santé (licences médicales)
+            health: licences.isOfficial(req.discordId),
             bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers) } : null
         };
     }
