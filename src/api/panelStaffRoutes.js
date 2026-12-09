@@ -18,7 +18,8 @@
 //   POST /api/panel/staff/players/:id/inventory/clear     { motif }
 //   POST /api/panel/staff/players/:id/character/reset     { motif }
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
-//   POST /api/panel/staff/players/:id/company/create      { name }   (entreprise RP, le joueur est patron)
+//   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou "hospital")
+//   POST /api/panel/staff/players/:id/licences            { kind, action, motif }  (licences médicales : issue | suspend | restore | revoke)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/hire       { employeeId }
@@ -40,6 +41,8 @@ const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const inv = require("../inventory/inventory");
 const company = require("../company/company");
+const { SECTORS, getSector, sectorLabel } = require("../company/sectors");
+const licences = require("../hospital/licences");
 const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -96,7 +99,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             await fn(req, res);
         } catch (error) {
             if (error instanceof panelStaff.StaffError || error instanceof inv.InventoryError || error instanceof bank.BankError
-                || error instanceof company.CompanyError) {
+                || error instanceof company.CompanyError || error instanceof licences.LicenceError) {
                 return res.status(400).json({ error: error.message });
             }
             console.error("❌ Erreur staff panel :", error);
@@ -237,9 +240,13 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                     name: rp.company.name,
                     role: rp.role,
                     employees: company.getEmployees(rp.company.id).length,
-                    createdAt: rp.company.created_at
+                    createdAt: rp.company.created_at,
+                    sector: rp.company.sector || "",
+                    sectorLabel: sectorLabel(rp.company.sector)
                 }
                 : null,
+            // Licences médicales (délivrées par le staff au nom du gouvernement)
+            licences: character ? licences.licencesOf(id) : null,
             inventory: panelInventory(id, { withImages: false }),
             // Ban Discord (null : pas banni)
             ban: ban ? { reason: ban.reason } : null,
@@ -371,22 +378,69 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     app.post("/api/panel/staff/players/:id/company/create", panelAuth, need("company"), handle(async (req, res) => {
         const id = targetOf(req);
-        const created = company.createCompany({ bossId: id, name: req.body?.name, staffId: req.discordId });
+        const created = company.createCompany({ bossId: id, name: req.body?.name, staffId: req.discordId, sector: req.body?.sector || "" });
+        const sector = getSector(created.sector);
+        const extra = sector?.id === "hospital"
+            ? "• l'espace **Hôpital** : attribue un poste à chacun (directeur, médecin, infirmier, ambulancier, secrétaire)\n" +
+              "• médecins et infirmiers doivent avoir leur licence pour soigner (délivrée par le gouvernement)\n"
+            : "";
         await sendDm(client, id, { embeds: [ui.success(
-            "🏢 Ton entreprise est ouverte !",
-            `Tu es le patron de **${created.name}**.\n\n` +
+            `${sector ? sector.emoji : "🏢"} Ton entreprise est ouverte !`,
+            `Tu es le patron de **${created.name}**${sector ? ` (secteur : ${sector.name})` : ""}.\n\n` +
             "Gère-la depuis le panel, onglet **Métiers** :\n" +
             "• ouvrir ou fermer le service\n" +
-            "• le stock, ton équipe et les candidatures (CV) des joueurs"
+            "• le stock, ton équipe et les candidatures (CV) des joueurs\n" + extra
         )] });
         await done(req, {
-            action: "company_create", targetId: id, title: "🏗️ Entreprise créée", details: created.name,
+            action: "company_create", targetId: id, title: "🏗️ Entreprise créée", details: sector ? `${created.name} · ${sector.name}` : created.name,
             fields: [
                 { name: "🏢 Entreprise", value: `${created.name} (#${created.id})`, inline: true },
+                { name: "🏷️ Secteur", value: sectorLabel(created.sector), inline: true },
                 { name: "📦 Stockage", value: `${inv.formatWeight(company.MAX_WEIGHT)} maximum`, inline: true }
             ]
         });
-        res.json({ ok: true, message: `« ${created.name} » est créée : le joueur en est le patron.` });
+        res.json({ ok: true, message: `« ${created.name} » est créée (${sectorLabel(created.sector)}) : le joueur en est le patron.` });
+    }));
+
+    // Secteurs proposés à la création
+    app.get("/api/panel/staff/sectors", panelAuth, need("players"), (req, res) => {
+        res.json({ sectors: SECTORS.map((s) => ({ id: s.id, name: s.name, description: s.description, unique: Boolean(s.unique) })) });
+    });
+
+    /* ---------- Licences médicales (au nom du gouvernement) ---------- */
+
+    const LICENCE_ACTIONS = {
+        issue: { title: "🩺 Licence délivrée", done: "délivrée" },
+        suspend: { title: "⏸️ Licence suspendue", done: "suspendue", status: "suspended" },
+        restore: { title: "▶️ Licence rétablie", done: "rétablie", status: "active" },
+        revoke: { title: "⛔ Licence retirée", done: "retirée", status: "revoked" }
+    };
+
+    app.post("/api/panel/staff/players/:id/licences", panelAuth, need("company"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const kind = licences.KINDS[String(req.body?.kind)];
+        const action = LICENCE_ACTIONS[String(req.body?.action)];
+        if (!kind || !action) throw fail("Action inconnue.");
+        const motif = action.status === "active" || !action.status ? motifOf(req.body, { required: false }) : motifOf(req.body);
+        const lic = action.status
+            ? licences.setStatus({ discordId: id, kind: kind.id, status: action.status, reason: motif, staffId: req.discordId })
+            : licences.issue({ discordId: id, kind: kind.id, staffId: req.discordId });
+        const dmText = {
+            issue: `Le Département de la Santé te délivre ta **${kind.title.toLowerCase()}** (n° ${lic.number}).\nElle est rangée dans tes papiers : montre-la à tout contrôle depuis ton inventaire du panel.`,
+            suspend: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) est **suspendue**.\nMotif : ${motif}\nTant qu'elle est suspendue, soigner est un exercice illégal de la médecine.`,
+            restore: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) est de nouveau **valide**.`,
+            revoke: `Ta **${kind.short.toLowerCase()}** (n° ${lic.number}) t'est **retirée** et le document est confisqué.\nMotif : ${motif}`
+        }[req.body.action];
+        await sendDm(client, id, { embeds: [ui.info(action.title, dmText)] }).catch(() => false);
+        await done(req, {
+            action: `licence_${req.body.action}`, targetId: id, title: action.title,
+            details: `${kind.short} n° ${lic.number}${motif ? ` · ${motif}` : ""}`,
+            fields: [
+                { name: "📄 Document", value: `${kind.title} (n° ${lic.number})`, inline: false },
+                motif ? { name: "📝 Motif", value: motif, inline: false } : null
+            ].filter(Boolean)
+        });
+        res.json({ ok: true, message: `${kind.short} ${action.done}.`, licences: licences.licencesOf(id) });
     }));
 
     /* ---------- Entreprise RP en détail (Modérateur et + pour voir, Resp. staff et + pour agir) ---------- */
@@ -411,6 +465,8 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         res.json({
             id: c.id,
             name: c.name,
+            sector: c.sector || "",
+            sectorLabel: sectorLabel(c.sector),
             boss: { id: c.boss_id, name: await nameOf(c.boss_id) },
             createdAt: c.created_at,
             createdBy: c.created_by ? { id: c.created_by, name: await nameOf(c.created_by) } : null,

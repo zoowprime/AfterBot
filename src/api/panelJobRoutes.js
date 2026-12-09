@@ -37,7 +37,7 @@ const validId = (id) => /^[A-Za-z0-9_]{1,32}$/.test(String(id));
 const LOG_LABELS = {
     create: "Entreprise créée", hire: "Embauche", fire: "Licenciement", quit: "Départ", deposit: "Dépôt au stock",
     withdraw: "Retrait du stock", destroy: "Objets détruits", lock: "Retraits bloqués", unlock: "Retraits ouverts",
-    rename: "Nouveau nom", boss: "Nouveau patron", open: "Service ouvert", close_service: "Service fermé"
+    rename: "Nouveau nom", boss: "Nouveau patron", open: "Service ouvert", close_service: "Service fermé", role: "Poste attribué"
 };
 
 function registerPanelJobRoutes(app, { panelAuth, client }) {
@@ -81,6 +81,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             id: c.id,
             key: `company:${c.id}`,
             name: c.name,
+            sector: c.sector || "",
             activity: c.activity || "",
             open: Boolean(c.is_open),
             openChangedAt: c.open_changed_at || 0,
@@ -119,7 +120,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const m = company.membershipOf(req.discordId);
         const access = bankAccess(req);
         return {
-            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role } : null,
+            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "" } : null,
             bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers) } : null
         };
     }

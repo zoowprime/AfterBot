@@ -15,6 +15,7 @@
 const { db, transaction } = require("../database/db");
 const inv = require("../inventory/inventory");
 const { getItem } = require("../inventory/catalogue");
+const { getSector } = require("./sectors");
 
 const MAX_WEIGHT = 4_000_000;   // grammes (4 tonnes)
 const MAX_EMPLOYEES = 50;
@@ -64,6 +65,19 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_rp_logs_company ON rp_company_logs(company_id, id DESC);
 `);
+
+// Secteur d'activité choisi à la création ("" = classique, "hospital" = Hôpital : voir sectors.js).
+// L'activité affichée dans l'onglet Métiers (aussi ajoutée par jobs.js) est pré-remplie selon le secteur.
+for (const sql of [
+    "ALTER TABLE rp_companies ADD COLUMN sector TEXT NOT NULL DEFAULT ''",
+    "ALTER TABLE rp_companies ADD COLUMN activity TEXT NOT NULL DEFAULT ''"
+]) {
+    try {
+        db.exec(sql);
+    } catch {
+        // colonne déjà là
+    }
+}
 
 // ---------- Outils ----------
 
@@ -147,9 +161,16 @@ function getLogs(companyId, limit = 15) {
 
 // ---------- Staff ----------
 
-function createCompany({ bossId, name, staffId }) {
+function createCompany({ bossId, name, staffId, sector = "" }) {
     const clean = cleanName(name);
+    const sectorId = String(sector || "");
+    const info = sectorId ? getSector(sectorId) : null;
+    if (sectorId && !info) throw new CompanyError("Ce secteur d'activité n'existe pas.");
     return transaction(() => {
+        if (info?.unique) {
+            const other = db.prepare("SELECT name FROM rp_companies WHERE sector = ?").get(info.id);
+            if (other) throw new CompanyError(`Il ne peut y avoir qu'un seul ${info.name.toLowerCase()} en ville : **${other.name}** existe déjà.`);
+        }
         if (!inv.getCharacter(bossId)) throw new CompanyError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
         const current = membershipOf(bossId);
         if (current) {
@@ -159,9 +180,9 @@ function createCompany({ bossId, name, staffId }) {
             throw new CompanyError(`Une entreprise s'appelle déjà **${clean}**.`);
         }
         const { lastInsertRowid } = db.prepare(`
-            INSERT INTO rp_companies (name, boss_id, created_at, created_by) VALUES (?, ?, ?, ?)`)
-            .run(clean, String(bossId), Date.now(), String(staffId || ""));
-        log(lastInsertRowid, "create", { actorId: staffId, targetId: bossId, note: clean });
+            INSERT INTO rp_companies (name, boss_id, created_at, created_by, sector, activity) VALUES (?, ?, ?, ?, ?, ?)`)
+            .run(clean, String(bossId), Date.now(), String(staffId || ""), info?.id || "", info?.activity || "");
+        log(lastInsertRowid, "create", { actorId: staffId, targetId: bossId, note: info ? `${clean} · ${info.name}` : clean });
         return getCompany(lastInsertRowid);
     });
 }

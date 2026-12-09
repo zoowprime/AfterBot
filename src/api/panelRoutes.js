@@ -34,9 +34,18 @@ const { db } = require("../database/db");
 const { sendLog, sendDm } = require("./panelLog");
 const panelShows = require("./panelShows");
 const { ensurePhone } = require("../phone/ensurePhone");
+const licences = require("../hospital/licences");
+const { renderLicence } = require("../hospital/render");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
-const DOCUMENTS = ["carte_identite", "permis"];
+const DOCUMENTS = ["carte_identite", "permis", "licence_medecin", "autorisation_infirmier"];
+
+// Version de l'image d'un papier : change quand le personnage est recréé,
+// et pour une licence quand elle est suspendue ou rétablie
+function documentVersion(discordId, itemId, character) {
+    const lic = licences.licenceForItem(discordId, itemId);
+    return lic?.licence ? `${character.created_at}-${lic.licence.status_at}` : `${character.created_at}`;
+}
 
 // Une icône existe-t-elle pour cet objet ? (le panel affiche le nom sinon)
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -123,7 +132,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
             usable: s.item.use?.kind === "consume",
             useText: s.item.use?.kind === "consume" ? s.item.use.text : null,
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
-            image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${character.created_at}` : null
+            image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),
         weight: data.weight,
         maxWeight: data.maxWeight,
@@ -178,10 +187,12 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
     // Papiers déjà dessinés (dessiner une carte prend du temps) : 200 au plus
     const documentCache = new Map();
     async function documentImage(discordId, kind, character) {
-        const key = `${discordId}:${kind}:${character.created_at}`;
+        const lic = licences.licenceForItem(discordId, kind);
+        if (lic && !lic.licence) throw new inv.InventoryError("Cette licence n'existe plus.");
+        const key = `${discordId}:${kind}:${documentVersion(discordId, kind, character)}`;
         if (!documentCache.has(key)) {
             if (documentCache.size >= 200) documentCache.delete(documentCache.keys().next().value);
-            documentCache.set(key, renderDocument(kind, character));
+            documentCache.set(key, lic ? renderLicence(lic.kind, lic.licence, character) : renderDocument(kind, character));
         }
         try {
             return await documentCache.get(key);
@@ -382,9 +393,18 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
 
     /* ---------- Montrer ses papiers (comme « Montrer » sur Discord) ---------- */
 
-    const DOC_TITLES = { carte_identite: "Carte d'identité", permis: "Permis de conduire" };
-    const DOC_NAMES = { carte_identite: "sa carte d'identité", permis: "son permis de conduire" };
-    const MY_DOC_NAMES = { carte_identite: "ta carte d'identité", permis: "ton permis de conduire" };
+    const DOC_TITLES = {
+        carte_identite: "Carte d'identité", permis: "Permis de conduire",
+        licence_medecin: "Licence d'exercer la médecine", autorisation_infirmier: "Autorisation d'exercer (infirmier)"
+    };
+    const DOC_NAMES = {
+        carte_identite: "sa carte d'identité", permis: "son permis de conduire",
+        licence_medecin: "sa licence d'exercer la médecine", autorisation_infirmier: "son autorisation d'exercer"
+    };
+    const MY_DOC_NAMES = {
+        carte_identite: "ta carte d'identité", permis: "ton permis de conduire",
+        licence_medecin: "ta licence d'exercer la médecine", autorisation_infirmier: "ton autorisation d'exercer"
+    };
 
     app.post("/api/panel/inventory/show", panelAuth, handle(async (req, res) => {
         busy(req);

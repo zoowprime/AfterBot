@@ -39,6 +39,9 @@ const ITEMS = [
     // ---- Papiers (créés par /personnage) ----
     { id: "carte_identite", category: "papiers", name: "Carte d'identité", emoji: "🪪", weight: 5, stackable: false, document: true, use: { kind: "show" } },
     { id: "permis", category: "papiers", name: "Permis", emoji: "🚗", weight: 5, stackable: false, document: true, use: { kind: "show" } },
+    // Licences médicales : délivrées par le staff (au nom du gouvernement), voir src/hospital/licences.js
+    { id: "licence_medecin", category: "papiers", name: "Licence médicale", emoji: "🩺", weight: 5, stackable: false, document: true, use: { kind: "show" } },
+    { id: "autorisation_infirmier", category: "papiers", name: "Autorisation IDE", emoji: "💉", weight: 5, stackable: false, document: true, use: { kind: "show" } },
 
     // ---- Armes de poing ----
     { id: "klose_k17", category: "armes_poing", name: "Klose K17", emoji: "🔫", weight: 900, stackable: false },

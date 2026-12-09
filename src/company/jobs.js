@@ -92,6 +92,7 @@ function directory() {
             kind: "company",
             id: c.id,
             name: c.name,
+            sector: c.sector || "",
             activity: c.activity || "",
             open: Boolean(c.is_open),
             openChangedAt: c.open_changed_at || 0,

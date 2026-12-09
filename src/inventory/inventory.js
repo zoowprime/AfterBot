@@ -11,7 +11,7 @@
 
 const { db, transaction } = require("../database/db");
 const bank = require("../economy/bank");
-const { getItem } = require("./catalogue");
+const { getItem, ITEMS } = require("./catalogue");
 
 const MAX_SLOTS = 15;
 const MAX_WEIGHT = 8000;            // grammes
@@ -388,7 +388,9 @@ function resetCharacterRaw({ discordId, staffId }) {
     const character = getCharacter(discordId);
     if (!character) throw new InventoryError("Ce joueur n'a pas de personnage : il n'y a rien à réinitialiser.");
     db.prepare("DELETE FROM characters WHERE discord_id = ?").run(String(discordId));
-    db.prepare("DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN ('carte_identite', 'permis')").run(String(discordId));
+    // Tous les papiers partent avec le personnage (identité, permis, licences médicales)
+    const docs = ITEMS.filter((i) => i.document).map((i) => i.id);
+    db.prepare(`DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN (${docs.map(() => "?").join(", ")})`).run(String(discordId), ...docs);
     log(discordId, "character_reset", "", 0, null, staffId);
     return character;
 }
@@ -412,6 +414,7 @@ module.exports = {
     countOf,
     addRaw,
     removeFromSlot,
+    removeByItem,
     logHistory: log,
     give,
     drop,
