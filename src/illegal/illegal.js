@@ -33,7 +33,11 @@ const SETTINGS = {
     tablet_price: { label: "Prix d'achat d'une tablette à l'étranger ($)", value: 5000, min: 0, max: 1_000_000 },
     tablet_delay: { label: "Délai de livraison (minutes)", value: 60, min: 0, max: 7 * 24 * 60 },
     max_per_order: { label: "Tablettes maximum par commande", value: 10, min: 1, max: 100 },
-    max_per_day: { label: "Tablettes maximum commandées par 24 h", value: 20, min: 1, max: 1000 }
+    max_per_day: { label: "Tablettes maximum commandées par 24 h", value: 20, min: 1, max: 1000 },
+    // Commandes des factions (src/illegal/supply.js)
+    supply_delay: { label: "Délai d'import des pièces et matières (minutes)", value: 30, min: 0, max: 7 * 24 * 60 },
+    supply_max_units: { label: "Unités maximum par commande de faction", value: 200, min: 1, max: 10000 },
+    supply_max_open: { label: "Commandes en cours maximum par faction", value: 3, min: 1, max: 50 }
 };
 
 db.exec(`
@@ -441,7 +445,10 @@ const LOG_LABELS = {
     faction_create: "Faction créée", faction_invite: "Invitation envoyée", faction_join: "Membre recruté", faction_decline: "Invitation refusée",
     faction_kick: "Membre exclu", faction_leave: "Membre parti", faction_role: "Rôle changé", faction_lead: "Nouveau chef",
     faction_dissolve: "Faction dissoute", faction_business: "Business attribué",
-    test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test"
+    test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test",
+    supply_request: "Commande de faction", supply_quote: "Devis du gérant", supply_refuse: "Commande refusée", supply_cancel: "Commande annulée",
+    supply_pay: "Commande payée", supply_ship: "Import lancé", supply_collect: "Commande récupérée",
+    wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {

@@ -330,7 +330,7 @@ function view(discordId) {
             invites: manage
                 ? db.prepare("SELECT * FROM illegal_invites WHERE faction_id = ? AND status = 'pending' ORDER BY id DESC").all(m.faction.id).map(inviteOut)
                 : [],
-            // Commandes et ventes : arrivent avec les étapes Commandes et Marché
+            // Commandes : ajoutées par la route (src/illegal/supply.js). Ventes : étape Marché
             orders: [],
             sales: []
         };
@@ -344,6 +344,7 @@ function view(discordId) {
 
 module.exports = {
     ROLES,
+    requireMember,
     INVITE_MINUTES,
     MAX_MEMBERS,
     getFaction,

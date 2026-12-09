@@ -15,11 +15,15 @@
 //   POST /api/panel/illegal/faction/leave             quitter (pas le chef)
 //   POST /api/panel/illegal/faction/dissolve          { confirmName }         chef
 //   POST /api/panel/illegal/factions/:id/business     { business }            gérant : attribuer / retirer un business
+//   POST /api/panel/illegal/supply                    { items: [{ itemId, quantity }], note }  faction : demander (chef, co-chef)
+//   POST /api/panel/illegal/supply/:id/:op            pay | cancel | collect { to } (faction) · quote { price } | refuse { reason } | ship (gérant)
+//   POST /api/panel/illegal/wallet/:op                deposit | withdraw { amount }   caisse du gérant
 // =========================================
 
 const { db } = require("../database/db");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
+const supply = require("../illegal/supply");
 const { formatMoney } = require("../economy/bank");
 const { sendDm, sendLog } = require("./panelLog");
 const ui = require("../utils/embeds");
@@ -39,7 +43,12 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
     };
     const logIt = (payload) => sendLog(client, { color: DARK, ...payload }).catch(() => false);
     // Tout ce que la tablette affiche : gérant, tablettes, offres, faction, invitations
-    const full = (id) => ({ me: String(id), ...illegal.overview(id), ...factions.view(id) });
+    function full(id) {
+        const out = { me: String(id), ...illegal.overview(id), ...factions.view(id) };
+        if (out.faction) Object.assign(out.faction, supply.factionView(factions.getFaction(out.faction.id)));
+        if (out.manager) Object.assign(out, supply.managerView(id));
+        return out;
+    }
 
     app.get("/api/panel/illegal", panelAuth, handle(async (req, res) => {
         res.json(full(req.discordId));
@@ -184,6 +193,67 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
                 : `Le gérant retire le business de **${out.faction.name}**.`)] }).catch(() => false);
         }
         res.json({ ok: true, message: out.business ? `Business « ${out.business.name} » confié à ${out.faction.name}.` : `Business retiré à ${out.faction.name}.`, ...full(req.discordId) });
+    }));
+
+    /* ---------- Commandes des factions au gérant ---------- */
+
+    // Prévient le gérant ou les chefs de la faction (MP)
+    async function tell(ids, title, text) {
+        for (const id of ids) await sendDm(client, id, { embeds: [ui.info(title, text)] }).catch(() => false);
+    }
+    const factionHeads = (factionId) => factions.members(factionId).filter((m) => m.role !== "member").map((m) => m.id);
+
+    app.post("/api/panel/illegal/supply", panelAuth, handle(async (req, res) => {
+        const order = supply.request({ actorId: req.discordId, items: req.body?.items, note: req.body?.note });
+        const managerId = factions.getFaction(order.factionId).business_by;
+        await tell([managerId], "🕶️ Nouvelle commande", `**${order.faction}** te commande ${order.units} unité(s). Fais ton devis depuis ta tablette (app Commandes).`);
+        logIt({ title: "🕶️ Illégal : commande de faction", memberId: req.discordId, fields: [
+            { name: "Faction", value: order.faction, inline: true },
+            { name: "Produits", value: order.items.map((i) => `${i.quantity} × ${i.name}`).join("\n").slice(0, 1000), inline: false }] });
+        res.json({ ok: true, message: "Commande envoyée au gérant. Attends son devis.", ...full(req.discordId) });
+    }));
+
+    app.post("/api/panel/illegal/supply/:id/:op", panelAuth, handle(async (req, res) => {
+        const id = req.params.id;
+        const op = req.params.op;
+        let message;
+        if (op === "quote") {
+            const o = supply.quote({ managerId: req.discordId, orderId: id, price: req.body?.price });
+            message = `Devis envoyé : ${dollars(o.price)}.`;
+            await tell(factionHeads(o.factionId), "🕶️ Devis reçu", `Le gérant propose ta commande pour **${dollars(o.price)}** en liquide. Paie-la depuis ta tablette (Faction → Commandes).`);
+        } else if (op === "refuse") {
+            const o = supply.refuse({ managerId: req.discordId, orderId: id, reason: req.body?.reason });
+            message = "Commande refusée.";
+            await tell(factionHeads(o.factionId), "🕶️ Commande refusée", `Le gérant refuse ta commande${o.note ? ` : « ${o.note} »` : "."}`);
+        } else if (op === "pay") {
+            const o = supply.pay({ actorId: req.discordId, orderId: id });
+            message = `Commande payée (${dollars(o.price)}). Le gérant doit lancer l'import.`;
+            await tell([factions.getFaction(o.factionId)?.business_by].filter(Boolean), "🕶️ Commande payée", `**${o.faction}** a payé ${dollars(o.price)} (dans ta caisse). Lance l'import depuis ta tablette.`);
+            logIt({ title: "🕶️ Illégal : commande payée", memberId: req.discordId, fields: [{ name: "Faction", value: o.faction, inline: true }, { name: "Montant", value: dollars(o.price), inline: true }] });
+        } else if (op === "cancel") {
+            supply.cancel({ actorId: req.discordId, orderId: id });
+            message = "Commande annulée.";
+        } else if (op === "ship") {
+            const o = supply.ship({ managerId: req.discordId, orderId: id });
+            message = o.eta > Date.now() ? "Import lancé : livraison en route." : "Import lancé : déjà arrivé.";
+            await tell(factionHeads(o.factionId), "🕶️ Commande en route", `Ta commande arrive <t:${Math.floor(o.eta / 1000)}:R>. Récupère-la depuis ta tablette.`);
+            logIt({ title: "🕶️ Illégal : import lancé", memberId: req.discordId, fields: [{ name: "Faction", value: o.faction, inline: true }, { name: "Coût à l'étranger", value: dollars(o.cost), inline: true }] });
+        } else if (op === "collect") {
+            const out = supply.collect({ actorId: req.discordId, orderId: id, to: req.body?.to === "company" ? "company" : "inventory" });
+            message = `Commande rangée dans : ${out.place}.`;
+        } else {
+            return res.status(404).json({ error: "Adresse inconnue." });
+        }
+        res.json({ ok: true, message, ...full(req.discordId) });
+    }));
+
+    app.post("/api/panel/illegal/wallet/:op", panelAuth, handle(async (req, res) => {
+        const op = req.params.op;
+        if (op !== "deposit" && op !== "withdraw") return res.status(404).json({ error: "Adresse inconnue." });
+        const out = op === "deposit"
+            ? supply.walletDeposit({ managerId: req.discordId, amount: req.body?.amount })
+            : supply.walletWithdraw({ managerId: req.discordId, amount: req.body?.amount });
+        res.json({ ok: true, message: `${op === "deposit" ? "Déposé" : "Retiré"} : ${dollars(out.amount)}. Caisse : ${dollars(out.balance)}.`, ...full(req.discordId) });
     }));
 }
 

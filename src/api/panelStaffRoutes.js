@@ -25,6 +25,7 @@
 //   GET  /api/panel/staff/illegal                         gérants, réglages, journal de l'illégal
 //   POST /api/panel/staff/illegal/settings                { values: { tablet_price, … } }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/factions/:id/dissolve   { motif }  (Resp. staff+)
+//   POST /api/panel/staff/illegal/prices                  { values: { itemId: prix } }  prix d'import des pièces et matières (Resp. staff+)
 //   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
@@ -53,6 +54,7 @@ const { SECTORS, getSector, sectorLabel } = require("../company/sectors");
 const licences = require("../hospital/licences");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
+const supply = require("../illegal/supply");
 const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -474,6 +476,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         res.json({
             managers: illegal.listManagers(),
             settings: illegal.settings(),
+            prices: supply.supplyItems(),
             factions: factions.listFactions().map((f) => ({ ...f, list: factions.members(f.id) })),
             log: illegal.journal({ limit: 100 }),
             test: illegal.isTest(req.discordId),
@@ -488,6 +491,15 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: illegal.settings() });
+    }));
+
+    app.post("/api/panel/staff/illegal/prices", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = supply.setPrices({ values: req.body?.values, staffId: req.discordId });
+        if (changed.length) {
+            await done(req, { action: "illegal_prices", title: "🕶️ Prix d'import modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: supply.supplyItems() });
     }));
 
     // Mode test : le staff teste la tablette (gérant ou joueur) sans attente ni paiement
