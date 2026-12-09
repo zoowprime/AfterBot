@@ -256,6 +256,42 @@ function giveTestTablet(discordId) {
     });
 }
 
+// Mode test : les matières d'un business, de quoi fabriquer une fois chaque recette.
+// En jeu, ces matières viendront de l'armurerie / d'une usine (armes) et de fournisseurs (drogue).
+function giveTestKit(discordId, businessId) {
+    if (!isTest(discordId)) throw new IllegalError("Active d'abord le mode test.");
+    const b = require("./businesses").getBusiness(businessId);
+    if (!b) throw new IllegalError("Business inconnu.");
+    const made = new Set(b.recipes.flatMap((r) => r.outputs.map(([id]) => id)));
+    const kit = new Map();
+    for (const r of b.recipes) for (const [id, q] of r.inputs) if (!made.has(id)) kit.set(id, Math.max(kit.get(id) || 0, q));
+    const list = [...kit.entries()];
+    return transaction(() => {
+        let place = "ton inventaire";
+        try {
+            try {
+                db.exec("SAVEPOINT test_kit");
+                for (const [id, q] of list) inv.addRaw(discordId, id, q);
+                db.exec("RELEASE test_kit");
+            } catch (error) {
+                db.exec("ROLLBACK TO test_kit");
+                db.exec("RELEASE test_kit");
+                if (!(error instanceof inv.InventoryError)) throw error;
+                // Trop lourd pour l'inventaire : stockage de l'entreprise si possible
+                const m = company.membershipOf(discordId);
+                if (!m) throw new IllegalError(`Inventaire trop plein pour le kit (${error.message}). Vide-le ou rejoins une entreprise pour utiliser son stockage.`);
+                for (const [id, q] of list) company.addToStock(m.company.id, id, q);
+                place = `le stockage de ${m.company.name}`;
+            }
+        } catch (error) {
+            if (error instanceof company.CompanyError) throw new IllegalError(error.message);
+            throw error;
+        }
+        log("test_kit", { actorId: discordId, quantity: list.reduce((n, [, q]) => n + q, 0), note: `${b.name} [TEST]` });
+        return { place, business: b.name, items: list.map(([id, q]) => `${q} × ${getItem(id).name}`) };
+    });
+}
+
 function orderTablets({ managerId, quantity }) {
     requireManager(managerId);
     const test = isTest(managerId);
@@ -445,7 +481,7 @@ const LOG_LABELS = {
     faction_create: "Faction créée", faction_invite: "Invitation envoyée", faction_join: "Membre recruté", faction_decline: "Invitation refusée",
     faction_kick: "Membre exclu", faction_leave: "Membre parti", faction_role: "Rôle changé", faction_lead: "Nouveau chef",
     faction_dissolve: "Faction dissoute", faction_business: "Business attribué",
-    test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test",
+    test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test", test_kit: "Matières de test",
     supply_request: "Commande de faction", supply_quote: "Devis du gérant", supply_refuse: "Commande refusée", supply_cancel: "Commande annulée",
     supply_pay: "Commande payée", supply_ship: "Import lancé", supply_collect: "Commande récupérée",
     wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés"
@@ -502,6 +538,7 @@ module.exports = {
     isTest,
     setTest,
     giveTestTablet,
+    giveTestKit,
     log,
     nameOf,
     OFFER_MINUTES,

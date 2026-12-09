@@ -28,6 +28,7 @@
 //   POST /api/panel/staff/illegal/prices                  { values: { itemId: prix } }  prix d'import des pièces et matières (Resp. staff+)
 //   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
+//   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
@@ -477,6 +478,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             managers: illegal.listManagers(),
             settings: illegal.settings(),
             prices: supply.supplyItems(),
+            businesses: require("../illegal/businesses").businessList(),
             factions: factions.listFactions().map((f) => ({ ...f, list: factions.members(f.id) })),
             log: illegal.journal({ limit: 100 }),
             test: illegal.isTest(req.discordId),
@@ -516,6 +518,11 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
     app.post("/api/panel/staff/illegal/test/tablet", panelAuth, need("company"), handle(async (req, res) => {
         illegal.giveTestTablet(req.discordId);
         res.json({ ok: true, message: "Tablette de test ajoutée à ton inventaire." });
+    }));
+
+    app.post("/api/panel/staff/illegal/test/kit", panelAuth, need("company"), handle(async (req, res) => {
+        const out = illegal.giveTestKit(req.discordId, String(req.body?.business || ""));
+        res.json({ ok: true, message: `Matières « ${out.business} » ajoutées dans ${out.place}.`, items: out.items });
     }));
 
     app.post("/api/panel/staff/illegal/factions/:fid/dissolve", panelAuth, need("company"), handle(async (req, res) => {

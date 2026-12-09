@@ -199,6 +199,11 @@ test("mode test du staff : commandes gratuites et immédiates, tablette hors ses
     const give = await call(off, "POST", "/api/panel/staff/illegal/test/tablet", {});
     assert.equal(give.status, 200);
     assert.equal(inv.countOf("RESP", illegal.TABLET), 3);
+    // Matières de craft d'un business (de quoi fabriquer chaque recette une fois)
+    const kit = await call(off, "POST", "/api/panel/staff/illegal/test/kit", { business: "weed" });
+    assert.equal(kit.status, 200, JSON.stringify(kit.body));
+    assert.ok(inv.countOf("RESP", "graines_cannabis") > 0);
+    assert.equal((await call(off, "POST", "/api/panel/staff/illegal/test/kit", { business: "nope" })).status, 400);
     const stop = await call(off, "POST", "/api/panel/staff/illegal/test", { on: false });
     assert.equal(stop.status, 200);
     assert.equal(inv.countOf("RESP", illegal.TABLET), 0);
