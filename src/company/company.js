@@ -217,6 +217,8 @@ function deleteCompany({ companyId, staffId, reason }) {
 function resetCharacter({ discordId, staffId, reason = "" }) {
     return transaction(() => {
         const character = inv.resetCharacterRaw({ discordId, staffId });
+        // Il quitte aussi sa faction illégale (chargé ici pour éviter une boucle de require)
+        require("../illegal/factions").removeCharacterRaw(discordId, staffId);
         const m = membershipOf(discordId);
         if (!m) return { character, company: null };
         const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;

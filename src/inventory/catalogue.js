@@ -143,7 +143,25 @@ const ITEMS = [
 
     // ---- Illégal (voir src/illegal/illegal.js) ----
     // L'avoir sur soi ouvre la tablette dans le panel (Métiers → Illégal)
-    { id: "tablette_illegale", category: "illegal", name: "Tablette", emoji: "📱", weight: 700, stackable: false }
+    { id: "tablette_illegale", category: "illegal", name: "Tablette", emoji: "📱", weight: 700, stackable: false },
+    // Pièces d'armes (business Armes, voir src/illegal/businesses.js)
+    { id: "carcasse_pistolet", category: "illegal", name: "Carcasse pistolet", emoji: "🔩", weight: 400, stackable: true },
+    { id: "carcasse_fusil", category: "illegal", name: "Carcasse fusil", emoji: "🔩", weight: 1500, stackable: true },
+    { id: "canon_court", category: "illegal", name: "Canon court", emoji: "🔩", weight: 250, stackable: true },
+    { id: "canon_long", category: "illegal", name: "Canon long", emoji: "🔩", weight: 800, stackable: true },
+    { id: "mecanisme_arme", category: "illegal", name: "Mécanisme", emoji: "⚙️", weight: 200, stackable: true },
+    { id: "douilles", category: "illegal", name: "Lot de douilles", emoji: "🧱", weight: 300, stackable: true },
+    { id: "poudre", category: "illegal", name: "Poudre", emoji: "🧂", weight: 200, stackable: true },
+    // Matières et produits (business Drogue)
+    { id: "graines_cannabis", category: "illegal", name: "Graines", emoji: "🌱", weight: 10, stackable: true },
+    { id: "engrais", category: "illegal", name: "Engrais", emoji: "🧪", weight: 500, stackable: true },
+    { id: "sachets_vides", category: "illegal", name: "Sachets vides", emoji: "🛍️", weight: 20, stackable: true },
+    { id: "feuilles_coca", category: "illegal", name: "Feuilles de coca", emoji: "🍃", weight: 100, stackable: true },
+    { id: "solvant", category: "illegal", name: "Solvant", emoji: "🧪", weight: 500, stackable: true },
+    { id: "produit_coupe", category: "illegal", name: "Produit de coupe", emoji: "🧂", weight: 100, stackable: true },
+    { id: "pochon_weed", category: "illegal", name: "Pochon de weed", emoji: "🌿", weight: 10, stackable: true },
+    { id: "cocaine_pure", category: "illegal", name: "Cocaïne pure", emoji: "❄️", weight: 50, stackable: true },
+    { id: "cocaine_coupee", category: "illegal", name: "Cocaïne synthétisée", emoji: "❄️", weight: 20, stackable: true }
 ];
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

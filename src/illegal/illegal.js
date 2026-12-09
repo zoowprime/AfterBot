@@ -380,7 +380,10 @@ function cancelOffer({ sellerId, offerId }) {
 
 const LOG_LABELS = {
     manager_add: "Gérant nommé", manager_remove: "Gérant retiré", order: "Commande à l'étranger", collect: "Livraison récupérée",
-    offer: "Offre de tablette", sale: "Tablette vendue", decline: "Offre refusée", cancel: "Offre annulée", settings: "Réglages modifiés"
+    offer: "Offre de tablette", sale: "Tablette vendue", decline: "Offre refusée", cancel: "Offre annulée", settings: "Réglages modifiés",
+    faction_create: "Faction créée", faction_invite: "Invitation envoyée", faction_join: "Membre recruté", faction_decline: "Invitation refusée",
+    faction_kick: "Membre exclu", faction_leave: "Membre parti", faction_role: "Rôle changé", faction_lead: "Nouveau chef",
+    faction_dissolve: "Faction dissoute", faction_business: "Business attribué"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {
@@ -430,6 +433,8 @@ function overview(discordId) {
 
 module.exports = {
     TABLET,
+    log,
+    nameOf,
     OFFER_MINUTES,
     SETTINGS,
     IllegalError,

@@ -24,6 +24,7 @@
 //   POST /api/panel/staff/players/:id/illegal-manager     { on }     (gérant illégal : tablettes)
 //   GET  /api/panel/staff/illegal                         gérants, réglages, journal de l'illégal
 //   POST /api/panel/staff/illegal/settings                { values: { tablet_price, … } }  (Resp. staff+)
+//   POST /api/panel/staff/illegal/factions/:id/dissolve   { motif }  (Resp. staff+)
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
 //   POST /api/panel/staff/companies/:companyId/sector     { sector }  (changer de secteur d'activité)
@@ -49,6 +50,7 @@ const company = require("../company/company");
 const { SECTORS, getSector, sectorLabel } = require("../company/sectors");
 const licences = require("../hospital/licences");
 const illegal = require("../illegal/illegal");
+const factions = require("../illegal/factions");
 const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -467,7 +469,12 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     // Vue staff de l'illégal : gérants, réglages (prix, délais, plafonds), journal
     app.get("/api/panel/staff/illegal", panelAuth, need("players"), handle(async (req, res) => {
-        res.json({ managers: illegal.listManagers(), settings: illegal.settings(), log: illegal.journal({ limit: 100 }) });
+        res.json({
+            managers: illegal.listManagers(),
+            settings: illegal.settings(),
+            factions: factions.listFactions().map((f) => ({ ...f, list: factions.members(f.id) })),
+            log: illegal.journal({ limit: 100 })
+        });
     }));
 
     app.post("/api/panel/staff/illegal/settings", panelAuth, need("company"), handle(async (req, res) => {
@@ -477,6 +484,17 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: illegal.settings() });
+    }));
+
+    app.post("/api/panel/staff/illegal/factions/:fid/dissolve", panelAuth, need("company"), handle(async (req, res) => {
+        const motif = motifOf(req.body);
+        const out = factions.staffDissolve({ factionId: req.params.fid, staffId: req.discordId, reason: motif });
+        for (const m of out.members) {
+            await sendDm(client, m.id, { embeds: [ui.info("🕶️ Faction dissoute", `Le staff a dissous la faction **${out.faction.name}**.`)] }).catch(() => false);
+        }
+        await done(req, { action: "illegal_faction_dissolve", title: "🕶️ Faction illégale dissoute", details: `${out.faction.name} · ${motif}`,
+            fields: [{ name: "Faction", value: out.faction.name, inline: true }, { name: "Membres", value: String(out.members.length), inline: true }, { name: "Motif", value: motif, inline: false }] });
+        res.json({ ok: true, message: `Faction « ${out.faction.name} » dissoute.` });
     }));
 
     /* ---------- Entreprise RP en détail (Modérateur et + pour voir, Resp. staff et + pour agir) ---------- */
