@@ -36,6 +36,7 @@ const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
 const { registerPanelBankRoutes } = require("./panelBankRoutes");
 const { registerPhoneBankRoutes } = require("./phoneBankRoutes");
 const { registerPanelJobRoutes } = require("./panelJobRoutes");
+const { registerPanelAtmRoutes } = require("./panelAtmRoutes");
 
 const SESSION_COOKIE = "ap_session";
 const STATE_COOKIE = "ap_oauth_state";
@@ -652,6 +653,7 @@ function createApiServer(client) {
     registerPanelStaffRoutes(app, { panelAuth, client, directory });
     registerPanelBankRoutes(app, { panelAuth, client, directory });
     registerPanelJobRoutes(app, { panelAuth, client });
+    registerPanelAtmRoutes(app, { panelAuth, client });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));
