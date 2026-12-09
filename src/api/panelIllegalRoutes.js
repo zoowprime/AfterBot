@@ -17,6 +17,9 @@
 //   POST /api/panel/illegal/factions/:id/business     { business }            gérant : attribuer / retirer un business
 //   POST /api/panel/illegal/supply                    { items: [{ itemId, quantity }], note }  faction : demander (chef, co-chef)
 //   POST /api/panel/illegal/supply/:id/:op            pay | cancel | collect { to } (faction) · quote { price } | refuse { reason } | ship (gérant)
+//   POST /api/panel/illegal/craft                     { recipeId }            membre : poser les matières sur l'établi
+//   POST /api/panel/illegal/craft/:id/finish          { score }               fin du mini-jeu : l'objet arrive
+//   POST /api/panel/illegal/craft/:id/cancel                                  abandon : matières rendues
 //   POST /api/panel/illegal/wallet/:op                deposit | withdraw { amount }   caisse du gérant
 // =========================================
 
@@ -24,6 +27,7 @@ const { db } = require("../database/db");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
 const supply = require("../illegal/supply");
+const craft = require("../illegal/craft");
 const { formatMoney } = require("../economy/bank");
 const { sendDm, sendLog } = require("./panelLog");
 const ui = require("../utils/embeds");
@@ -45,7 +49,10 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
     // Tout ce que la tablette affiche : gérant, tablettes, offres, faction, invitations
     function full(id) {
         const out = { me: String(id), ...illegal.overview(id), ...factions.view(id) };
-        if (out.faction) Object.assign(out.faction, supply.factionView(factions.getFaction(out.faction.id)));
+        if (out.faction) {
+            const f = factions.getFaction(out.faction.id);
+            Object.assign(out.faction, supply.factionView(f), craft.view(id, f));
+        }
         if (out.manager) Object.assign(out, supply.managerView(id));
         return out;
     }
@@ -245,6 +252,29 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
             return res.status(404).json({ error: "Adresse inconnue." });
         }
         res.json({ ok: true, message, ...full(req.discordId) });
+    }));
+
+    /* ---------- Fabrication ---------- */
+
+    app.post("/api/panel/illegal/craft", panelAuth, handle(async (req, res) => {
+        const c = craft.start({ discordId: req.discordId, recipeId: req.body?.recipeId });
+        res.json({ ok: true, craft: c, ...full(req.discordId) });
+    }));
+
+    app.post("/api/panel/illegal/craft/:id/:op", panelAuth, handle(async (req, res) => {
+        const op = req.params.op;
+        if (op === "finish") {
+            const c = craft.finish({ discordId: req.discordId, craftId: req.params.id, score: req.body?.score });
+            logIt({ title: "🕶️ Illégal : fabrication", memberId: req.discordId, fields: [
+                { name: "Produit", value: c.outputs.map((o) => `${o.quantity} × ${o.name}`).join(", "), inline: true },
+                { name: "Qualité", value: `${c.quality} (${c.score})`, inline: true }] });
+            return res.json({ ok: true, message: `Fabriqué : ${c.outputs.map((o) => `${o.quantity} × ${o.name}`).join(", ")}. Qualité ${c.quality.toLowerCase()}.`, craft: c, ...full(req.discordId) });
+        }
+        if (op === "cancel") {
+            craft.cancel({ discordId: req.discordId, craftId: req.params.id });
+            return res.json({ ok: true, message: "Fabrication annulée : matières rendues.", ...full(req.discordId) });
+        }
+        res.status(404).json({ error: "Adresse inconnue." });
     }));
 
     app.post("/api/panel/illegal/wallet/:op", panelAuth, handle(async (req, res) => {
