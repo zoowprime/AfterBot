@@ -3,6 +3,11 @@
 // -----------------------------------------
 //   GET  /api/panel/hospital/:companyId              mon poste, mes droits, l'équipe (postes + licences), l'effectif
 //   POST /api/panel/hospital/:companyId/role         { memberId, role }   patron ou directeur
+//   GET  /api/panel/hospital/:companyId/patients                 dossiers ouverts (triés par gravité) et derniers clos
+//   GET  /api/panel/hospital/:companyId/patients/:fileId         dossier complet (examens, chronologie) sans la pathologie cachée
+//   GET  /api/panel/hospital/:companyId/people?q=                citoyens pour ouvrir un dossier
+//   POST /api/panel/hospital/:companyId/patients                 { patientId, arrival, circumstance, reason, report }
+//   POST /api/panel/hospital/:companyId/patients/:fileId/:action report | triage | vitals | stabilize | scan | interview | diagnose | note | discharge
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
 //   POST /api/panel/health/players/:id/licences      { kind, action, motif }  délivrer / suspendre / rétablir / retirer
 // Les règles sont dans src/hospital/ (hospital.js : postes, licences.js : licences).
@@ -11,6 +16,7 @@
 const company = require("../company/company");
 const hospital = require("../hospital/hospital");
 const licences = require("../hospital/licences");
+const patients = require("../hospital/patients");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
 const { sendDm, sendLog } = require("./panelLog");
@@ -40,7 +46,8 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
                 doctorLicensed: access.doctorLicensed,
                 nurseLicensed: access.nurseLicensed,
                 licences: licences.licencesOf(discordId),
-                can: access.can
+                can: access.can,
+                actions: patients.allowedActions(access)
             },
             directorOnDuty: access.directorOnDuty,
             roles: hospital.ROLE_ORDER.map((id) => {
@@ -109,6 +116,72 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         }).catch(() => false);
         const c = inv.getCharacter(id);
         res.json({ ok: true, message: `${out.kind.short} ${out.info.done} : ${c ? inv.fullName(c) : id}.`, player: c ? healthRow(c) : null });
+    }));
+
+    /* ---------- Dossiers patients ---------- */
+
+    // Prévient le patient (et l'équipe) quand un patient meurt faute de soins
+    function announceDeaths(rows) {
+        for (const r of rows) {
+            sendDm(client, r.patient_id, { embeds: [ui.error("🕯️ Décès", "Faute de soins à temps, ton personnage n'a pas survécu à ses blessures.\nRapproche-toi du staff pour la suite de ton RP.")] }).catch(() => false);
+        }
+    }
+
+    function listOut(discordId, companyId) {
+        const a = hospital.requireAccess(discordId, companyId);
+        const out = patients.listFor(a.company.id);
+        announceDeaths(out.deaths);
+        return { open: out.open, closed: out.closed };
+    }
+
+    function fileOut(discordId, companyId, fileId) {
+        const a = hospital.requireAccess(discordId, companyId);
+        const row = patients.advance(patients.requireFile(a.company.id, fileId));
+        if (row.died) announceDeaths([row]);
+        return patients.detail(row);
+    }
+
+    app.get("/api/panel/hospital/:companyId/patients", panelAuth, handle(async (req, res) => {
+        res.json({
+            ...listOut(req.discordId, Number(req.params.companyId)),
+            circumstances: patients.CIRCUMSTANCES.map((c) => ({ id: c.id, label: c.label })),
+            pathologies: patients.PATHOLOGIES.map((p) => ({ id: p.id, name: p.name, group: p.group, severity: p.severity })),
+            stepMinutes: patients.STEP_MS / 60_000
+        });
+    }));
+
+    app.get("/api/panel/hospital/:companyId/patients/:fileId", panelAuth, handle(async (req, res) => {
+        res.json({ file: fileOut(req.discordId, Number(req.params.companyId), Number(req.params.fileId)) });
+    }));
+
+    app.get("/api/panel/hospital/:companyId/people", panelAuth, handle(async (req, res) => {
+        hospital.requireAccess(req.discordId, Number(req.params.companyId));
+        const q = String(req.query.q || "").trim().slice(0, 50);
+        if (q.length < 2) return res.json({ people: [] });
+        const like = `%${q.replace(/[%_]/g, "")}%`;
+        const rows = db.prepare("SELECT discord_id, first_name, last_name, age, sex FROM characters WHERE (first_name || ' ' || last_name) LIKE ? OR last_name LIKE ? ORDER BY last_name LIMIT 15").all(like, like);
+        res.json({ people: rows.filter((r) => r.discord_id !== req.discordId).map((r) => ({ id: r.discord_id, name: `${r.first_name} ${r.last_name}`, age: r.age, sex: r.sex })) });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/patients", panelAuth, handle(async (req, res) => {
+        const b = req.body || {};
+        const row = patients.openFile({
+            actorId: req.discordId, companyId: Number(req.params.companyId), patientId: b.patientId,
+            arrival: b.arrival, circumstance: b.circumstance, reason: b.reason, report: b.report
+        });
+        sendDm(client, row.patient_id, { embeds: [ui.info("🏥 Prise en charge", `Tu es pris en charge à l'hôpital (dossier n° ${row.id}).\nReste en RP avec l'équipe soignante.`)] }).catch(() => false);
+        res.json({ ok: true, message: `Dossier n° ${row.id} ouvert pour ${row.patient_name}.`, file: patients.detail(row) });
+    }));
+
+    app.post("/api/panel/hospital/:companyId/patients/:fileId/:action", panelAuth, handle(async (req, res) => {
+        const out = patients.act({
+            actorId: req.discordId, companyId: Number(req.params.companyId), fileId: Number(req.params.fileId),
+            action: String(req.params.action), body: req.body || {}
+        });
+        if (out.row.status === "discharged") {
+            sendDm(client, out.row.patient_id, { embeds: [ui.success("🏥 Sortie de l'hôpital", "Tu es autorisé à sortir. Prends soin de toi !")] }).catch(() => false);
+        }
+        res.json({ ok: true, message: out.message, file: patients.detail(out.row) });
     }));
 
     app.post("/api/panel/hospital/:companyId/role", panelAuth, handle(async (req, res) => {

@@ -142,3 +142,66 @@ test("hôpital : secteur à la création, un seul hôpital, postes, effectif et 
     await call(resp, "POST", "/api/panel/staff/players/OUT/health-official", { on: false });
     assert.equal((await call(gov, "POST", "/api/panel/health/players/NUR/licences", { kind: "nurse", action: "suspend", motif: "Test" })).status, 400);
 });
+
+test("hôpital : dossier patient, triage, constantes, diagnostic, aggravation et décès", async () => {
+    const resp = login("RESP");
+    const hosp = company.membershipOf("DIR").company;
+    const patientsMod = require("../src/hospital/patients");
+    // Équipe : DOC médecin licencié, AMB ambulancier, NUR infirmier (relicencié après son reset)
+    company.staffHire({ companyId: hosp.id, employeeId: "NUR", staffId: "RESP" }).catch?.(() => {});
+    const dir = login("DIR");
+    await call(dir, "POST", `/api/panel/hospital/${hosp.id}/role`, { memberId: "NUR", role: "nurse" });
+    await call(resp, "POST", "/api/panel/staff/players/NUR/licences", { kind: "nurse", action: "issue" });
+    const doc = login("DOC");
+    const amb = login("AMB");
+    const nur = login("NUR");
+    const base = `/api/panel/hospital/${hosp.id}/patients`;
+
+    // Recherche du patient, ouverture du dossier par l'ambulancier avec un bon bilan
+    const people = await call(amb, "GET", `/api/panel/hospital/${hosp.id}/people?q=Rex`);
+    assert.ok(people.body.people.some((p) => p.id === "RESP"));
+    assert.equal((await call(amb, "POST", base, { patientId: "AMB", arrival: "walk", circumstance: "fall" })).status, 400);
+    const opened = await call(amb, "POST", base, { patientId: "RESP", arrival: "ambulance", circumstance: "gunshot", reason: "Touché à l'épaule", report: "Plaie par balle épaule gauche, compression faite, conscient." });
+    assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    const file = opened.body.file;
+    assert.equal(file.state, "critical");
+    assert.equal(file.pathology, undefined); // cachée
+    assert.ok(file.nextChangeIn > patientsMod.STEP_MS); // bonus du bilan
+    // Pas deux dossiers ouverts pour le même patient
+    assert.equal((await call(amb, "POST", base, { patientId: "RESP", arrival: "walk", circumstance: "fall" })).status, 400);
+
+    // Rôles : l'ambulancier ne fait pas le scanner ni le diagnostic ; l'infirmier trie
+    assert.equal((await call(amb, "POST", `${base}/${file.id}/scan`)).status, 400);
+    assert.equal((await call(nur, "POST", `${base}/${file.id}/triage`, { triage: "critical" })).status, 200);
+    const vitals = await call(amb, "POST", `${base}/${file.id}/vitals`);
+    assert.equal(vitals.status, 200);
+    assert.ok(vitals.body.file.exams.vitals.data.hr > 100);
+    // Le médecin ne conclut pas sans examen... ici il y en a un ; scanner + interrogatoire
+    assert.equal((await call(doc, "POST", `${base}/${file.id}/scan`)).status, 200);
+    const interview = await call(doc, "POST", `${base}/${file.id}/interview`);
+    assert.ok(interview.body.file.exams.interview.data.complaints.length >= 1);
+    const diag = await call(doc, "POST", `${base}/${file.id}/diagnose`, { pathology: "gunshot" });
+    assert.equal(diag.body.file.diagnosis.name, "Blessure par balle");
+    assert.ok(diag.body.file.protocol.some((t) => t.label === "Chirurgie"));
+    // Pas de sortie normale tant qu'il n'est pas stable
+    assert.equal((await call(doc, "POST", `${base}/${file.id}/discharge`)).status, 400);
+
+    // Sans soins : 15 min plus tard (après le bonus), il meurt (critique → décès)
+    db.prepare("UPDATE hospital_patients SET clock_at = ? WHERE id = ?").run(Date.now() - patientsMod.STEP_MS - 1000, file.id);
+    const list = await call(nur, "GET", base);
+    assert.ok(list.body.closed.some((f) => f.id === file.id && f.status === "dead"));
+    assert.equal((await call(nur, "POST", `${base}/${file.id}/vitals`)).status, 400);
+
+    // Pathologie mineure : ne dépasse pas « Instable » ; stabiliser remet le compteur ; sortie contre avis médical
+    const row = patientsMod.openFile({ actorId: "AMB", companyId: hosp.id, patientId: "OUT", arrival: "walk", circumstance: "belly", random: () => 0 });
+    assert.equal(row.pathology, "gastro");
+    db.prepare("UPDATE hospital_patients SET clock_at = ? WHERE id = ?").run(Date.now() - 5 * patientsMod.STEP_MS, row.id);
+    let f = (await call(nur, "GET", `${base}/${row.id}`)).body.file;
+    assert.equal(f.state, "unstable");
+    assert.equal(f.nextChangeIn, null);
+    f = (await call(nur, "POST", `${base}/${row.id}/stabilize`, { gesture: "Perfusion" })).body.file;
+    assert.ok(f.events.some((e) => e.kind === "stabilize"));
+    assert.equal((await call(nur, "POST", `${base}/${row.id}/discharge`, { againstAdvice: true, note: "Refuse les soins" })).status, 400); // infirmier : pas le secrétariat
+    const left = await call(doc, "POST", `${base}/${row.id}/discharge`, { againstAdvice: true, note: "Refuse les soins" });
+    assert.equal(left.body.file.status, "left");
+});
