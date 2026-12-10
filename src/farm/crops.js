@@ -195,7 +195,7 @@ function ownGame(actorId, companyId, id) {
     farm.requireFarmer(actorId, companyId);
     sweep();
     const r = db.prepare("SELECT * FROM farm_games WHERE id = ? AND company_id = ?").get(Number(id), Number(companyId));
-    if (!r || r.actor_id !== String(actorId)) throw new CompanyError("Cette partie n'est pas la tienne.");
+    if (!r || r.actor_id !== String(actorId) || (r.kind !== "harvest" && r.kind !== "bake")) throw new CompanyError("Cette partie n'est pas la tienne.");
     if (r.status !== "playing") throw new CompanyError("Cette partie est déjà terminée.");
     return r;
 }
@@ -248,7 +248,7 @@ function abandon({ actorId, companyId, id }) {
 function view(actorId, companyId) {
     const a = farm.requireFarmer(actorId, companyId);
     sweep();
-    const recent = db.prepare("SELECT * FROM farm_games WHERE company_id = ? AND status = 'done' ORDER BY id DESC LIMIT 12").all(a.company.id);
+    const recent = db.prepare("SELECT * FROM farm_games WHERE company_id = ? AND status = 'done' AND kind IN ('harvest', 'bake') ORDER BY id DESC LIMIT 12").all(a.company.id);
     const mine = myGame(actorId);
     return {
         fertilizer: farm.stockCount(a.company.id, FERTILIZER),
@@ -259,7 +259,7 @@ function view(actorId, companyId) {
         plots: plotsView(a.company.id),
         rotHours: farm.getSetting("rot_hours"),
         bake: { wheat: farm.getSetting("bake_wheat"), bread: farm.getSetting("bake_bread"), have: farm.stockCount(a.company.id, "ble") },
-        mine: mine && mine.company_id === a.company.id ? gameOut(mine) : null,
+        mine: mine && mine.company_id === a.company.id && (mine.kind === "harvest" || mine.kind === "bake") ? gameOut(mine) : null,
         recent: recent.map((r) => ({
             id: r.id, kind: r.kind, actor: company.nameOf(r.actor_id) || "", score: r.score, amount: r.amount,
             itemName: r.kind === "bake" ? nameOfItem("pain") : nameOfItem(CROP.get(r.crop)?.item || r.crop), at: r.finished_at

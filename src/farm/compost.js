@@ -116,14 +116,18 @@ function finish({ actorId, companyId, id, gestures, now = Date.now() }) {
     if (now - r.started_at < rules.minDuration(params)) throw new CompanyError("Trop rapide : joue les trois étapes jusqu'au bout.");
     const { score, detail } = rules.scoreAll(params, gestures || {});
     return transaction(() => {
-        const wanted = sacksFor(score);
+        // Fumier de l'élevage : s'il y en a assez, le lot en utilise et donne des sacs en plus
+        const dung = farm.getSetting("compost_fumier");
+        const withDung = dung > 0 && farm.stockCount(r.company_id, "fumier") >= dung;
+        if (withDung) farm.takeStock(r.company_id, "fumier", dung, "sacs de fumier");
+        const wanted = sacksFor(score) + (withDung ? farm.getSetting("compost_fumier_bonus") : 0);
         const room = Math.max(0, farm.getSetting("engrais_max") - farm.stockCount(r.company_id, ITEM));
         const sacks = Math.min(wanted, room);
         if (sacks > 0) company.addToStock(r.company_id, ITEM, sacks);
         db.prepare("UPDATE farm_compost SET status = 'done', score = ?, detail = ?, sacks = ?, finished_at = ? WHERE id = ?")
             .run(score, JSON.stringify(detail), sacks, now, r.id);
         company.log(r.company_id, "produce", { actorId, itemId: ITEM, quantity: sacks, note: `Compostage, score ${score}/100` });
-        return { score, detail, sacks, capped: sacks < wanted, lost: wanted - sacks };
+        return { score, detail, sacks, capped: sacks < wanted, lost: wanted - sacks, dung: withDung ? dung : 0 };
     });
 }
 

@@ -35,7 +35,32 @@ const SETTINGS = {
     chanvre_minutes: { label: "Chanvre : temps de pousse (minutes)", value: 300, min: 1, max: 10080 },
     chanvre_yield: { label: "Chanvre : récolte de base (graines)", value: 15, min: 1, max: 500 },
     bake_wheat: { label: "Fournil : bottes de blé par fournée", value: 2, min: 1, max: 50 },
-    bake_bread: { label: "Fournil : pains par fournée (score parfait)", value: 8, min: 1, max: 100 }
+    bake_bread: { label: "Fournil : pains par fournée (score parfait)", value: 8, min: 1, max: 100 },
+    // Élevage (src/farm/livestock.js)
+    pen_poule: { label: "Élevage : places dans le poulailler", value: 12, min: 0, max: 200 },
+    pen_mouton: { label: "Élevage : places dans la bergerie", value: 6, min: 0, max: 100 },
+    pen_cochon: { label: "Élevage : places dans la porcherie", value: 6, min: 0, max: 100 },
+    pen_vache: { label: "Élevage : places dans l'étable", value: 4, min: 0, max: 100 },
+    grow_poule: { label: "Poussin → poule adulte (heures)", value: 48, min: 1, max: 2000 },
+    grow_mouton: { label: "Agneau → mouton adulte (heures)", value: 96, min: 1, max: 2000 },
+    grow_cochon: { label: "Porcelet → cochon adulte (heures)", value: 120, min: 1, max: 2000 },
+    grow_vache: { label: "Veau → vache adulte (heures)", value: 168, min: 1, max: 2000 },
+    care_hours: { label: "Élevage : durée d'un soin (nourrir, abreuver, nettoyer), en heures", value: 24, min: 1, max: 240 },
+    neglect_hours: { label: "Élevage : sans nourriture depuis (heures) → bêtes malades", value: 72, min: 1, max: 720 },
+    breed_hours: { label: "Élevage : attente entre deux naissances d'une même espèce (heures)", value: 48, min: 0, max: 2000 },
+    feed_ble: { label: "Élevage : bottes de blé pour nourrir un enclos", value: 1, min: 0, max: 50 },
+    oeufs: { label: "Œufs par poule adulte et par jour (score parfait)", value: 2, min: 0, max: 20 },
+    lait: { label: "Bouteilles de lait par vache adulte et par jour (score parfait)", value: 3, min: 0, max: 20 },
+    laine: { label: "Toisons de laine par mouton adulte à la tonte (score parfait)", value: 2, min: 0, max: 20 },
+    shear_days: { label: "Jours entre deux tontes", value: 4, min: 1, max: 60 },
+    meat_poule: { label: "Abattage : volailles par poule", value: 3, min: 1, max: 50 },
+    meat_mouton: { label: "Abattage : viande par mouton (morceaux)", value: 15, min: 1, max: 200 },
+    meat_cochon: { label: "Abattage : viande par cochon (morceaux)", value: 25, min: 1, max: 200 },
+    meat_vache: { label: "Abattage : viande par vache (morceaux)", value: 40, min: 1, max: 300 },
+    cuir_vache: { label: "Abattage : peaux de cuir par vache", value: 2, min: 0, max: 20 },
+    laine_abattage: { label: "Abattage : toisons par mouton", value: 3, min: 0, max: 20 },
+    compost_fumier: { label: "Compostage : sacs de fumier utilisés par lot (s'il y en a)", value: 4, min: 0, max: 50 },
+    compost_fumier_bonus: { label: "Compostage : sacs d'engrais en plus quand le lot a du fumier", value: 3, min: 0, max: 100 }
 };
 
 db.exec(`

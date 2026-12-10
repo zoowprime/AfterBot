@@ -270,3 +270,94 @@ test("prix conseillés : réglés par le staff", async () => {
     assert.strictEqual(ok.body.prices.find((p) => p.itemId === "tomate").price, 9);
     assert.strictEqual((await call(login("RESP"), "POST", "/api/panel/staff/farm/prices", { values: { tomate: 0 } })).status, 400);
 });
+
+const animalRules = require("../src/farm/animalRules");
+const livestock = require("../src/farm/livestock");
+
+test("règles de l'élevage : un joueur parfait fait 100, un absent 0", () => {
+    let seed = 11;
+    const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const m = animalRules.makeMilk(rnd);
+    assert.strictEqual(animalRules.scoreMilk(m, m.list.map((b) => [b.t, b.side])), 100);
+    assert.strictEqual(animalRules.scoreMilk(m, []), 0);
+    // Mauvais côté : rien
+    assert.strictEqual(animalRules.scoreMilk(m, m.list.map((b) => [b.t, 1 - b.side])), 0);
+
+    const sh = animalRules.makeShear(rnd);
+    assert.strictEqual(animalRules.scoreShear(sh, sh.list.map((s) => [animalRules.shearIn(s), animalRules.shearOut(s)])), 100);
+    assert.strictEqual(animalRules.scoreShear(sh, []), 0);
+    // Un seul appui tout du long ne vaut pas grand-chose
+    assert.ok(animalRules.scoreShear(sh, [[0, animalRules.shearEnd(sh)]]) < 30);
+
+    const c = animalRules.makeCut(rnd);
+    // Joueur parfait : attendre que le repère passe sur la marque
+    const presses = [];
+    let start = c.lead;
+    c.list.forEach((cut, i) => {
+        let t = start;
+        while (Math.abs(animalRules.cutPos(c, i, t - start) - cut.target) > 0.01) t += 1;
+        presses.push(t);
+        start = t + c.gap;
+    });
+    assert.strictEqual(animalRules.scoreCut(c, presses), 100);
+    assert.strictEqual(animalRules.scoreCut(c, []), 0);
+});
+
+test("élevage : troupeau du staff, soins, fumier, naissance, traite, abattage par le patron", async () => {
+    const emp = login("EMP");
+    const boss = login("BOSS");
+    // Le staff donne 2 vaches adultes
+    assert.strictEqual((await call(login("MODO"), "POST", "/api/panel/staff/farm/animals", { companyId: farmId, species: "vache", count: 2 })).status, 403);
+    const given = await call(login("RESP"), "POST", "/api/panel/staff/farm/animals", { companyId: farmId, species: "vache", count: 2 });
+    assert.strictEqual(given.status, 200, JSON.stringify(given.body));
+    assert.strictEqual((await call(login("RESP"), "POST", "/api/panel/staff/farm/animals", { companyId: farmId, species: "vache", count: 50 })).status, 400);
+
+    let view = await call(emp, "GET", `/api/panel/farm/${farmId}`);
+    const vaches = view.body.livestock.pens.find((p) => p.species === "vache");
+    assert.strictEqual(vaches.adults, 2);
+
+    // Soins (on recule l'heure des soins pour pouvoir les refaire)
+    db.prepare("UPDATE farm_pens SET fed_at = 0, watered_at = 0, cleaned_at = 0, bred_at = 0 WHERE company_id = ?").run(farmId);
+    company.addToStock(farmId, "ble", 5);
+    // Pas soignées : pas de lait
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/collect`)).status, 400);
+    for (const op of ["feed", "water", "clean"]) {
+        const r = await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/${op}`);
+        assert.strictEqual(r.status, 200, `${op} ${JSON.stringify(r.body)}`);
+    }
+    assert.strictEqual(farm.stockCount(farmId, "fumier"), 4);
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/feed`)).status, 400);
+
+    // Naissance
+    const born = await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/breed`);
+    assert.strictEqual(born.status, 200, JSON.stringify(born.body));
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/breed`)).status, 400);
+
+    // Traite
+    const milk = await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/collect`);
+    assert.strictEqual(milk.status, 200, JSON.stringify(milk.body));
+    assert.strictEqual(milk.body.kind, "milk");
+    db.prepare("UPDATE farm_games SET started_at = ? WHERE id = ?").run(Date.now() - 60_000, milk.body.id);
+    const gestures = milk.body.params.list.map((b) => [b.t, b.side]);
+    const fin = await call(emp, "POST", `/api/panel/farm/${farmId}/herd/${milk.body.id}/finish`, { gestures });
+    assert.strictEqual(fin.status, 200, JSON.stringify(fin.body));
+    assert.strictEqual(farm.stockCount(farmId, "lait"), 2 * 3);
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/animals/vache/collect`)).status, 400);
+
+    // Abattage : patron seulement, adulte seulement
+    view = await call(boss, "GET", `/api/panel/farm/${farmId}`);
+    const list = view.body.livestock.pens.find((p) => p.species === "vache").animals;
+    const calf = list.find((x) => !x.adult);
+    const adult = list.find((x) => x.adult);
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/animals/butcher/${adult.id}`)).status, 400);
+    assert.strictEqual((await call(boss, "POST", `/api/panel/farm/${farmId}/animals/butcher/${calf.id}`)).status, 400);
+    const cut = await call(boss, "POST", `/api/panel/farm/${farmId}/animals/butcher/${adult.id}`);
+    assert.strictEqual(cut.status, 200, JSON.stringify(cut.body));
+    db.prepare("UPDATE farm_games SET started_at = ? WHERE id = ?").run(Date.now() - 60_000, cut.body.id);
+    const done = await call(boss, "POST", `/api/panel/farm/${farmId}/herd/${cut.body.id}/finish`, { gestures: [] });
+    assert.strictEqual(done.status, 200, JSON.stringify(done.body));
+    // Score 0 : 60 % de 40 morceaux, plus 2 peaux
+    assert.strictEqual(farm.stockCount(farmId, "viande_boeuf"), 24);
+    assert.strictEqual(farm.stockCount(farmId, "cuir"), 2);
+    assert.strictEqual(livestock.view("BOSS", farmId).pens.find((p) => p.species === "vache").count, 2);
+});

@@ -31,6 +31,7 @@
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
 //   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
 //   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
+//   POST /api/panel/staff/farm/animals                    { companyId, species, count, adult }  donner (ou retirer, count < 0) des bêtes
 //   POST /api/panel/staff/farm/prices                     { values: { engrais: 40, … } }  prix conseillés des factures
 //   GET  /api/panel/staff/companies/:companyId            entreprise RP en détail (stock, équipe, journal)
 //   POST /api/panel/staff/companies/:companyId/close      { motif, confirmName }  (comme /entreprise fermer)
@@ -70,6 +71,7 @@ const { panelInventory } = require("./panelRoutes");
 const presence = require("../session/presence");
 const farm = require("../farm/farm");
 const farmInvoices = require("../farm/invoices");
+const livestock = require("../farm/livestock");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -501,7 +503,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
     }));
 
     app.get("/api/panel/staff/farm", panelAuth, need("players"), handle(async (req, res) => {
-        res.json({ settings: farm.settings(), prices: farmInvoices.prices() });
+        res.json({ settings: farm.settings(), prices: farmInvoices.prices(), farms: livestock.staffFarms(), species: livestock.SPECIES.map((s) => ({ id: s.id, name: s.name, emoji: s.emoji })) });
     }));
 
     app.post("/api/panel/staff/farm/settings", panelAuth, need("company"), handle(async (req, res) => {
@@ -511,6 +513,15 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: farm.settings() });
+    }));
+
+    app.post("/api/panel/staff/farm/animals", panelAuth, need("company"), handle(async (req, res) => {
+        const b = req.body || {};
+        const out = livestock.staffGive({ companyId: b.companyId, species: b.species, count: b.count, adult: b.adult !== false });
+        const n = Number(b.count);
+        await done(req, { action: "farm_animals", title: "🐄 Troupeau d'une ferme modifié", details: `${out.company} : ${n > 0 ? "+" : ""}${n} ${out.name.toLowerCase()} (${out.count} maintenant)`,
+            fields: [{ name: "Ferme", value: out.company, inline: true }, { name: "Bêtes", value: `${n > 0 ? "+" : ""}${n} ${out.name.toLowerCase()}`, inline: true }] });
+        res.json({ ok: true, message: `${out.company} : ${out.count} ${out.name.toLowerCase()} maintenant.`, farms: livestock.staffFarms() });
     }));
 
     app.post("/api/panel/staff/farm/prices", panelAuth, need("company"), handle(async (req, res) => {

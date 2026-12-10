@@ -11,6 +11,9 @@
 //   POST /api/panel/farm/:companyId/bake/start              → { id, params } du mini-jeu Fournil (blé retiré du stockage)
 //   POST /api/panel/farm/:companyId/games/:id/finish        { gestures } → score, quantité rangée
 //   POST /api/panel/farm/:companyId/games/:id/abandon
+//   POST /api/panel/farm/:companyId/animals/:species/:op     feed | water | clean | breed | collect (→ mini-jeu œufs, traite, tonte)
+//   POST /api/panel/farm/:companyId/animals/butcher/:id      patron → mini-jeu Découpe
+//   POST /api/panel/farm/:companyId/herd/:id/finish|abandon  fin d'une partie de l'élevage
 //   GET  /api/panel/farm/:companyId/sales                   caisse, journal (patron), factures, prix conseillés
 //   POST /api/panel/farm/:companyId/invoices                { buyerId, lines: [{ itemId, quantity, price }], note }
 //   POST /api/panel/farm/:companyId/invoices/:id/cancel
@@ -27,12 +30,13 @@ const farm = require("../farm/farm");
 const compost = require("../farm/compost");
 const crops = require("../farm/crops");
 const invoices = require("../farm/invoices");
+const livestock = require("../farm/livestock");
 const inv = require("../inventory/inventory");
 const bank = require("../economy/bank");
 const { getItem } = require("../inventory/catalogue");
 
 // Produits agricoles affichés dans l'espace Ferme (les autres objets restent dans l'onglet Stock)
-const FARM_ITEMS = ["engrais", "graines_cannabis", "tomate", "salade", "oignon", "ble", "pain"];
+const FARM_ITEMS = ["engrais", "fumier", "graines_cannabis", "tomate", "salade", "oignon", "ble", "pain", "oeuf", "lait", "laine", "cuir", "viande_volaille", "viande_porc", "viande_boeuf", "viande_mouton"];
 
 function registerPanelFarmRoutes(app, { panelAuth }) {
     const handle = (fn) => async (req, res) => {
@@ -55,7 +59,8 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             me: { role: a.role, isBoss: a.isBoss },
             products: FARM_ITEMS.map((id) => ({ id, name: getItem(id)?.name || id, emoji: getItem(id)?.emoji || "", quantity: farm.stockCount(a.company.id, id) })),
             compost: compost.view(req.discordId, a.company.id),
-            fields: crops.view(req.discordId, a.company.id)
+            fields: crops.view(req.discordId, a.company.id),
+            livestock: livestock.view(req.discordId, a.company.id)
         });
     }));
 
@@ -70,7 +75,8 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             const message = out.sacks > 0
                 ? `${out.sacks} sac${out.sacks > 1 ? "s" : ""} d'engrais rangé${out.sacks > 1 ? "s" : ""} dans le stockage (score ${out.score}/100).`
                 : `Aucun sac rangé (score ${out.score}/100).`;
-            return res.json({ ...out, message: out.capped ? `${message} Stock plein : ${out.lost} sac${out.lost > 1 ? "s" : ""} perdu${out.lost > 1 ? "s" : ""}.` : message });
+            const message2 = out.dung ? `${message} (${out.dung} sacs de fumier utilisés.)` : message;
+            return res.json({ ...out, message: out.capped ? `${message2} Stock plein : ${out.lost} sac${out.lost > 1 ? "s" : ""} perdu${out.lost > 1 ? "s" : ""}.` : message2 });
         }
         if (req.params.op === "abandon") return res.json({ ...compost.abandon(args), message: "Lot abandonné." });
         res.status(404).json({ error: "Action inconnue." });
@@ -104,6 +110,32 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             return res.json({ ...out, message });
         }
         if (req.params.op === "abandon") return res.json({ ...crops.abandon(args), message: "Partie abandonnée." });
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+
+    /* ---------- Élevage ---------- */
+
+    app.post("/api/panel/farm/:companyId/animals/butcher/:id", panelAuth, handle(async (req, res) => {
+        res.json(livestock.butcherStart({ actorId: req.discordId, companyId: companyIdOf(req), animalId: Number(req.params.id) }));
+    }));
+
+    app.post("/api/panel/farm/:companyId/animals/:species/:op", panelAuth, handle(async (req, res) => {
+        const args = { actorId: req.discordId, companyId: companyIdOf(req), species: req.params.species };
+        const op = req.params.op;
+        if (["feed", "water", "clean"].includes(op)) return res.json(livestock.careFor({ ...args, action: op }));
+        if (op === "breed") return res.json(livestock.breed(args));
+        if (op === "collect") return res.json(livestock.collectStart(args));
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+
+    app.post("/api/panel/farm/:companyId/herd/:id/:op", panelAuth, handle(async (req, res) => {
+        const args = { actorId: req.discordId, companyId: companyIdOf(req), id: Number(req.params.id) };
+        if (req.params.op === "finish") {
+            const out = livestock.finish({ ...args, gestures: req.body?.gestures });
+            const text = out.lots.map((l) => `${l.amount} × ${l.itemName}`).join(", ");
+            return res.json({ ...out, message: text ? `${text} rangé dans le stockage (score ${out.score}/100).` : `Rien à ranger (score ${out.score}/100).` });
+        }
+        if (req.params.op === "abandon") return res.json({ ...livestock.abandon(args), message: "Partie abandonnée." });
         res.status(404).json({ error: "Action inconnue." });
     }));
 
