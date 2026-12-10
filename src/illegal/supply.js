@@ -12,6 +12,8 @@
 // La faction peut annuler tant qu'elle n'a pas payé. Les membres simples voient la liste.
 // Caisse du gérant : argent de l'illégal (paiements des factions, achats à l'étranger).
 // Il y dépose du liquide ou en retire. Mode test : import gratuit et immédiat.
+// Graines de chanvre et engrais NE s'importent PAS : ils s'achètent à une ferme
+// (secteur Ferme, facture papier — choix de Lenzo, voir src/farm/).
 // =========================================
 
 const { db, transaction } = require("../database/db");
@@ -32,8 +34,11 @@ const DEFAULT_PRICES = {
     carcasse_pistolet: 600, carcasse_smg: 1200, carcasse_pompe: 1500, carcasse_fusil: 2000,
     canon_court: 300, canon_lisse: 600, canon_long: 800, mecanisme_arme: 400, lunette: 900,
     douilles: 80, poudre: 60,
-    graines_cannabis: 15, engrais: 40, sachets_vides: 5, feuilles_coca: 60, solvant: 120, produit_coupe: 50
+    sachets_vides: 5, feuilles_coca: 60, solvant: 120, produit_coupe: 50
 };
+
+// Produits agricoles : achetés aux fermes, jamais importés par le gérant
+const FROM_FARM = new Set(["graines_cannabis", "engrais"]);
 
 const STATUS = {
     requested: "Demandée", quoted: "Devis reçu", paid: "Payée", shipping: "En route", arrived: "Arrivée",
@@ -83,7 +88,7 @@ function priceOf(itemId) {
 function supplyItems() {
     const ids = new Set(Object.keys(DEFAULT_PRICES));
     for (const b of require("./businesses").BUSINESSES) for (const r of b.recipes) for (const [id] of r.inputs) ids.add(id);
-    return [...ids].filter((id) => getItem(id)).map((id) => ({ itemId: id, name: getItem(id).name, price: priceOf(id), default: DEFAULT_PRICES[id] ?? 0 }));
+    return [...ids].filter((id) => getItem(id) && !FROM_FARM.has(id)).map((id) => ({ itemId: id, name: getItem(id).name, price: priceOf(id), default: DEFAULT_PRICES[id] ?? 0 }));
 }
 
 function setPrices({ values, staffId }) {
@@ -215,7 +220,15 @@ function catalogueFor(faction) {
     const ids = [...new Set(b.recipes.flatMap((r) => r.inputs.map(([id]) => id)))];
     // Les produits fabriqués par la faction elle-même (ex. cocaïne pure) ne se commandent pas
     const made = new Set(b.recipes.flatMap((r) => r.outputs.map(([id]) => id)));
-    return ids.filter((id) => !made.has(id) && getItem(id)).map((id) => ({ itemId: id, name: getItem(id).name }));
+    return ids.filter((id) => !made.has(id) && getItem(id) && !FROM_FARM.has(id)).map((id) => ({ itemId: id, name: getItem(id).name }));
+}
+
+// Ce que le business de la faction doit acheter à une ferme
+function farmNeedsFor(faction) {
+    const b = getBusiness(faction?.business);
+    if (!b) return [];
+    const ids = [...new Set(b.recipes.flatMap((r) => r.inputs.map(([id]) => id)))];
+    return ids.filter((id) => FROM_FARM.has(id) && getItem(id)).map((id) => ({ itemId: id, name: getItem(id).name }));
 }
 
 /* ---------- 1. Demande (faction) ---------- */
@@ -232,6 +245,7 @@ function request({ actorId, items, note = "" }) {
         const id = String(line?.itemId || "");
         const q = Number(line?.quantity);
         if (!q) continue;
+        if (FROM_FARM.has(id)) throw new IllegalError(`${getItem(id)?.name || id} : ça s'achète à une ferme, pas au gérant.`);
         if (!allowed.has(id)) throw new IllegalError("Ce produit ne fait pas partie de ton business.");
         if (!Number.isInteger(q) || q < 1) throw new IllegalError("Quantité invalide.");
         const same = list.find((l) => l[0] === id);
@@ -377,6 +391,7 @@ function factionView(faction) {
     return {
         orders: factionOrders(faction.id),
         catalogue: catalogueFor(faction),
+        fromFarm: farmNeedsFor(faction),
         maxUnits: illegal.getSetting("supply_max_units")
     };
 }

@@ -63,20 +63,25 @@ test("sans business on ne commande pas ; ensuite seulement les objets de ses rec
     assert.match(none.body.error, /business/);
     factions.setBusiness({ managerId: "MGR", factionId: fid, business: "weed" });
     const view = await call(lead, "GET", "/api/panel/illegal");
-    assert.deepEqual(view.body.faction.catalogue.map((i) => i.itemId).sort(), ["engrais", "graines_cannabis", "sachets_vides"]);
+    assert.deepEqual(view.body.faction.catalogue.map((i) => i.itemId).sort(), ["sachets_vides"]);
+    assert.deepEqual(view.body.faction.fromFarm.map((i) => i.itemId).sort(), ["engrais", "graines_cannabis"]);
+    // Graines et engrais : à acheter à une ferme
+    const farmOnly = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "engrais", quantity: 2 }] });
+    assert.equal(farmOnly.status, 400);
+    assert.match(farmOnly.body.error, /ferme/);
     const wrong = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "canon_court", quantity: 1 }] });
     assert.equal(wrong.status, 400);
-    const tooMuch = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "engrais", quantity: 201 }] });
+    const tooMuch = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "sachets_vides", quantity: 201 }] });
     assert.equal(tooMuch.status, 400);
     // Un membre simple ne commande pas
-    const mem = await call(login("MEM"), "POST", "/api/panel/illegal/supply", { items: [{ itemId: "engrais", quantity: 1 }] });
+    const mem = await call(login("MEM"), "POST", "/api/panel/illegal/supply", { items: [{ itemId: "sachets_vides", quantity: 1 }] });
     assert.equal(mem.status, 400);
 });
 
 test("boucle complète : demande, devis, paiement, import, récupération", async () => {
     const lead = login("LEAD");
     const mgr = login("MGR");
-    const req = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "graines_cannabis", quantity: 30 }, { itemId: "engrais", quantity: 10 }] });
+    const req = await call(lead, "POST", "/api/panel/illegal/supply", { items: [{ itemId: "sachets_vides", quantity: 170 }] });
     assert.equal(req.status, 200, JSON.stringify(req.body));
     const id = req.body.faction.orders[0].id;
     assert.equal(req.body.faction.orders[0].cost, undefined); // la faction ne voit pas le prix étranger
@@ -87,7 +92,7 @@ test("boucle complète : demande, devis, paiement, import, récupération", asyn
 
     const seen = await call(mgr, "GET", "/api/panel/illegal");
     const order = seen.body.supply.find((o) => o.id === id);
-    assert.equal(order.cost, 30 * 15 + 10 * 40);
+    assert.equal(order.cost, 170 * 5);
     const q = await call(mgr, "POST", `/api/panel/illegal/supply/${id}/quote`, { price: 2000 });
     assert.equal(q.status, 200, JSON.stringify(q.body));
 
@@ -115,8 +120,7 @@ test("boucle complète : demande, devis, paiement, import, récupération", asyn
     assert.equal(memCollect.status, 400);
     const got = await call(lead, "POST", `/api/panel/illegal/supply/${id}/collect`, {});
     assert.equal(got.status, 200, JSON.stringify(got.body));
-    assert.equal(inv.countOf("LEAD", "graines_cannabis"), 30);
-    assert.equal(inv.countOf("LEAD", "engrais"), 10);
+    assert.equal(inv.countOf("LEAD", "sachets_vides"), 170);
 });
 
 test("refus, annulation, plafond de commandes, caisse et prix staff", async () => {
@@ -147,11 +151,12 @@ test("refus, annulation, plafond de commandes, caisse et prix staff", async () =
     assert.equal(inv.countOf("MGR", "argent"), 150);
 
     // Prix d'import : Resp. staff+
-    const modo = await call(login("MODO"), "POST", "/api/panel/staff/illegal/prices", { values: { engrais: 10 } });
+    const modo = await call(login("MODO"), "POST", "/api/panel/staff/illegal/prices", { values: { sachets_vides: 10 } });
     assert.equal(modo.status, 403);
-    const set = await call(login("RESP"), "POST", "/api/panel/staff/illegal/prices", { values: { engrais: 10 } });
+    const set = await call(login("RESP"), "POST", "/api/panel/staff/illegal/prices", { values: { sachets_vides: 10 } });
     assert.equal(set.status, 200, JSON.stringify(set.body));
-    assert.equal(supply.priceOf("engrais"), 10);
+    assert.equal(supply.priceOf("sachets_vides"), 10);
     const staff = await call(login("RESP"), "GET", "/api/panel/staff/illegal");
     assert.ok(staff.body.prices.some((p) => p.itemId === "lunette"));
+    assert.ok(!staff.body.prices.some((p) => p.itemId === "engrais")); // acheté à une ferme, pas importé
 });
