@@ -11,6 +11,13 @@
 //   POST /api/panel/farm/:companyId/bake/start              → { id, params } du mini-jeu Fournil (blé retiré du stockage)
 //   POST /api/panel/farm/:companyId/games/:id/finish        { gestures } → score, quantité rangée
 //   POST /api/panel/farm/:companyId/games/:id/abandon
+//   GET  /api/panel/farm/:companyId/sales                   caisse, journal (patron), factures, prix conseillés
+//   POST /api/panel/farm/:companyId/invoices                { buyerId, lines: [{ itemId, quantity, price }], note }
+//   POST /api/panel/farm/:companyId/invoices/:id/cancel
+//   POST /api/panel/farm/:companyId/payout                  { amount }  patron : caisse → son Buckme
+//   GET  /api/panel/invoices                                mes factures de ferme (acheteur) + moyens de paiement
+//   POST /api/panel/invoices/:id/pay                        { method: cash | buckme | pro | imperial }
+//   POST /api/panel/invoices/:id/dismiss                    fermer la fenêtre (la facture reste à payer)
 // Réglages du staff : /api/panel/staff/farm (panelStaffRoutes.js).
 // Les règles sont dans src/farm/. Fermé hors session (rpGate).
 // =========================================
@@ -19,6 +26,9 @@ const company = require("../company/company");
 const farm = require("../farm/farm");
 const compost = require("../farm/compost");
 const crops = require("../farm/crops");
+const invoices = require("../farm/invoices");
+const inv = require("../inventory/inventory");
+const bank = require("../economy/bank");
 const { getItem } = require("../inventory/catalogue");
 
 // Produits agricoles affichés dans l'espace Ferme (les autres objets restent dans l'onglet Stock)
@@ -29,7 +39,7 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
         try {
             await fn(req, res);
         } catch (error) {
-            if (error instanceof company.CompanyError) {
+            if (error instanceof company.CompanyError || error instanceof inv.InventoryError || error instanceof bank.BankError) {
                 return res.status(400).json({ error: error.message.replace(/\*\*/g, "") });
             }
             console.error("❌ Erreur ferme panel :", error);
@@ -94,6 +104,43 @@ function registerPanelFarmRoutes(app, { panelAuth }) {
             return res.json({ ...out, message });
         }
         if (req.params.op === "abandon") return res.json({ ...crops.abandon(args), message: "Partie abandonnée." });
+        res.status(404).json({ error: "Action inconnue." });
+    }));
+
+    /* ---------- Ventes : factures papier ---------- */
+
+    app.get("/api/panel/farm/:companyId/sales", panelAuth, handle(async (req, res) => {
+        res.json(invoices.companyView(req.discordId, companyIdOf(req)));
+    }));
+
+    app.post("/api/panel/farm/:companyId/invoices", panelAuth, handle(async (req, res) => {
+        const b = req.body || {};
+        const out = invoices.create({ actorId: req.discordId, companyId: companyIdOf(req), buyerId: b.buyerId, lines: b.lines, note: b.note });
+        const message = out.paper
+            ? `Facture ${out.number} remise à ${out.buyer} : elle s'affiche sur son écran.`
+            : `Facture ${out.number} créée, mais l'inventaire de ${out.buyer} est plein : pas de papier, elle s'affiche quand même sur son écran.`;
+        res.json({ ...out, message });
+    }));
+
+    app.post("/api/panel/farm/:companyId/invoices/:id/cancel", panelAuth, handle(async (req, res) => {
+        res.json({ ...invoices.cancel({ actorId: req.discordId, companyId: companyIdOf(req), invoiceId: req.params.id }), message: "Facture annulée." });
+    }));
+
+    app.post("/api/panel/farm/:companyId/payout", panelAuth, handle(async (req, res) => {
+        const out = invoices.payout({ actorId: req.discordId, companyId: companyIdOf(req), amount: req.body?.amount });
+        res.json({ ...out, message: `${bank.formatMoney(out.amount)} versés sur ton compte Buckme.` });
+    }));
+
+    app.get("/api/panel/invoices", panelAuth, handle(async (req, res) => {
+        res.json(invoices.mine(req.discordId));
+    }));
+
+    app.post("/api/panel/invoices/:id/:op", panelAuth, handle(async (req, res) => {
+        if (req.params.op === "dismiss") return res.json(invoices.dismiss({ discordId: req.discordId, invoiceId: req.params.id }));
+        if (req.params.op === "pay") {
+            const out = invoices.pay({ discordId: req.discordId, invoiceId: req.params.id, method: req.body?.method });
+            return res.json({ invoice: out, options: invoices.payOptions(req.discordId), message: `Facture ${out.number} payée (${out.methodLabel}).` });
+        }
         res.status(404).json({ error: "Action inconnue." });
     }));
 }

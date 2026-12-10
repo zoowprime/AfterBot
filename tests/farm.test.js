@@ -211,3 +211,62 @@ test("cultures : semer avec l'engrais de la ferme, pousser, récolter, fournil",
     assert.strictEqual((await call(cookie, "POST", `/api/panel/farm/${farmId}/games/${again.body.id}/abandon`)).status, 200);
     assert.strictEqual(farm.stockCount(farmId, "ble"), 2);
 });
+
+test("factures : papier chez l'acheteur, paiement liquide ou Buckme, caisse, reprise par le patron", async () => {
+    const emp = login("EMP");
+    const buyer = login("OUT");
+    const made = await call(emp, "POST", `/api/panel/farm/${farmId}/invoices`, { buyerId: "OUT", lines: [{ itemId: "tomate", quantity: 10, price: 3 }, { itemId: "pain", quantity: 2, price: 5 }], note: "Livraison" });
+    assert.strictEqual(made.status, 200, JSON.stringify(made.body));
+    assert.strictEqual(made.body.total, 4000);
+    assert.strictEqual(inv.countOf("OUT", "facture"), 1);
+    // Produit non agricole et facture à soi-même refusés
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/invoices`, { buyerId: "OUT", lines: [{ itemId: "argent", quantity: 1, price: 3 }] })).status, 400);
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/invoices`, { buyerId: "EMP", lines: [{ itemId: "pain", quantity: 1, price: 3 }] })).status, 400);
+
+    // L'acheteur la voit à l'écran
+    let mine = await call(buyer, "GET", "/api/panel/invoices");
+    assert.strictEqual(mine.status, 200);
+    assert.strictEqual(mine.body.popup.length, 1);
+    // Pas assez de liquide
+    assert.strictEqual((await call(buyer, "POST", `/api/panel/invoices/${made.body.id}/pay`, { method: "cash" })).status, 400);
+    inv.staffAdd({ discordId: "OUT", itemId: "argent", quantity: 50, staffId: "RESP" });
+    const paid = await call(buyer, "POST", `/api/panel/invoices/${made.body.id}/pay`, { method: "cash" });
+    assert.strictEqual(paid.status, 200, JSON.stringify(paid.body));
+    assert.strictEqual(inv.countOf("OUT", "argent"), 10);
+    assert.strictEqual((await call(buyer, "POST", `/api/panel/invoices/${made.body.id}/pay`, { method: "cash" })).status, 400);
+    mine = await call(buyer, "GET", "/api/panel/invoices");
+    assert.strictEqual(mine.body.popup.length, 0);
+    assert.strictEqual(mine.body.invoices[0].status, "paid");
+
+    // Paiement Buckme (compte courant débloqué)
+    bank.setBuckmeUnlocked("OUT", true);
+    db.prepare("UPDATE players SET current_balance = 10000 WHERE discord_id = 'OUT'").run();
+    const second = await call(emp, "POST", `/api/panel/farm/${farmId}/invoices`, { buyerId: "OUT", lines: [{ itemId: "engrais", quantity: 1, price: 60 }] });
+    const opts = (await call(buyer, "GET", "/api/panel/invoices")).body.options;
+    assert.ok(opts.accounts.some((a) => a.key === "buckme"));
+    assert.strictEqual((await call(buyer, "POST", `/api/panel/invoices/${second.body.id}/pay`, { method: "imperial" })).status, 400);
+    const viaBank = await call(buyer, "POST", `/api/panel/invoices/${second.body.id}/pay`, { method: "buckme" });
+    assert.strictEqual(viaBank.status, 200, JSON.stringify(viaBank.body));
+    assert.strictEqual(bank.getPlayer("OUT").current_balance, 4000);
+
+    // Caisse : 40 $ + 60 $ ; l'employé ne reprend pas, le patron oui
+    const sales = await call(emp, "GET", `/api/panel/farm/${farmId}/sales`);
+    assert.strictEqual(sales.body.balance, 10000);
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/payout`, { amount: 10 })).status, 400);
+    const out = await call(login("BOSS"), "POST", `/api/panel/farm/${farmId}/payout`, { amount: 100 });
+    assert.strictEqual(out.status, 200, JSON.stringify(out.body));
+    assert.strictEqual(bank.getPlayer("BOSS").current_balance, 10000);
+
+    // Annulation par le vendeur
+    const third = await call(emp, "POST", `/api/panel/farm/${farmId}/invoices`, { buyerId: "OUT", lines: [{ itemId: "salade", quantity: 1, price: 4 }] });
+    assert.strictEqual((await call(emp, "POST", `/api/panel/farm/${farmId}/invoices/${third.body.id}/cancel`)).status, 200);
+    assert.strictEqual((await call(buyer, "POST", `/api/panel/invoices/${third.body.id}/pay`, { method: "cash" })).status, 400);
+});
+
+test("prix conseillés : réglés par le staff", async () => {
+    assert.strictEqual((await call(login("MODO"), "POST", "/api/panel/staff/farm/prices", { values: { tomate: 9 } })).status, 403);
+    const ok = await call(login("RESP"), "POST", "/api/panel/staff/farm/prices", { values: { tomate: 9 } });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    assert.strictEqual(ok.body.prices.find((p) => p.itemId === "tomate").price, 9);
+    assert.strictEqual((await call(login("RESP"), "POST", "/api/panel/staff/farm/prices", { values: { tomate: 0 } })).status, 400);
+});
