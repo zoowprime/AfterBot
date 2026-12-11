@@ -58,6 +58,15 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_drop_owner ON dropped_items(discord_id, expires_at);
 
+    -- Objets portés sur la silhouette (un par emplacement, voir src/inventory/equipment.js)
+    CREATE TABLE IF NOT EXISTS inventory_equipment (
+        discord_id  TEXT NOT NULL,
+        slot        TEXT NOT NULL,      -- tete | visage | torse | dos
+        item_id     TEXT NOT NULL,
+        equipped_at INTEGER NOT NULL,
+        PRIMARY KEY (discord_id, slot)
+    );
+
     -- Historique de tous les mouvements
     CREATE TABLE IF NOT EXISTS inventory_history (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -131,9 +140,25 @@ function totalWeight(slots) {
     return slots.reduce((sum, s) => sum + rowWeight(s.item_id, s.quantity), 0);
 }
 
+// Objets portés sur la silhouette : [{ slot, item_id, item }]
+function getWorn(discordId) {
+    return db.prepare("SELECT * FROM inventory_equipment WHERE discord_id = ?")
+        .all(String(discordId))
+        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .filter((row) => row.item);
+}
+
+// Limites du joueur : 15 cases et 8 kg, plus ce que donne un sac porté
+function limitsOf(discordId, worn = getWorn(discordId)) {
+    return {
+        maxWeight: MAX_WEIGHT + worn.reduce((sum, w) => sum + (w.item.wear?.bonusWeight || 0), 0),
+        maxSlots: MAX_SLOTS + worn.reduce((sum, w) => sum + (w.item.wear?.bonusSlots || 0), 0)
+    };
+}
+
 function summary(discordId) {
     const slots = getSlots(discordId);
-    return { slots, weight: totalWeight(slots), maxWeight: MAX_WEIGHT, maxSlots: MAX_SLOTS };
+    return { slots, weight: totalWeight(slots), ...limitsOf(discordId) };
 }
 
 function countOf(discordId, itemId) {
@@ -150,21 +175,23 @@ function addRaw(discordId, itemId, quantity, who = "Tu") {
     const slots = getSlots(discordId);
     const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
 
+    const { maxWeight, maxSlots } = limitsOf(discordId);
+
     const newSlots = item.stackable ? (stack ? 0 : 1) : quantity;
-    if (slots.length + newSlots > MAX_SLOTS) {
+    if (slots.length + newSlots > maxSlots) {
         throw new InventoryError(who === "Tu"
-            ? `Ton inventaire est plein (${MAX_SLOTS} cases maximum).`
-            : `L'inventaire de ${who} est plein (${MAX_SLOTS} cases maximum).`);
+            ? `Ton inventaire est plein (${maxSlots} cases maximum).`
+            : `L'inventaire de ${who} est plein (${maxSlots} cases maximum).`);
     }
 
     const before = totalWeight(slots);
     const after = stack
         ? before - rowWeight(itemId, stack.quantity) + rowWeight(itemId, stack.quantity + quantity)
         : before + rowWeight(itemId, quantity);
-    if (after > MAX_WEIGHT) {
+    if (after > maxWeight) {
         throw new InventoryError(who === "Tu"
-            ? `C'est trop lourd : tu porterais ${formatWeight(after)} sur ${formatWeight(MAX_WEIGHT)} maximum.`
-            : `C'est trop lourd pour ${who} : il porterait ${formatWeight(after)} sur ${formatWeight(MAX_WEIGHT)} maximum.`);
+            ? `C'est trop lourd : tu porterais ${formatWeight(after)} sur ${formatWeight(maxWeight)} maximum.`
+            : `C'est trop lourd pour ${who} : il porterait ${formatWeight(after)} sur ${formatWeight(maxWeight)} maximum.`);
     }
 
     const now = Date.now();
@@ -336,14 +363,17 @@ function staffRemove({ discordId, itemId, quantity, staffId }) {
     });
 }
 
-// Vide tout l'inventaire (sauf les papiers) et les objets jetés
+// Vide tout l'inventaire (sauf les papiers), ce qui est porté sur la silhouette et les objets jetés
 function staffClear({ discordId, staffId }) {
     return transaction(() => {
         const slots = getSlots(discordId).filter((s) => !s.item.document);
         for (const s of slots) db.prepare("DELETE FROM inventory_items WHERE id = ?").run(s.id);
+        const worn = getWorn(discordId).map((w) => ({ item_id: w.item_id, quantity: 1, item: w.item }));
+        db.prepare("DELETE FROM inventory_equipment WHERE discord_id = ?").run(String(discordId));
         db.prepare("DELETE FROM dropped_items WHERE discord_id = ?").run(String(discordId));
-        log(discordId, "staff_clear", "", slots.length, null, staffId);
-        return { removed: slots };
+        const removed = [...slots, ...worn];
+        log(discordId, "staff_clear", "", removed.length, null, staffId);
+        return { removed };
     });
 }
 
@@ -411,6 +441,9 @@ module.exports = {
     getSlots,
     getSlot,
     summary,
+    totalWeight,
+    getWorn,
+    limitsOf,
     countOf,
     addRaw,
     removeFromSlot,

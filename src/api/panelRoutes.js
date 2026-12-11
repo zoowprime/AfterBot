@@ -26,6 +26,7 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const characters = require("../inventory/characterService");
 const { renderDocument } = require("../inventory/render");
+const equipment = require("../inventory/equipment");
 const { getItem, categoryOf } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
 const { GRADE_LABELS, permissionsOf } = require("./panelAccess");
@@ -137,6 +138,11 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Points de faim / soif rendus en le consommant
             hunger: s.item.use?.hunger || 0,
             thirst: s.item.use?.thirst || 0,
+            // Se porte sur la silhouette : l'emplacement (tête, visage, torse, dos)
+            wearSlot: equipment.isWearable(s.item) ? s.item.wear.slot : null,
+            wearSlotName: equipment.isWearable(s.item) ? equipment.slotName(s.item.wear.slot) : null,
+            bonusWeight: s.item.wear?.bonusWeight || 0,
+            bonusSlots: s.item.wear?.bonusSlots || 0,
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
             image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),
@@ -144,6 +150,27 @@ function panelInventory(discordId, { withImages = true } = {}) {
         maxWeight: data.maxWeight,
         slots: data.slots.length,
         maxSlots: data.maxSlots,
+        // Silhouette (homme ou femme selon la carte d'identité) et objets portés
+        body: (() => {
+            const body = equipment.bodyOf(discordId);
+            return {
+                sex: body.sex,
+                slots: body.slots.map((sl) => ({
+                    id: sl.id,
+                    name: sl.name,
+                    item: sl.item ? {
+                        itemId: sl.item.id,
+                        name: sl.item.name,
+                        icon: hasIcon(sl.item.id) ? sl.item.id : null,
+                        category: categoryOf(sl.item).name,
+                        description: describe(sl.item),
+                        unitWeight: sl.item.weight,
+                        bonusWeight: sl.item.wear?.bonusWeight || 0,
+                        bonusSlots: sl.item.wear?.bonusSlots || 0
+                    } : null
+                }))
+            };
+        })(),
         cash: inv.countOf(discordId, "argent"),
         // Faim et soif (ne baissent que pendant la session, voir src/session/presence.js)
         needs: presence.stateOf(discordId).needs,
@@ -399,6 +426,36 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const gauges = fed ? ` Faim ${fed.hunger} %, soif ${fed.thirst} %.` : "";
         const left = result.left > 0 ? ` Il t'en reste ${inv.formatCount(result.left)}.` : "";
         res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${gauges}${left}`, inventory: panelInventory(req.discordId) });
+    }));
+
+    /* ---------- Silhouette : porter / retirer un objet ---------- */
+
+    app.post("/api/panel/inventory/equip", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = equipment.equip({ discordId: req.discordId, slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire.") });
+        const where = equipment.slotName(result.slot).toLowerCase();
+        sendLog(client, {
+            title: "🧍 Objet équipé", memberId: req.discordId,
+            fields: [
+                rpField(req.discordId),
+                { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name} (${where})`, inline: true },
+                ...(result.replaced ? [{ name: "↩️ Remis dans l'inventaire", value: `${result.replaced.emoji} ${result.replaced.name}`, inline: true }] : [])
+            ]
+        });
+        const swap = result.replaced ? ` ${result.replaced.name} retourne dans ton inventaire.` : "";
+        res.json({ ok: true, message: `Tu portes maintenant : ${result.item.name}.${swap}`, inventory: panelInventory(req.discordId) });
+    }));
+
+    app.post("/api/panel/inventory/unequip", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const slot = String(req.body?.slot || "");
+        if (!equipment.SLOTS.some((s) => s.id === slot)) throw new inv.InventoryError("Emplacement inconnu.");
+        const result = equipment.unequip({ discordId: req.discordId, slot });
+        sendLog(client, {
+            title: "🧍 Objet retiré", memberId: req.discordId,
+            fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
+        });
+        res.json({ ok: true, message: `Tu as retiré : ${result.item.name}. Il est dans ton inventaire.`, inventory: panelInventory(req.discordId) });
     }));
 
     /* ---------- Montrer ses papiers (comme « Montrer » sur Discord) ---------- */
