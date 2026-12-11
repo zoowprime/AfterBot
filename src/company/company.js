@@ -426,6 +426,25 @@ function deposit({ discordId, slotId, quantity }) {
     });
 }
 
+// Plusieurs objets d'un coup vers le stock (ex. vider son sac de sport : src/inventory/equipment.js).
+// Sans transaction : à appeler dans une transaction. rows : [{ item_id, quantity, item }]
+function depositMany({ discordId, rows, source = "bag" }) {
+    const link = membershipOf(discordId);
+    if (!link) throw new inv.InventoryError("Tu n'as pas d'entreprise : pas de stockage où déposer.");
+    if (!rows.length) throw new inv.InventoryError("Il n'y a rien à déposer.");
+    for (const r of rows) {
+        try {
+            addToStock(link.company.id, r.item_id, r.quantity);
+        } catch (error) {
+            if (error instanceof CompanyError) throw new inv.InventoryError(error.message);
+            throw error;
+        }
+        inv.logHistory(discordId, `company_deposit_${source}`, r.item_id, r.quantity, String(link.company.id));
+        log(link.company.id, "deposit", { actorId: discordId, itemId: r.item_id, quantity: r.quantity });
+    }
+    return { company: link.company, items: rows };
+}
+
 // Patron ou employé : du stock vers son inventaire (employé : si le patron n'a pas bloqué les retraits)
 function withdraw({ discordId, stockId, quantity }) {
     return transaction(() => {
@@ -484,6 +503,7 @@ module.exports = {
     quit,
     setWithdrawOpen,
     deposit,
+    depositMany,
     withdraw,
     destroy
 };

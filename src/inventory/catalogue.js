@@ -14,8 +14,8 @@
 //                { kind: "show" } : montrer le document à un joueur
 //   document   : true = papiers créés par /personnage (ne se donnent pas, ne se jettent pas)
 //   wear       : se porte sur la silhouette de l'inventaire (voir src/inventory/equipment.js)
-//                { slot: "tete" | "visage" | "torse" | "dos" }
-//                bonusWeight (grammes) / bonusSlots (optionnels) : place en plus tant qu'il est porté
+//                { slot: "sac" | "gilet" | "parachute" | "accessoire" }
+//                bag : { slots, maxWeight } = sac qui s'ouvre (cases et poids à part, en plus des 8 kg)
 //
 // L'icône de chaque objet : assets/inventory/icons/<id>.png (PNG 256×256, fond transparent).
 // Sans icône, le bot dessine un rond avec les initiales.
@@ -100,13 +100,13 @@ const ITEMS = [
     { id: "jumelles", category: "equipement", name: "Jumelles", emoji: "🔭", weight: 700, stackable: false },
     { id: "lampe_torche", category: "equipement", name: "Lampe de poche", emoji: "🔦", weight: 300, stackable: false },
     { id: "canne_peche", category: "equipement", name: "Canne à pêche", emoji: "🎣", weight: 1200, stackable: false },
-    { id: "gilet_pare_balles", category: "equipement", name: "Protection pare-balles", emoji: "🦺", weight: 3500, stackable: false, wear: { slot: "torse" } },
-    { id: "sac_sport", category: "equipement", name: "Sac de sport", emoji: "🎒", weight: 800, stackable: false, wear: { slot: "dos", bonusWeight: 6000, bonusSlots: 5 } },
-    { id: "parachute", category: "equipement", name: "Parachute", emoji: "🪂", weight: 5000, stackable: false, wear: { slot: "dos" } },
+    { id: "gilet_pare_balles", category: "equipement", name: "Protection pare-balles", emoji: "🦺", weight: 3500, stackable: false, wear: { slot: "gilet" } },
+    { id: "sac_sport", category: "equipement", name: "Sac de sport", emoji: "🎒", weight: 800, stackable: false, wear: { slot: "sac", bag: { slots: 6, maxWeight: 20000 } } },
+    { id: "parachute", category: "equipement", name: "Parachute", emoji: "🪂", weight: 5000, stackable: false, wear: { slot: "parachute" } },
 
     // ---- Vêtements et accessoires (esthétique : se portent sur la silhouette) ----
-    { id: "casquette", category: "vetements", name: "Casquette", emoji: "🧢", weight: 100, stackable: false, wear: { slot: "tete" } },
-    { id: "lunettes_soleil", category: "vetements", name: "Lunettes de soleil", emoji: "🕶️", weight: 50, stackable: false, wear: { slot: "visage" } },
+    { id: "casquette", category: "vetements", name: "Casquette", emoji: "🧢", weight: 100, stackable: false, wear: { slot: "accessoire" } },
+    { id: "lunettes_soleil", category: "vetements", name: "Lunettes de soleil", emoji: "🕶️", weight: 50, stackable: false, wear: { slot: "accessoire" } },
 
     // ---- Nourriture ----
     { id: "pain", category: "nourriture", name: "Pain", emoji: "🍞", weight: 250, stackable: true, use: { kind: "consume", text: "manges", hunger: 25 } },

@@ -61,11 +61,31 @@ db.exec(`
     -- Objets portés sur la silhouette (un par emplacement, voir src/inventory/equipment.js)
     CREATE TABLE IF NOT EXISTS inventory_equipment (
         discord_id  TEXT NOT NULL,
-        slot        TEXT NOT NULL,      -- tete | visage | torse | dos
+        slot        TEXT NOT NULL,      -- sac | gilet | parachute | accessoire
         item_id     TEXT NOT NULL,
         equipped_at INTEGER NOT NULL,
         PRIMARY KEY (discord_id, slot)
     );
+
+    -- Contenu du sac de sport porté (6 cases, 20 kg à part, voir src/inventory/equipment.js)
+    CREATE TABLE IF NOT EXISTS bag_items (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        discord_id  TEXT NOT NULL,
+        item_id     TEXT NOT NULL,
+        quantity    INTEGER NOT NULL CHECK (quantity > 0),
+        added_at    INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_bag_owner ON bag_items(discord_id, id);
+
+    -- Anciens noms d'emplacements (1re version de la silhouette)
+    UPDATE OR IGNORE inventory_equipment SET slot = 'gilet' WHERE slot = 'torse';
+    UPDATE OR IGNORE inventory_equipment SET slot = 'sac' WHERE slot = 'dos' AND item_id = 'sac_sport';
+    UPDATE OR IGNORE inventory_equipment SET slot = 'parachute' WHERE slot = 'dos' AND item_id = 'parachute';
+    UPDATE OR IGNORE inventory_equipment SET slot = 'accessoire' WHERE slot IN ('tete', 'visage');
+    -- Ce qui n'a pas trouvé de place revient dans l'inventaire
+    INSERT INTO inventory_items (discord_id, item_id, quantity, added_at)
+        SELECT discord_id, item_id, 1, equipped_at FROM inventory_equipment WHERE slot IN ('tete', 'visage', 'torse', 'dos');
+    DELETE FROM inventory_equipment WHERE slot IN ('tete', 'visage', 'torse', 'dos');
 
     -- Historique de tous les mouvements
     CREATE TABLE IF NOT EXISTS inventory_history (
@@ -369,7 +389,11 @@ function staffClear({ discordId, staffId }) {
         const slots = getSlots(discordId).filter((s) => !s.item.document);
         for (const s of slots) db.prepare("DELETE FROM inventory_items WHERE id = ?").run(s.id);
         const worn = getWorn(discordId).map((w) => ({ item_id: w.item_id, quantity: 1, item: w.item }));
+        const bag = db.prepare("SELECT * FROM bag_items WHERE discord_id = ?").all(String(discordId))
+            .map((r) => ({ ...r, item: getItem(r.item_id) })).filter((r) => r.item);
+        worn.push(...bag);
         db.prepare("DELETE FROM inventory_equipment WHERE discord_id = ?").run(String(discordId));
+        db.prepare("DELETE FROM bag_items WHERE discord_id = ?").run(String(discordId));
         db.prepare("DELETE FROM dropped_items WHERE discord_id = ?").run(String(discordId));
         const removed = [...slots, ...worn];
         log(discordId, "staff_clear", "", removed.length, null, staffId);

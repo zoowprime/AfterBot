@@ -58,6 +58,8 @@ db.exec(`
 class PresenceError extends Error {}
 
 const clamp = (n) => Math.max(0, Math.min(100, n));
+// Chargé à la demande : equipment.js charge aussi ce fichier
+const needsRate = (id) => require("../inventory/equipment").needsRate(id);
 const deadlineOf = (p) => p.confirmed_at + PROMPT_MS + ANSWER_MS;
 
 function needsRow(id, now) {
@@ -72,7 +74,8 @@ function needsRow(id, now) {
 // Fait baisser faim et soif jusqu'à « at » (seulement appelé pendant une session)
 function settleNeeds(id, at) {
     const n = needsRow(id, at);
-    const elapsed = Math.max(0, at - n.updated_at);
+    // Sac de sport porté : faim et soif baissent plus vite (voir src/inventory/equipment.js)
+    const elapsed = Math.max(0, at - n.updated_at) * needsRate(id);
     const hunger = clamp(n.hunger - elapsed / HUNGER_MS_PER_POINT);
     const thirst = clamp(n.thirst - elapsed / THIRST_MS_PER_POINT);
     const empty = hunger <= 0 || thirst <= 0;
@@ -124,7 +127,9 @@ function stateOf(discordId, now = Date.now()) {
             thirst,
             low: hunger < LOW || thirst < LOW,
             weakened: Boolean(n.weakened_since),
-            weakenedSince: n.weakened_since || null
+            weakenedSince: n.weakened_since || null,
+            // Vitesse de baisse (1 = normal, plus avec un sac de sport porté)
+            rate: Math.round(needsRate(String(discordId)) * 100) / 100
         },
         rules: {
             promptMinutes: PROMPT_MS / 60_000,
@@ -229,5 +234,5 @@ function forget(discordId) {
 
 module.exports = {
     PROMPT_MS, ANSWER_MS, HUNGER_MS_PER_POINT, THIRST_MS_PER_POINT, LOW, REASONS,
-    PresenceError, isActive, stateOf, checkIn, checkOut, confirm, nourish, conditionOf, activeIds, sweep, forget
+    PresenceError, settle, isActive, stateOf, checkIn, checkOut, confirm, nourish, conditionOf, activeIds, sweep, forget
 };

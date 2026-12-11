@@ -138,11 +138,10 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Points de faim / soif rendus en le consommant
             hunger: s.item.use?.hunger || 0,
             thirst: s.item.use?.thirst || 0,
-            // Se porte sur la silhouette : l'emplacement (tête, visage, torse, dos)
+            // Se porte sur le personnage : l'emplacement (sac, gilet, parachute, accessoire)
             wearSlot: equipment.isWearable(s.item) ? s.item.wear.slot : null,
             wearSlotName: equipment.isWearable(s.item) ? equipment.slotName(s.item.wear.slot) : null,
-            bonusWeight: s.item.wear?.bonusWeight || 0,
-            bonusSlots: s.item.wear?.bonusSlots || 0,
+            bag: s.item.wear?.bag || null,
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
             image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),
@@ -150,7 +149,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
         maxWeight: data.maxWeight,
         slots: data.slots.length,
         maxSlots: data.maxSlots,
-        // Silhouette (homme ou femme selon la carte d'identité) et objets portés
+        // Personnage (homme ou femme selon la carte d'identité) et objets portés
         body: (() => {
             const body = equipment.bodyOf(discordId);
             return {
@@ -165,9 +164,35 @@ function panelInventory(discordId, { withImages = true } = {}) {
                         category: categoryOf(sl.item).name,
                         description: describe(sl.item),
                         unitWeight: sl.item.weight,
-                        bonusWeight: sl.item.wear?.bonusWeight || 0,
-                        bonusSlots: sl.item.wear?.bonusSlots || 0
+                        bag: sl.item.wear?.bag || null
                     } : null
+                }))
+            };
+        })(),
+        // Sac de sport porté : ses cases à lui (null sans sac)
+        bag: (() => {
+            const bag = equipment.bagOf(discordId);
+            if (!bag) return null;
+            return {
+                itemId: bag.item.id,
+                name: bag.item.name,
+                weight: bag.weight,
+                maxWeight: bag.maxWeight,
+                maxSlots: bag.maxSlots,
+                // Vider d'un coup dans le stockage : seulement si le joueur a une entreprise
+                hasCompany: Boolean(require("../company/company").membershipOf(discordId)),
+                items: bag.slots.map((s) => ({
+                    id: s.id,
+                    itemId: s.item_id,
+                    name: s.item.name,
+                    quantity: s.quantity,
+                    weight: inv.rowWeight(s.item_id, s.quantity),
+                    unitWeight: s.item.weight,
+                    icon: hasIcon(s.item_id) ? s.item_id : null,
+                    category: categoryOf(s.item).name,
+                    description: describe(s.item),
+                    cash: Boolean(s.item.cash),
+                    stackable: Boolean(s.item.stackable)
                 }))
             };
         })(),
@@ -456,6 +481,39 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
             fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
         });
         res.json({ ok: true, message: `Tu as retiré : ${result.item.name}. Il est dans ton inventaire.`, inventory: panelInventory(req.discordId) });
+    }));
+
+    /* ---------- Sac de sport : ranger, ressortir, tout vider dans le stockage ---------- */
+
+    app.post("/api/panel/inventory/bag/put", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = equipment.putInBag({
+            discordId: req.discordId,
+            slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire."),
+            quantity: quantityOf(req.body?.quantity)
+        });
+        res.json({ ok: true, message: `${qtyText(result.item, result.quantity)} rangé dans ton sac.`, inventory: panelInventory(req.discordId) });
+    }));
+
+    app.post("/api/panel/inventory/bag/take", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = equipment.takeFromBag({
+            discordId: req.discordId,
+            bagSlotId: idOf(req.body?.bagSlotId, "Objet introuvable dans ton sac."),
+            quantity: quantityOf(req.body?.quantity)
+        });
+        res.json({ ok: true, message: `${qtyText(result.item, result.quantity)} sorti du sac.`, inventory: panelInventory(req.discordId) });
+    }));
+
+    app.post("/api/panel/inventory/bag/empty", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const result = equipment.emptyBagToCompany({ discordId: req.discordId });
+        const list = result.items.map((r) => qtyText(r.item, r.quantity)).join(", ");
+        sendLog(client, {
+            title: "🎒 Sac vidé dans le stockage", memberId: req.discordId,
+            fields: [rpField(req.discordId), { name: "🏢 Entreprise", value: result.company.name, inline: true }, { name: "📦 Objets", value: list.slice(0, 1000), inline: false }]
+        });
+        res.json({ ok: true, message: `Ton sac est vidé dans le stockage de ${result.company.name}.`, inventory: panelInventory(req.discordId) });
     }));
 
     /* ---------- Montrer ses papiers (comme « Montrer » sur Discord) ---------- */
