@@ -62,14 +62,15 @@ const PACKS = [
     { id: "caisse_munitions", group: "Armurerie", cost: contentOf("caisse_munitions") }
 ];
 
-// Ce que l'entreprise peut facturer, avec le prix conseillé de départ ($ l'unité)
+// Ce que l'entreprise peut facturer, avec le prix conseillé de départ ($ l'unité).
+// Cet ordre est celui de la liste des factures : les lots d'abord.
 const PRICES = {
-    minerai_fer: 10, minerai_cuivre: 12, charbon: 8, fer_traite: 30, cuivre_traite: 35,
-    carcasse_pistolet: 550, carcasse_smg: 1100, carcasse_pompe: 1400, carcasse_fusil: 1850,
-    canon_court: 280, canon_lisse: 550, canon_long: 750, mecanisme_arme: 370, lunette: 850, douilles: 75, poudre: 55,
-    jeu_cles: 150, tournevis: 60, boulonnerie: 50, cric: 250, cle_choc: 300, pistolet_peinture: 220,
     kit_reparation: 280, kit_custom: 600, caisse_garage: 1100,
-    caisse_pistolet: 3500, caisse_smg: 4100, caisse_pompe: 4500, caisse_fusil: 6500, caisse_precision: 3700, caisse_munitions: 380
+    caisse_pistolet: 3500, caisse_smg: 4100, caisse_pompe: 4500, caisse_fusil: 6500, caisse_precision: 3700, caisse_munitions: 380, poudre: 55,
+    jeu_cles: 150, tournevis: 60, boulonnerie: 50, cric: 250, cle_choc: 300, pistolet_peinture: 220,
+    carcasse_pistolet: 550, carcasse_smg: 1100, carcasse_pompe: 1400, carcasse_fusil: 1850,
+    canon_court: 280, canon_lisse: 550, canon_long: 750, mecanisme_arme: 370, lunette: 850, douilles: 75,
+    minerai_fer: 10, minerai_cuivre: 12, charbon: 8, fer_traite: 30, cuivre_traite: 35
 };
 
 // Ordre d'affichage du stockage de l'atelier
