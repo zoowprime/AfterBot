@@ -131,7 +131,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Numéro de la case (0 = en haut à gauche), choisi par le joueur
             cell: s.cell,
             itemId: s.item_id,
-            name: s.item.name,
+            // Plusieurs téléphones sur soi : on reconnaît le sien
+            name: withImages && handsets.describeFor(discordId, s.item_id)?.own ? `Mon ${s.item.name}` : s.item.name,
             quantity: s.quantity,
             // poids de la case en grammes (même calcul que le bot)
             weight: inv.rowWeight(s.item_id, s.quantity),
