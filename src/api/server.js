@@ -30,6 +30,7 @@ const { registerMessagesRoutes } = require("../phone/messages");
 const { registerCallRoutes } = require("../phone/calls");
 const { registerMediaRoutes } = require("../phone/media");
 const { registerSnapRoutes } = require("../phone/snapmatic");
+const { registerPictureRoutes } = require("../phone/pictures");
 const { registerPanelRoutes } = require("./panelRoutes");
 const { createDirectory } = require("./panelAccess");
 const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
@@ -672,6 +673,8 @@ function createApiServer(client) {
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);
     registerSnapRoutes(app, tools);
+    // Photo de profil et Memoji (panel + téléphone)
+    registerPictureRoutes(app, { auth, panelAuth, handle });
     // Panel After Story (même connexion que le téléphone)
     registerPanelRoutes(app, { panelAuth, handle, client, directory });
     registerPanelStaffRoutes(app, { panelAuth, client, directory });
