@@ -41,6 +41,7 @@ const { registerPanelAtmRoutes } = require("./panelAtmRoutes");
 const { registerPanelHospitalRoutes } = require("./panelHospitalRoutes");
 const { registerPanelIllegalRoutes } = require("./panelIllegalRoutes");
 const { registerPanelFarmRoutes } = require("./panelFarmRoutes");
+const { registerPanelActionRoutes } = require("./panelActionRoutes");
 const { ensurePhone } = require("../phone/ensurePhone");
 const rpGate = require("./rpGate");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
@@ -684,6 +685,7 @@ function createApiServer(client) {
     registerPanelHospitalRoutes(app, { panelAuth, client });
     registerPanelIllegalRoutes(app, { panelAuth, client });
     registerPanelFarmRoutes(app, { panelAuth, client });
+    registerPanelActionRoutes(app, { panelAuth, client });
     registerPanelSessionRoutes(app, { panelAuth, client });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
