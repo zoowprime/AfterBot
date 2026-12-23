@@ -13,6 +13,7 @@
 //   GET  /api/panel/players?q=          joueurs à qui donner (whitelist + personnage)
 //   POST /api/panel/inventory/give      { slotId, quantity, toId }  (MP au receveur)
 //   POST /api/panel/inventory/drop      { slotId, quantity }        (récupérable 10 min)
+//   POST /api/panel/inventory/move      { slotId, to }              (changer de case, échange si occupée)
 //   POST /api/panel/inventory/use       { slotId }                  (nourriture, boissons…)
 //   POST /api/panel/inventory/recover   { dropId }
 //   POST /api/panel/inventory/show      { slotId, toId }            (papiers montrés, voir panelShows.js)
@@ -123,6 +124,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
     return {
         items: data.slots.map((s) => ({
             id: s.id,
+            // Numéro de la case (0 = en haut à gauche), choisi par le joueur
+            cell: s.cell,
             itemId: s.item_id,
             name: s.item.name,
             quantity: s.quantity,
@@ -186,6 +189,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
                 hasCompany: Boolean(require("../company/company").membershipOf(discordId)),
                 items: bag.slots.map((s) => ({
                     id: s.id,
+                    cell: s.cell,
                     itemId: s.item_id,
                     name: s.item.name,
                     quantity: s.quantity,
@@ -330,6 +334,8 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
     /* ---------- Actions sur l'inventaire (mêmes règles que /inventaire) ---------- */
 
     const actionLimiter = makeLimiter(40);
+    // Ranger ses cases va vite : limite à part, plus large
+    const moveLimiter = makeLimiter(150);
     const searchLimiter = makeLimiter(60);
     const rpField = (id) => {
         const c = inv.getCharacter(id);
@@ -345,6 +351,8 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         if (!Number.isInteger(n) || n < 1) throw new inv.InventoryError(message);
         return n;
     };
+    // Case visée par le joueur ; null = la première libre
+    const cellOf = (value) => (Number.isInteger(value) && value >= 0 ? value : null);
     const busy = (req) => {
         if (!actionLimiter(req.discordId)) throw new inv.InventoryError("Doucement : trop d'actions d'un coup. Attends une minute.");
         if (!inv.getCharacter(req.discordId)) throw new inv.InventoryError("Crée d'abord ton personnage.");
@@ -456,6 +464,24 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${gauges}${left}`, inventory: panelInventory(req.discordId) });
     }));
 
+    /* ---------- Ranger ses cases (inventaire et sac) ---------- */
+
+    const checkMove = (req) => {
+        if (!moveLimiter(req.discordId)) throw new inv.InventoryError("Doucement : trop d'objets déplacés d'un coup. Attends une minute.");
+    };
+
+    app.post("/api/panel/inventory/move", panelAuth, handle(async (req, res) => {
+        checkMove(req);
+        inv.move({ discordId: req.discordId, slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire."), to: cellOf(req.body?.to) });
+        res.json({ ok: true, inventory: panelInventory(req.discordId) });
+    }));
+
+    app.post("/api/panel/inventory/bag/move", panelAuth, handle(async (req, res) => {
+        checkMove(req);
+        equipment.moveInBag({ discordId: req.discordId, bagSlotId: idOf(req.body?.bagSlotId, "Objet introuvable dans ton sac."), to: cellOf(req.body?.to) });
+        res.json({ ok: true, inventory: panelInventory(req.discordId) });
+    }));
+
     /* ---------- Silhouette : porter / retirer un objet ---------- */
 
     app.post("/api/panel/inventory/equip", panelAuth, handle(async (req, res) => {
@@ -478,7 +504,7 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         busy(req);
         const slot = String(req.body?.slot || "");
         if (!equipment.SLOTS.some((s) => s.id === slot)) throw new inv.InventoryError("Emplacement inconnu.");
-        const result = equipment.unequip({ discordId: req.discordId, slot });
+        const result = equipment.unequip({ discordId: req.discordId, slot, to: cellOf(req.body?.to) });
         sendLog(client, {
             title: "🧍 Objet retiré", memberId: req.discordId,
             fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
@@ -493,7 +519,8 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const result = equipment.putInBag({
             discordId: req.discordId,
             slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire."),
-            quantity: quantityOf(req.body?.quantity)
+            quantity: quantityOf(req.body?.quantity),
+            to: cellOf(req.body?.to)
         });
         res.json({ ok: true, message: `${qtyText(result.item, result.quantity)} rangé dans ton sac.`, inventory: panelInventory(req.discordId) });
     }));
@@ -503,7 +530,8 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const result = equipment.takeFromBag({
             discordId: req.discordId,
             bagSlotId: idOf(req.body?.bagSlotId, "Objet introuvable dans ton sac."),
-            quantity: quantityOf(req.body?.quantity)
+            quantity: quantityOf(req.body?.quantity),
+            to: cellOf(req.body?.to)
         });
         res.json({ ok: true, message: `${qtyText(result.item, result.quantity)} sorti du sac.`, inventory: panelInventory(req.discordId) });
     }));

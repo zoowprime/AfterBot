@@ -12,6 +12,7 @@
 const { db, transaction } = require("../database/db");
 const bank = require("../economy/bank");
 const { getItem, ITEMS } = require("./catalogue");
+const cells = require("./cells");
 
 const MAX_SLOTS = 15;
 const MAX_WEIGHT = 8000;            // grammes
@@ -100,6 +101,7 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_invhist_owner ON inventory_history(discord_id, at DESC);
 `);
+cells.setup(); // place de chaque objet (colonne « cell »)
 
 // ---------- Outils ----------
 
@@ -141,7 +143,7 @@ function log(discordId, action, itemId, quantity, otherId = null, byId = null) {
 
 // ---------- Lecture ----------
 
-// Les cases du joueur, dans l'ordre d'arrivée. Chaque case : { id, item_id, quantity, item }
+// Les cases du joueur, dans l'ordre d'arrivée. Chaque case : { id, item_id, quantity, cell, item }
 function getSlots(discordId) {
     return db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? ORDER BY id")
         .all(String(discordId))
@@ -189,7 +191,8 @@ function countOf(discordId, itemId) {
 // ---------- Ajouter / retirer (sans transaction : à appeler dans une transaction) ----------
 
 // Ajoute un objet en vérifiant la place et le poids. who = « Tu » ou le nom du joueur (messages d'erreur)
-function addRaw(discordId, itemId, quantity, who = "Tu") {
+// cell : case voulue (facultatif ; sinon la première libre)
+function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     const item = requireItem(itemId);
     checkQuantity(quantity);
     const slots = getSlots(discordId);
@@ -218,11 +221,11 @@ function addRaw(discordId, itemId, quantity, who = "Tu") {
     if (stack) {
         db.prepare("UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?").run(quantity, stack.id);
     } else if (item.stackable) {
-        db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, ?, ?)")
-            .run(String(discordId), itemId, quantity, now);
+        db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, ?, ?, ?)")
+            .run(String(discordId), itemId, quantity, now, cells.freeCell("inventory_items", discordId, cell, maxSlots));
     } else {
-        const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, 1, ?)");
-        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now);
+        const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)");
+        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now, cells.freeCell("inventory_items", discordId, cell, maxSlots));
     }
 }
 
@@ -256,6 +259,16 @@ function removeByItem(discordId, itemId, quantity, message) {
 }
 
 // ---------- Actions des joueurs ----------
+
+// Range un objet dans une autre case (case occupée : les deux objets échangent leur place)
+function move({ discordId, slotId, to }) {
+    return transaction(() => {
+        const slot = getSlot(discordId, slotId);
+        if (!Number.isInteger(to) || to < 0 || to >= limitsOf(discordId).maxSlots) throw new InventoryError("Cette case n'existe pas.");
+        cells.moveRow("inventory_items", slot, to);
+        return { item: slot.item, cell: to };
+    });
+}
 
 function give({ fromId, toId, slotId, quantity }) {
     if (String(fromId) === String(toId)) throw new InventoryError("Tu ne peux pas te donner un objet à toi-même.");
@@ -424,8 +437,8 @@ function createCharacter({ discordId, firstName, lastName, nationality, sex, bir
         const now = Date.now();
         for (const doc of ["carte_identite", "permis"]) {
             if (!countOf(discordId, doc)) {
-                db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, 1, ?)")
-                    .run(String(discordId), doc, now);
+                db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)")
+                    .run(String(discordId), doc, now, cells.freeCell("inventory_items", discordId));
             }
         }
         // Le téléphone garde le même nom que le personnage
@@ -475,6 +488,7 @@ module.exports = {
     removeFromSlot,
     removeByItem,
     logHistory: log,
+    move,
     give,
     drop,
     getDrops,

@@ -245,6 +245,14 @@ test("panel : donner, jeter, utiliser, récupérer", async () => {
     assert.equal(inv.countOf("R1", "argent"), 100);
     assert.equal(r.body.inventory.cash, 200);
 
+    // Changer de case : la place demandée revient dans l'inventaire ; case ou objet impossible refusé
+    r = await post(c, "/api/panel/inventory/move", { slotId: slotOf("G1", "pain").id, to: 11 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.inventory.items.find((i) => i.itemId === "pain").cell, 11);
+    assert.equal((await post(c, "/api/panel/inventory/move", { slotId: slotOf("G1", "pain").id, to: 99 })).status, 400);
+    assert.equal((await post(c, "/api/panel/inventory/move", { slotId: slotOf("R1", "pain").id, to: 3 })).status, 400);
+    assert.equal((await post(c, "/api/panel/inventory/bag/move", { bagSlotId: 1, to: 0 })).status, 400, "pas de sac porté");
+
     // Papiers : ni donnés ni jetés ; soi-même et joueur sans personnage refusés
     const card = slotOf("G1", "carte_identite").id;
     assert.equal((await post(c, "/api/panel/inventory/give", { slotId: card, toId: "R1" })).status, 400);
