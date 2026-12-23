@@ -42,7 +42,9 @@ const { registerPanelHospitalRoutes } = require("./panelHospitalRoutes");
 const { registerPanelIllegalRoutes } = require("./panelIllegalRoutes");
 const { registerPanelFarmRoutes } = require("./panelFarmRoutes");
 const { registerPanelMetalRoutes } = require("./panelMetalRoutes");
+const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
+const handsets = require("../phone/handsets");
 const rpGate = require("./rpGate");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
@@ -117,6 +119,19 @@ function createApiServer(client) {
     const app = express();
     app.set("trust proxy", 1);
     app.disable("x-powered-by");
+    // Téléphone d'un autre joueur (volé, prêté) : les mêmes adresses, précédées de
+    // /api/p/<n° d'appareil>. auth vérifie que le joueur a bien cet appareil sur lui.
+    app.use((req, res, next) => {
+        const match = /^\/api\/p\/(\d{1,12})(\/.*)$/.exec(req.url);
+        if (match) {
+            req.handsetId = Number(match[1]);
+            req.url = `/api${match[2]}`;
+        }
+        next();
+    });
+    // Données du téléphone (fond d'écran perso, contacts avec photo) : plus lourdes
+    const stateJson = express.json({ limit: "4mb" });
+    app.use((req, res, next) => (req.path === "/api/phone/state" ? stateJson(req, res, next) : next()));
     // 512 ko : fiches AirDrop et photos de profil (les photos/vidéos passent par /api/media)
     app.use(express.json({ limit: "512kb" }));
     // Jamais de cache sur les réponses du serveur (sessions, soldes…)
@@ -165,6 +180,33 @@ function createApiServer(client) {
         req.player = player;
         // Verrou RP : téléphone fermé tant que le joueur n'est pas pointé en jeu
         if (!rpGate.allow(req, res, player.discord_id)) return;
+
+        // Téléphone d'un autre : tout se passe comme si son propriétaire l'utilisait
+        if (req.handsetId) {
+            try {
+                const opened = handsets.openStolen({ session, handsetId: req.handsetId });
+                req.stolen = opened.player.discord_id !== session.discord_id;
+                req.player = opened.player;
+                req.session = opened.session;
+                if (opened.first && req.stolen) {
+                    sendLog(client, {
+                        title: "📱 Téléphone d'un autre joueur ouvert", memberId: session.discord_id,
+                        fields: [{ name: "📱 Téléphone de", value: `${bank.fullName(opened.player)} (<@${opened.player.discord_id}>)`, inline: true }]
+                    });
+                }
+            } catch (error) {
+                if (error instanceof PhoneError) return res.status(error.status).json({ error: error.message, code: error.code });
+                console.error("❌ Ouverture d'un téléphone :", error);
+                return res.status(500).json({ error: "Erreur du serveur, réessayez." });
+            }
+            return next();
+        }
+
+        // Son propre téléphone : il doit l'avoir sur lui
+        handsets.ensureHandset(player.discord_id);
+        if (handsets.statusOf(player.discord_id) !== "held") {
+            return res.status(423).json({ error: "Tu n'as plus ton téléphone sur toi.", code: "phone_lost" });
+        }
         next();
     }
 
@@ -317,6 +359,7 @@ function createApiServer(client) {
 
     // Le téléphone a été remis à neuf pour ce joueur : on ne l'effacera plus
     app.post("/api/me/claim", auth, (req, res) => {
+        if (req.stolen) return res.json({ player: profileOut(req.player) });
         db.prepare("UPDATE players SET phone_claimed = 1 WHERE discord_id = ?").run(req.player.discord_id);
         res.json({ player: profileOut(bank.getPlayer(req.player.discord_id)) });
     });
@@ -670,6 +713,7 @@ function createApiServer(client) {
     registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOut });
     registerImperialCompanyRoutes(app, { auth, handle, txOut, notifyAccount });
     registerPhoneBankRoutes(app, { auth, handle, notifyAccount });
+    handsets.registerHandsetRoutes(app, tools);
     registerMessagesRoutes(app, tools);
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);

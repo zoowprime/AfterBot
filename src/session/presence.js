@@ -117,6 +117,8 @@ function stateOf(discordId, now = Date.now()) {
     const thirst = Math.round(n.thirst);
     return {
         active: Boolean(p),
+        // Son téléphone : "held" (sur lui), "lost" (volé, perdu…) ou null (pas encore de téléphone)
+        phone: require("../phone/handsets").statusOf(discordId),
         since: p ? p.since : null,
         // Heure de la prochaine question « Toujours en jeu ? » et heure limite pour y répondre
         promptAt: p ? p.confirmed_at + PROMPT_MS : null,

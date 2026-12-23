@@ -10,12 +10,17 @@
 
 const bank = require("../economy/bank");
 const inv = require("../inventory/inventory");
+const handsets = require("./handsets");
 const { sendLog } = require("../api/panelLog");
 
 // Renvoie le joueur (players) ou null s'il n'a pas encore de personnage
 function ensurePhone(client, discordId) {
     const existing = bank.getPlayer(discordId);
-    if (existing) return existing;
+    if (existing) {
+        // Joueur d'avant l'objet AfterPhone : il le reçoit dans son inventaire
+        handsets.ensureHandset(discordId);
+        return existing;
+    }
     const character = inv.getCharacter(discordId);
     if (!character) return null;
     const { player, created } = bank.createPlayer({
@@ -23,6 +28,7 @@ function ensurePhone(client, discordId) {
         firstName: character.first_name,
         lastName: character.last_name
     });
+    handsets.ensureHandset(discordId);
     if (created && client) {
         sendLog(client, {
             title: "📱 Nouveau téléphone",
