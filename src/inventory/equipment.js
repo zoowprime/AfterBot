@@ -17,6 +17,7 @@
 const { db, transaction } = require("../database/db");
 const inv = require("./inventory");
 const { getItem } = require("./catalogue");
+const cells = require("./cells");
 
 // Ordre d'affichage sur le panel (à gauche puis à droite du personnage)
 const SLOTS = [
@@ -75,8 +76,8 @@ function requireBag(discordId) {
     return bag;
 }
 
-// Ajoute dans le sac en vérifiant ses 6 cases et ses 20 kg
-function addToBag(discordId, itemId, quantity) {
+// Ajoute dans le sac en vérifiant ses 6 cases et ses 20 kg (cell : case voulue, facultatif)
+function addToBag(discordId, itemId, quantity, cell = null) {
     const bag = requireBag(discordId);
     const item = getItem(itemId);
     const stack = item.stackable ? bag.slots.find((s) => s.item_id === itemId) : null;
@@ -94,10 +95,11 @@ function addToBag(discordId, itemId, quantity) {
     if (stack) {
         db.prepare("UPDATE bag_items SET quantity = quantity + ? WHERE id = ?").run(quantity, stack.id);
     } else if (item.stackable) {
-        db.prepare("INSERT INTO bag_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, ?, ?)").run(String(discordId), itemId, quantity, now);
+        db.prepare("INSERT INTO bag_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, ?, ?, ?)")
+            .run(String(discordId), itemId, quantity, now, cells.freeCell("bag_items", discordId, cell, bag.maxSlots));
     } else {
-        const insert = db.prepare("INSERT INTO bag_items (discord_id, item_id, quantity, added_at) VALUES (?, ?, 1, ?)");
-        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now);
+        const insert = db.prepare("INSERT INTO bag_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)");
+        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now, cells.freeCell("bag_items", discordId, cell, bag.maxSlots));
     }
 }
 
@@ -114,8 +116,19 @@ function removeFromBag(row, quantity) {
     else db.prepare("UPDATE bag_items SET quantity = quantity - ? WHERE id = ?").run(quantity, row.id);
 }
 
-// Inventaire → sac
-function putInBag({ discordId, slotId, quantity = 1 }) {
+// Range un objet du sac dans une autre case du sac (occupée : échange)
+function moveInBag({ discordId, bagSlotId, to }) {
+    return transaction(() => {
+        const bag = requireBag(discordId);
+        const row = bagRow(discordId, bagSlotId);
+        if (!Number.isInteger(to) || to < 0 || to >= bag.maxSlots) throw new inv.InventoryError("Cette case n'existe pas.");
+        cells.moveRow("bag_items", row, to);
+        return { item: row.item, cell: to };
+    });
+}
+
+// Inventaire → sac (to : case du sac voulue, facultatif)
+function putInBag({ discordId, slotId, quantity = 1, to = null }) {
     settleNeeds(discordId);
     return transaction(() => {
         const slot = inv.getSlot(discordId, slotId);
@@ -123,21 +136,21 @@ function putInBag({ discordId, slotId, quantity = 1 }) {
         if (slot.item.wear?.bag) throw new inv.InventoryError("Un sac dans un sac ? Non.");
         const qty = slot.item.stackable ? quantity : 1;
         inv.removeFromSlot(slot, qty);
-        addToBag(discordId, slot.item_id, qty);
+        addToBag(discordId, slot.item_id, qty, to);
         inv.logHistory(discordId, "bag_in", slot.item_id, qty);
         return { item: slot.item, quantity: qty };
     });
 }
 
-// Sac → inventaire (limites de l'inventaire : 15 cases, 8 kg)
-function takeFromBag({ discordId, bagSlotId, quantity = 1 }) {
+// Sac → inventaire (limites de l'inventaire : 15 cases, 8 kg ; to : case voulue, facultatif)
+function takeFromBag({ discordId, bagSlotId, quantity = 1, to = null }) {
     settleNeeds(discordId);
     return transaction(() => {
         requireBag(discordId);
         const row = bagRow(discordId, bagSlotId);
         const qty = row.item.stackable ? quantity : 1;
         removeFromBag(row, qty);
-        inv.addRaw(discordId, row.item_id, qty);
+        inv.addRaw(discordId, row.item_id, qty, "Tu", to);
         inv.logHistory(discordId, "bag_out", row.item_id, qty);
         return { item: row.item, quantity: qty };
     });
@@ -173,9 +186,9 @@ function equip({ discordId, slotId }) {
         db.prepare("INSERT INTO inventory_equipment (discord_id, slot, item_id, equipped_at) VALUES (?, ?, ?, ?)")
             .run(String(discordId), place, slot.item_id, Date.now());
 
-        // L'ancien objet de cet emplacement revient dans l'inventaire
+        // L'ancien objet de cet emplacement revient dans l'inventaire, à la place du nouveau
         if (before) {
-            inv.addRaw(discordId, before.item_id, 1);
+            inv.addRaw(discordId, before.item_id, 1, "Tu", slot.cell);
             inv.logHistory(discordId, "unequip", before.item_id, 1);
         }
         inv.logHistory(discordId, "equip", slot.item_id, 1);
@@ -183,8 +196,8 @@ function equip({ discordId, slotId }) {
     });
 }
 
-// Enlève l'objet d'un emplacement et le remet dans l'inventaire
-function unequip({ discordId, slot }) {
+// Enlève l'objet d'un emplacement et le remet dans l'inventaire (to : case voulue, facultatif)
+function unequip({ discordId, slot, to = null }) {
     settleNeeds(discordId);
     return transaction(() => {
         const worn = inv.getWorn(discordId).find((w) => w.slot === String(slot));
@@ -193,7 +206,7 @@ function unequip({ discordId, slot }) {
             throw new inv.InventoryError(`Vide d'abord ton ${worn.item.name.toLowerCase()} : ressors les objets ou dépose tout dans le stockage de ton entreprise.`);
         }
         db.prepare("DELETE FROM inventory_equipment WHERE discord_id = ? AND slot = ?").run(String(discordId), worn.slot);
-        inv.addRaw(discordId, worn.item_id, 1);
+        inv.addRaw(discordId, worn.item_id, 1, "Tu", to);
         inv.logHistory(discordId, "unequip", worn.item_id, 1);
         return { item: worn.item, slot: worn.slot };
     });
@@ -214,6 +227,6 @@ function bodyOf(discordId) {
 
 module.exports = {
     SLOTS, slotName, isWearable, equip, unequip, bodyOf,
-    bagOf, needsRate, putInBag, takeFromBag, emptyBagToCompany,
+    bagOf, needsRate, moveInBag, putInBag, takeFromBag, emptyBagToCompany,
     BAG_RATE_EMPTY, BAG_RATE_FULL
 };
