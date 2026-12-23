@@ -1,5 +1,5 @@
 // =========================================
-// FERME — ventes : factures papier et caisse de la ferme
+// FERME ET MÉTALLURGIE — ventes : factures papier et caisse de l'entreprise
 // -----------------------------------------
 // Vente (choix de Lenzo) : le fermier sort la marchandise du stockage, la
 // donne à l'acheteur (inventaire → donner), puis lui fait une FACTURE :
@@ -11,6 +11,9 @@
 // Le patron reprend l'argent de la caisse sur son compte Buckme courant.
 // Prix : le vendeur écrit son prix ; le staff règle des PRIX CONSEILLÉS
 // provisoires (économie en cours), affichés au vendeur.
+// La métallurgie (src/metal/) utilise les mêmes factures et la même caisse ; en plus,
+// sa direction fixe SES prix (articles et caisses), pré-remplis dans ses factures.
+// (Les tables gardent leur nom « farm_ » d'origine.)
 // =========================================
 
 const { db, transaction } = require("../database/db");
@@ -19,6 +22,8 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { getItem } = require("../inventory/catalogue");
 const farm = require("./farm");
+const metal = require("../metal/metal");
+const metalRecipes = require("../metal/recipes");
 
 const { CompanyError } = company;
 const { formatMoney } = bank;
@@ -33,7 +38,20 @@ const PRODUCTS = {
     fumier: 10, oeuf: 1, lait: 3, laine: 12, cuir: 40, viande_volaille: 8, viande_porc: 10, viande_boeuf: 12, viande_mouton: 10
 };
 
+// Selon le secteur : qui peut vendre, quels produits, et ce qui s'affiche
+const SELLERS = {
+    [farm.SECTOR]: { products: PRODUCTS, trade: "Exploitation agricole", access: farm.requireFarmer },
+    [metal.SECTOR]: { products: metalRecipes.PRICES, trade: "Métallurgie", access: metal.requireWorker }
+};
+
 db.exec(`
+    -- Prix fixés par la direction d'une entreprise (sinon : prix conseillé du staff)
+    CREATE TABLE IF NOT EXISTS company_prices (
+        company_id INTEGER NOT NULL,
+        item_id    TEXT NOT NULL,
+        price      INTEGER NOT NULL,
+        PRIMARY KEY (company_id, item_id)
+    );
     CREATE TABLE IF NOT EXISTS farm_prices (
         item_id TEXT PRIMARY KEY,
         price   INTEGER NOT NULL
@@ -74,27 +92,68 @@ db.exec(`
 const STATUS_LABELS = { unpaid: "À payer", paid: "Payée", cancelled: "Annulée" };
 const METHOD_LABELS = { cash: "Liquide", buckme: "Buckme", pro: "Buckme Pro", imperial: "Buck Me Imperial" };
 
+// Membre de l'entreprise qui vend : { company, isBoss, isLead?, seller }
+function requireSeller(actorId, companyId) {
+    const seller = SELLERS[company.getCompany(companyId)?.sector || ""];
+    if (!seller) throw new CompanyError("Cette entreprise ne fait pas de factures ici.");
+    return { ...seller.access(actorId, companyId), seller };
+}
+
 /* ---------- Prix conseillés (staff) ---------- */
 
-function prices() {
+function prices(sector = farm.SECTOR) {
     const saved = new Map(db.prepare("SELECT * FROM farm_prices").all().map((r) => [r.item_id, r.price]));
-    return Object.entries(PRODUCTS).map(([itemId, def]) => ({
+    return Object.entries(SELLERS[sector].products).map(([itemId, def]) => ({
         itemId, name: getItem(itemId)?.name || itemId, emoji: getItem(itemId)?.emoji || "", price: saved.get(itemId) ?? def, default: def
     }));
 }
 
-function setPrices({ values }) {
+function setPrices({ values, sector = farm.SECTOR }) {
     const changed = [];
     return transaction(() => {
-        const now = new Map(prices().map((p) => [p.itemId, p]));
+        const now = new Map(prices(sector).map((p) => [p.itemId, p]));
         for (const [itemId, raw] of Object.entries(values || {})) {
-            if (!(itemId in PRODUCTS)) continue;
+            if (!now.has(itemId)) continue;
             const n = Number(raw);
             if (!Number.isInteger(n) || n < 1 || n > MAX_UNIT) throw new CompanyError(`Prix de ${now.get(itemId).name} : nombre entier entre 1 et ${MAX_UNIT} $.`);
             if (n === now.get(itemId).price) continue;
             db.prepare("INSERT INTO farm_prices (item_id, price) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET price = excluded.price").run(itemId, n);
             changed.push(`${now.get(itemId).name} : ${n} $`);
         }
+        return changed;
+    });
+}
+
+/* ---------- Prix de l'entreprise (direction de la métallurgie) ---------- */
+
+// Prix pré-remplis des factures : celui de l'entreprise, sinon le prix conseillé (advised)
+function companyPrices(c) {
+    const own = new Map(db.prepare("SELECT * FROM company_prices WHERE company_id = ?").all(c.id).map((r) => [r.item_id, r.price]));
+    return prices(c.sector).map((p) => ({ ...p, advised: p.price, price: own.get(p.itemId) ?? p.price, own: own.has(p.itemId) }));
+}
+
+// values : { objet: prix } ; prix vide (null) = revenir au prix conseillé
+function setCompanyPrices({ actorId, companyId, values }) {
+    const a = metal.requireLead(actorId, companyId);
+    const changed = [];
+    return transaction(() => {
+        const now = new Map(companyPrices(a.company).map((p) => [p.itemId, p]));
+        for (const [itemId, raw] of Object.entries(values || {})) {
+            const p = now.get(itemId);
+            if (!p) continue;
+            if (raw === null || raw === "") {
+                if (!p.own) continue;
+                db.prepare("DELETE FROM company_prices WHERE company_id = ? AND item_id = ?").run(a.company.id, itemId);
+                changed.push(`${p.name} : prix conseillé`);
+                continue;
+            }
+            const n = Number(raw);
+            if (!Number.isInteger(n) || n < 1 || n > MAX_UNIT) throw new CompanyError(`Prix de ${p.name} : nombre entier entre 1 et ${MAX_UNIT} $.`);
+            if (p.own ? n === p.price : n === p.advised) continue;
+            db.prepare("INSERT INTO company_prices (company_id, item_id, price) VALUES (?, ?, ?) ON CONFLICT(company_id, item_id) DO UPDATE SET price = excluded.price").run(a.company.id, itemId, n);
+            changed.push(`${p.name} : ${n} $`);
+        }
+        if (changed.length) company.log(a.company.id, "prices", { actorId, note: changed.join(", ").slice(0, 300) });
         return changed;
     });
 }
@@ -107,7 +166,7 @@ function balanceOf(companyId) {
 
 function moveRaw(companyId, delta, kind, label, actorId) {
     const now = balanceOf(companyId) + delta;
-    if (now < 0) throw new CompanyError(`La caisse de la ferme n'a que ${formatMoney(balanceOf(companyId))}.`);
+    if (now < 0) throw new CompanyError(`La caisse n'a que ${formatMoney(balanceOf(companyId))}.`);
     db.prepare(`INSERT INTO farm_funds (company_id, balance) VALUES (?, ?)
         ON CONFLICT(company_id) DO UPDATE SET balance = excluded.balance`).run(Number(companyId), now);
     db.prepare("INSERT INTO farm_ledger (company_id, kind, amount, label, actor_id, at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -121,7 +180,7 @@ function ledger(companyId, limit = 40) {
 
 // Le patron reprend de l'argent de la caisse sur son compte Buckme courant
 function payout({ actorId, companyId, amount }) {
-    const a = farm.requireFarmer(actorId, companyId);
+    const a = requireSeller(actorId, companyId);
     if (!a.isBoss) throw new CompanyError("Seul le patron peut reprendre l'argent de la caisse.");
     const n = Math.round(Number(amount) * 100);
     if (!Number.isInteger(n) || n < 100 || n > MAX_TOTAL * 100) throw new CompanyError(`Montant invalide (entre 1 $ et ${formatMoney(MAX_TOTAL * 100)}).`);
@@ -143,21 +202,21 @@ function invoiceView(r) {
     const c = company.getCompany(r.company_id);
     return {
         id: r.id, number: `F-${String(r.company_id).padStart(3, "0")}-${String(r.id).padStart(5, "0")}`,
-        companyId: r.company_id, company: c?.name || "Ferme", seller: company.nameOf(r.seller_id) || "", sellerId: r.seller_id,
+        companyId: r.company_id, company: c?.name || "Entreprise", trade: SELLERS[c?.sector]?.trade || "", seller: company.nameOf(r.seller_id) || "", sellerId: r.seller_id,
         buyer: company.nameOf(r.buyer_id) || "", buyerId: r.buyer_id,
         lines: JSON.parse(r.lines || "[]"), total: r.total, note: r.note, status: r.status, statusLabel: STATUS_LABELS[r.status] || r.status,
         method: r.method || null, methodLabel: r.method ? METHOD_LABELS[r.method] : null, createdAt: r.created_at, paidAt: r.paid_at || null
     };
 }
 
-function cleanLines(lines) {
+function cleanLines(lines, products) {
     const list = Array.isArray(lines) ? lines : [];
     if (!list.length) throw new CompanyError("Ajoute au moins un produit à la facture.");
     if (list.length > MAX_LINES) throw new CompanyError(`${MAX_LINES} lignes au plus par facture.`);
     const seen = new Set();
     return list.map((l) => {
         const itemId = String(l?.itemId || "");
-        if (!(itemId in PRODUCTS)) throw new CompanyError("Ce produit ne peut pas être facturé par une ferme.");
+        if (!Object.hasOwn(products, itemId)) throw new CompanyError("Cette entreprise ne vend pas ce produit.");
         if (seen.has(itemId)) throw new CompanyError("Chaque produit ne doit apparaître qu'une fois.");
         seen.add(itemId);
         const quantity = Number(l.quantity);
@@ -169,11 +228,11 @@ function cleanLines(lines) {
 }
 
 function create({ actorId, companyId, buyerId, lines, note = "" }) {
-    const a = farm.requireFarmer(actorId, companyId);
+    const a = requireSeller(actorId, companyId);
     const buyer = String(buyerId || "");
     if (!buyer || buyer === String(actorId)) throw new CompanyError("Choisis l'acheteur (pas toi-même).");
     if (!inv.getCharacter(buyer)) throw new CompanyError("Cet acheteur n'a pas de personnage.");
-    const clean = cleanLines(lines);
+    const clean = cleanLines(lines, a.seller.products);
     const totalDollars = clean.reduce((s, l) => s + l.quantity * l.price, 0);
     if (totalDollars > MAX_TOTAL) throw new CompanyError(`Une facture ne peut pas dépasser ${formatMoney(MAX_TOTAL * 100)}.`);
     return transaction(() => {
@@ -196,11 +255,11 @@ function create({ actorId, companyId, buyerId, lines, note = "" }) {
 }
 
 function cancel({ actorId, companyId, invoiceId }) {
-    const a = farm.requireFarmer(actorId, companyId);
+    const a = requireSeller(actorId, companyId);
     const r = db.prepare("SELECT * FROM farm_invoices WHERE id = ? AND company_id = ?").get(Number(invoiceId), a.company.id);
     if (!r) throw new CompanyError("Facture introuvable.");
     if (r.status !== "unpaid") throw new CompanyError("Cette facture n'est plus à payer.");
-    if (!a.isBoss && r.seller_id !== String(actorId)) throw new CompanyError("Seuls le vendeur et le patron peuvent annuler cette facture.");
+    if (!a.isBoss && !a.isLead && r.seller_id !== String(actorId)) throw new CompanyError("Seuls le vendeur et la direction peuvent annuler cette facture.");
     db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
     company.log(a.company.id, "invoice_cancel", { actorId, targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
     return invoiceView({ ...r, status: "cancelled" });
@@ -240,7 +299,7 @@ function pay({ discordId, invoiceId, method }) {
         if (!r) throw new CompanyError("Facture introuvable.");
         if (r.status !== "unpaid") throw new CompanyError(r.status === "paid" ? "Cette facture est déjà payée." : "Cette facture a été annulée.");
         const c = company.getCompany(r.company_id);
-        if (!c) throw new CompanyError("Cette ferme n'existe plus : la facture ne peut plus être payée.");
+        if (!c) throw new CompanyError("Cette entreprise n'existe plus : la facture ne peut plus être payée.");
         const m = String(method || "");
         if (m === "cash") {
             const have = inv.countOf(discordId, "argent");
@@ -265,16 +324,16 @@ function pay({ discordId, invoiceId, method }) {
 /* ---------- Côté ferme ---------- */
 
 function companyView(actorId, companyId) {
-    const a = farm.requireFarmer(actorId, companyId);
+    const a = requireSeller(actorId, companyId);
     const rows = db.prepare("SELECT * FROM farm_invoices WHERE company_id = ? ORDER BY id DESC LIMIT 40").all(a.company.id);
     return {
         balance: balanceOf(a.company.id),
         ledger: a.isBoss ? ledger(a.company.id) : [],
         invoices: rows.map(invoiceView),
-        prices: prices(),
+        prices: companyPrices(a.company),
         maxUnit: MAX_UNIT,
         maxTotal: MAX_TOTAL
     };
 }
 
-module.exports = { PAPER, PRODUCTS, prices, setPrices, balanceOf, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };
+module.exports = { PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };

@@ -6,6 +6,7 @@
 //   "hospital" : Hôpital (postes médicaux, licences, patients, pharmacie,
 //                bloc opératoire) : voir src/hospital/
 //   "farm"     : Ferme (compostage → engrais, cultures, élevage) : voir src/farm/
+//   "metallurgy" : Métallurgie (récolte, traitement, fonte, caisses) : voir src/metal/
 //   les autres : pour l'instant comme une entreprise classique (nom du
 //                secteur affiché partout) ; leurs outils viendront plus tard.
 // unique : une seule entreprise de ce secteur en ville (institutions).
@@ -57,6 +58,14 @@ const SECTORS = [
         icon: "leaf",
         description: "Fournisseur agricole : engrais, graines, fumier, cultures pour les fast-foods, élevage. Outils dans l'onglet « Ferme ».",
         activity: "Production agricole : engrais, graines, fruits et légumes."
+    },
+    {
+        id: "metallurgy",
+        name: "Métallurgie",
+        emoji: "🏭",
+        icon: "anvil",
+        description: "Récolte de minerai, traitement et fonte : pièces d'armes et outils de garage, vendus à l'unité ou en caisses. Outils dans l'onglet « Atelier ».",
+        activity: "Fonderie : pièces métalliques et outillage."
     },
     {
         id: "liquor",
