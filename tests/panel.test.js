@@ -107,7 +107,8 @@ test("panel : joueur sans personnage", async () => {
     assert.equal(me.account.unlocked, false);
     assert.equal(me.account.currentBalance, null);
     const bag = (await get(c, "/api/panel/inventory")).body;
-    assert.deepEqual([bag.items.length, bag.weight, bag.cash], [0, 0, 0]);
+    // Seulement son téléphone
+    assert.deepEqual([bag.items.map((i) => i.icon), bag.weight, bag.cash], [["afterphone"], 200, 0]);
 });
 
 test("panel : personnage, inventaire, entreprise, icônes", async () => {
@@ -127,10 +128,10 @@ test("panel : personnage, inventaire, entreprise, icônes", async () => {
     assert.equal(me.cash, 500);
 
     const bag = (await get(c, "/api/panel/inventory")).body;
-    assert.deepEqual(bag.items.map((i) => i.itemId), ["carte_identite", "permis", "pain", "argent"]);
+    assert.deepEqual(bag.items.map((i) => i.itemId.split(":")[0]), ["carte_identite", "permis", "pain", "argent", "afterphone"]);
     const pain = bag.items.find((i) => i.itemId === "pain");
     assert.deepEqual([pain.name, pain.quantity, pain.weight], ["Pain", 3, 750]);
-    assert.equal(bag.weight, 760);
+    assert.equal(bag.weight, 960);
     assert.equal(bag.maxWeight, inv.MAX_WEIGHT);
     assert.equal(bag.cash, 500);
 
@@ -326,7 +327,7 @@ test("staff : fiche joueur, inventaire staff, reset personnage", async () => {
 
     r = await post(mod, "/api/panel/staff/players/P2/inventory/clear", { motif: "wipe" });
     assert.equal(r.status, 200);
-    assert.deepEqual(inv.getSlots("P2").map((s) => s.item_id), ["carte_identite", "permis"]);
+    assert.deepEqual(inv.getSlots("P2").map((s) => s.item_id.split(":")[0]), ["carte_identite", "permis", "afterphone"]);
 
     r = await post(mod, "/api/panel/staff/players/P2/character/reset", { motif: "nouveau perso" });
     assert.equal(r.status, 200);

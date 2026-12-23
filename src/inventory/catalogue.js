@@ -100,6 +100,8 @@ const ITEMS = [
     { id: "chargeur", category: "munitions", name: "Chargeur", emoji: "🧱", weight: 250, stackable: true },
 
     // ---- Équipement ----
+    // Un appareil par joueur : l'objet réel s'appelle « afterphone:<n° d'appareil> » (src/phone/handsets.js)
+    { id: "afterphone", category: "equipement", name: "AfterPhone", emoji: "📱", weight: 200, stackable: false, description: "Un AfterPhone. Celui qui l'a sur lui peut l'ouvrir et s'en servir." },
     { id: "jumelles", category: "equipement", name: "Jumelles", emoji: "🔭", weight: 700, stackable: false },
     { id: "lampe_torche", category: "equipement", name: "Lampe de poche", emoji: "🔦", weight: 300, stackable: false },
     { id: "canne_peche", category: "equipement", name: "Canne à pêche", emoji: "🎣", weight: 1200, stackable: false },
@@ -224,8 +226,18 @@ const ITEMS = [
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));
 
+// Objets qui ont une identité : « afterphone:12 » = l'objet « afterphone » n° 12.
+// Tout l'inventaire garde cet id complet ; baseId donne l'objet du catalogue (icône).
+const VARIANTS = new Map();
+const setVariant = (base, describe) => VARIANTS.set(base, describe);
+const baseId = (id) => String(id).split(":")[0];
+
 function getItem(id) {
-    return BY_ID.get(String(id)) || null;
+    const [base, number] = String(id).split(":");
+    const item = BY_ID.get(base) || null;
+    if (number === undefined) return item;
+    const variant = VARIANTS.get(base);
+    return item && variant && /^\d+$/.test(number) ? { ...item, ...variant(number), id: String(id) } : null;
 }
 
 // Catégorie d'un objet (« Autres » si elle n'est pas dans CATEGORIES)
@@ -234,4 +246,4 @@ function categoryOf(item) {
     return CATEGORIES.find((c) => c.id === item.category) || OTHER;
 }
 
-module.exports = { ITEMS, CATEGORIES, getItem, categoryOf };
+module.exports = { ITEMS, CATEGORIES, getItem, baseId, setVariant, categoryOf };

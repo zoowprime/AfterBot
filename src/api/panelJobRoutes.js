@@ -26,12 +26,14 @@ const company = require("../company/company");
 const jobs = require("../company/jobs");
 const licences = require("../hospital/licences");
 const inv = require("../inventory/inventory");
-const { getItem } = require("../inventory/catalogue");
+const { getItem, baseId } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
 const { sendDm, sendLog } = require("./panelLog");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
+// Id de l'icône (sans le numéro : « afterphone:12 » => « afterphone »), null sans icône
+const iconOf = (itemId) => (hasIcon(baseId(itemId)) ? baseId(itemId) : null);
 const GOLD = 0xC9A45C;
 const validId = (id) => /^[A-Za-z0-9_]{1,32}$/.test(String(id));
 
@@ -107,7 +109,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
                 maxWeight: stock.maxWeight,
                 slots: stock.slots.map((row) => ({
                     id: row.id, itemId: row.item_id, name: row.item.name, quantity: row.quantity, cash: Boolean(row.item.cash),
-                    stackable: Boolean(row.item.stackable), weight: inv.rowWeight(row.item_id, row.quantity), icon: hasIcon(row.item_id) ? row.item_id : null
+                    stackable: Boolean(row.item.stackable), weight: inv.rowWeight(row.item_id, row.quantity), icon: iconOf(row.item_id)
                 }))
             },
             logs: company.getLogs(c.id, 30).map((l) => ({

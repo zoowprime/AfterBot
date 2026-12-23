@@ -32,7 +32,9 @@ const NOT_IN_SESSION = {
     code: "not_in_session"
 };
 
-const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0];
+const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0]
+    // Téléphone d'un autre joueur : /api/p/<n° d'appareil>/… (voir server.js)
+    .replace(/^\/api\/p\/\d+\//, "/api/");
 const isOpen = (path) => OPEN.some((p) => path === p || path.startsWith(`${p}/`));
 
 // true si la requête peut passer ; sinon répond 423 et renvoie false

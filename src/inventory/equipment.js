@@ -112,6 +112,7 @@ function bagRow(discordId, bagSlotId) {
 function removeFromBag(row, quantity) {
     if (!Number.isSafeInteger(quantity) || quantity <= 0) throw new inv.InventoryError("Quantité invalide.");
     if (quantity > row.quantity) throw new inv.InventoryError(`Il n'y a que ${inv.formatCount(row.quantity)} ${row.item.name} dans ton sac.`);
+    inv.phoneMoved(row.item_id);
     if (quantity === row.quantity) db.prepare("DELETE FROM bag_items WHERE id = ?").run(row.id);
     else db.prepare("UPDATE bag_items SET quantity = quantity - ? WHERE id = ?").run(quantity, row.id);
 }
@@ -163,6 +164,7 @@ function emptyBagToCompany({ discordId }) {
     return transaction(() => {
         const out = company.depositMany({ discordId, rows: requireBag(discordId).slots, source: "bag" });
         db.prepare("DELETE FROM bag_items WHERE discord_id = ?").run(String(discordId));
+        for (const r of out.items) inv.phoneMoved(r.item_id);
         return out;
     });
 }

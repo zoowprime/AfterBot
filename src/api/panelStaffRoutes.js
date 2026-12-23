@@ -61,7 +61,7 @@ const licences = require("../hospital/licences");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
 const supply = require("../illegal/supply");
-const { ITEMS, getItem, categoryOf } = require("../inventory/catalogue");
+const { ITEMS, getItem, baseId, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
 const ui = require("../utils/embeds");
@@ -77,6 +77,8 @@ const metal = require("../metal/metal");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
+// Id de l'icône (sans le numéro : « afterphone:12 » => « afterphone »), null sans icône
+const iconOf = (itemId) => (hasIcon(baseId(itemId)) ? baseId(itemId) : null);
 const spaced = (n) => String(n).match(/.{1,2}/g).join(" ");
 const money = (cents) => bank.formatMoney(cents);
 
@@ -291,7 +293,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 stackable: Boolean(i.stackable),
                 cash: Boolean(i.cash),
                 weight: i.weight || 0,
-                icon: hasIcon(i.id) ? i.id : null
+                icon: iconOf(i.id)
             }))
         });
     });
@@ -643,7 +645,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                     quantity: row.quantity,
                     cash: Boolean(row.item.cash),
                     weight: inv.rowWeight(row.item_id, row.quantity),
-                    icon: hasIcon(row.item_id) ? row.item_id : null
+                    icon: iconOf(row.item_id)
                 }))
             },
             logs: await Promise.all(logs.map(async (l) => ({
