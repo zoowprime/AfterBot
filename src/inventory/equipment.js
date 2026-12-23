@@ -157,6 +157,20 @@ function takeFromBag({ discordId, bagSlotId, quantity = 1, to = null }) {
     });
 }
 
+// Sac d'un joueur fouillé → inventaire de celui qui fouille (accord vérifié dans src/actions/frisk.js)
+function takeFromBagOf({ fromId, toId, bagSlotId, quantity }) {
+    settleNeeds(fromId);
+    return transaction(() => {
+        const row = bagRow(fromId, bagSlotId);
+        const qty = row.item.stackable ? quantity : 1;
+        removeFromBag(row, qty);
+        inv.addRaw(toId, row.item_id, qty);
+        inv.logHistory(fromId, "frisk_out", row.item_id, qty, toId);
+        inv.logHistory(toId, "frisk_in", row.item_id, qty, fromId);
+        return { item: row.item, quantity: qty };
+    });
+}
+
 // Tout le sac → stockage de son entreprise (src/company/company.js)
 function emptyBagToCompany({ discordId }) {
     settleNeeds(discordId);
@@ -229,6 +243,6 @@ function bodyOf(discordId) {
 
 module.exports = {
     SLOTS, slotName, isWearable, equip, unequip, bodyOf,
-    bagOf, needsRate, moveInBag, putInBag, takeFromBag, emptyBagToCompany,
+    bagOf, needsRate, moveInBag, putInBag, takeFromBag, takeFromBagOf, emptyBagToCompany,
     BAG_RATE_EMPTY, BAG_RATE_FULL
 };

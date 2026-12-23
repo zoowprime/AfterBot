@@ -278,19 +278,33 @@ function move({ discordId, slotId, to }) {
     });
 }
 
+// Passe un objet d'un joueur à un autre (sans transaction). who : « Tu » si c'est celui qui
+// reçoit qui agit (fouille), sinon son nom ; actions : lignes d'historique [qui perd, qui reçoit]
+function transferRaw({ fromId, toId, slotId, quantity, who, actions }) {
+    const slot = getSlot(fromId, slotId);
+    const qty = slot.item.stackable ? quantity : 1;
+    removeFromSlot(slot, qty);
+    addRaw(toId, slot.item_id, qty, who);
+    log(fromId, actions[0], slot.item_id, qty, toId);
+    log(toId, actions[1], slot.item_id, qty, fromId);
+    return { item: slot.item, quantity: qty };
+}
+
 function give({ fromId, toId, slotId, quantity }) {
     if (String(fromId) === String(toId)) throw new InventoryError("Tu ne peux pas te donner un objet à toi-même.");
     const receiver = getCharacter(toId);
     if (!receiver) throw new InventoryError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
     return transaction(() => {
-        const slot = getSlot(fromId, slotId);
-        if (slot.item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
-        const qty = slot.item.stackable ? quantity : 1;
-        removeFromSlot(slot, qty);
-        addRaw(toId, slot.item_id, qty, fullName(receiver));
-        log(fromId, "give_out", slot.item_id, qty, toId);
-        log(toId, "give_in", slot.item_id, qty, fromId);
-        return { item: slot.item, quantity: qty, receiver };
+        if (getSlot(fromId, slotId).item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
+        return { ...transferRaw({ fromId, toId, slotId, quantity, who: fullName(receiver), actions: ["give_out", "give_in"] }), receiver };
+    });
+}
+
+// Prendre un objet à un joueur fouillé (l'accord et la durée sont vérifiés dans src/actions/frisk.js)
+function takeFrom({ fromId, toId, slotId, quantity }) {
+    return transaction(() => {
+        if (getSlot(fromId, slotId).item.document) throw new InventoryError("Ses papiers se regardent mais ne se prennent pas.");
+        return transferRaw({ fromId, toId, slotId, quantity, who: "Tu", actions: ["frisk_out", "frisk_in"] });
     });
 }
 
@@ -534,6 +548,7 @@ module.exports = {
     logHistory: log,
     move,
     give,
+    takeFrom,
     drop,
     getDrops,
     cleanupDrops,

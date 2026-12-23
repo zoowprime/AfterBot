@@ -24,6 +24,8 @@
 //   GET  /api/panel/hospital/:companyId/patients/:fileId/surgery         types d'opération + mon opération en cours
 //   POST /api/panel/hospital/:companyId/patients/:fileId/surgery/start   { operation } → paramètres du mini-jeu
 //   POST /api/panel/hospital/:companyId/surgery/:surgeryId/:op           finish { incision, intervention, suture } | abandon
+//                                                                        | invite { playerIds } | live { step, stage, t, events, done }
+//   GET  /api/panel/hospital/:companyId/theatre                          Actions → Bloc opératoire : patients, types d'opération
 //   GET  /api/panel/care                             mes factures médicales et ordonnances (patient)
 //   POST /api/panel/care/bills/:id/pay               payer depuis mon compte Buckme
 //   GET  /api/panel/health?q=                        Département de la Santé (agents du gouvernement) : recherche + licences
@@ -40,6 +42,7 @@ const finance = require("../hospital/finance");
 const lab = require("../hospital/lab");
 const presence = require("../session/presence");
 const surgery = require("../hospital/surgery");
+const theatre = require("../actions/theatre");
 const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
@@ -361,6 +364,27 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
 
     /* ---------- Bloc opératoire (mini-jeu de chirurgie) ---------- */
 
+    // Vue d'ensemble pour Actions → Bloc opératoire : qui peut être opéré, et pourquoi pas sinon
+    app.get("/api/panel/hospital/:companyId/theatre", panelAuth, handle(async (req, res) => {
+        const companyId = Number(req.params.companyId);
+        const a = hospital.requireAccess(req.discordId, companyId);
+        if (!a.can.medical) throw new company.CompanyError("Seul un médecin licencié opère.");
+        res.json({
+            options: surgery.options(),
+            maxGuests: theatre.MAX_GUESTS,
+            patients: listOut(req.discordId, companyId).open.map((f) => {
+                const row = patients.getRow(f.id);
+                return {
+                    fileId: f.id, patientId: f.patientId, name: f.name, state: f.state, stateLabel: f.stateLabel, diagnosis: f.diagnosis?.name || null,
+                    anesthetized: patients.json(row.given).anesthesiant > 0,
+                    operated: Boolean(patients.json(row.acts).surgery),
+                    inGame: presence.isActive(f.patientId),
+                    current: surgery.current(req.discordId, f.id)
+                };
+            })
+        });
+    }));
+
     app.get("/api/panel/hospital/:companyId/patients/:fileId/surgery", panelAuth, handle(async (req, res) => {
         hospital.requireAccess(req.discordId, Number(req.params.companyId));
         res.json({ options: surgery.options(), current: surgery.current(req.discordId, Number(req.params.fileId)) });
@@ -375,14 +399,21 @@ function registerPanelHospitalRoutes(app, { panelAuth, client }) {
         const companyId = Number(req.params.companyId);
         const args = { actorId: req.discordId, companyId, surgeryId: Number(req.params.surgeryId) };
         if (req.params.op === "abandon") {
-            surgery.abandon(args);
+            if (surgery.abandon(args)) theatre.end(args.surgeryId, null);
             return res.json({ ok: true, message: "Opération interrompue." });
+        }
+        // Spectateurs : inviter, envoyer ses gestes (src/actions/theatre.js)
+        if (req.params.op === "invite") return res.json({ ok: true, ...theatre.invite({ ...args, playerIds: req.body?.playerIds }) });
+        if (req.params.op === "live") {
+            const { step, stage, t, events, done } = req.body || {};
+            return res.json({ ok: true, ...theatre.push({ ...args, step, stage, t, events, done }) });
         }
         if (req.params.op !== "finish") throw new company.CompanyError("Action inconnue.");
         const b = req.body || {};
         const out = surgery.finish({ ...args, incision: b.incision, intervention: b.intervention, suture: b.suture });
         if (out.died) announceDeaths([out.file], "Ton personnage n'a pas survécu à l'opération.");
         const { file, ...result } = out;
+        theatre.end(args.surgeryId, result);
         res.json({ ok: true, message: `${out.operation} : ${out.statusLabel.toLowerCase()} (${out.score}/100).`, result, file: fileDetail(file) });
     }));
 
