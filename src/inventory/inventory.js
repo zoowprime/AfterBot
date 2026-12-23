@@ -445,6 +445,8 @@ function resetCharacterRaw({ discordId, staffId }) {
     // Tous les papiers partent avec le personnage (identité, permis, licences médicales)
     const docs = ITEMS.filter((i) => i.document).map((i) => i.id);
     db.prepare(`DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN (${docs.map(() => "?").join(", ")})`).run(String(discordId), ...docs);
+    // Son Memoji et sa photo de profil aussi
+    require("../phone/pictures").removePictures(discordId);
     log(discordId, "character_reset", "", 0, null, staffId);
     return character;
 }

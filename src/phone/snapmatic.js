@@ -15,6 +15,7 @@ const { db, transaction } = require("../database/db");
 const { emit, emitAll } = require("../api/live");
 const { PhoneError, cleanText } = require("./common");
 const { ownMedia, deleteMedia } = require("./media");
+const { pictureUrl } = require("./pictures");
 const npc = require("./npc");
 
 const DAY = 24 * 3600_000;
@@ -332,6 +333,16 @@ const requireUser = (id) => {
 const playerOf = (userId) => q.user.get(userId)?.discord_id || null;
 const isNpc = (userId) => Boolean(q.user.get(userId)?.npc);
 
+// Notification « de » quelqu'un, avec sa photo : celle de Snapmatic, sinon son image de profil
+function notice(user, body, title = user.username) {
+    return {
+        title,
+        body,
+        avatar: user.avatar ? `/api/snap/avatar/${user.id}?v=${user.avatar_at}` : user.discord_id ? pictureUrl(user.discord_id) : null,
+        avatarCfg: user.avatar_cfg ? JSON.parse(user.avatar_cfg) : undefined
+    };
+}
+
 // Prévient tout le monde que le réseau a changé, et notifie une personne
 function changed(notifyUserId = null, notification = null, exceptPlayer = null) {
     emitAll("snap", {}, exceptPlayer);
@@ -391,7 +402,7 @@ function toggleFollow(player, userId) {
     const del = db.prepare("DELETE FROM snap_follows WHERE follower_id = ? AND followee_id = ?").run(me.id, target.id);
     if (!del.changes) {
         db.prepare("INSERT INTO snap_follows (follower_id, followee_id, at) VALUES (?, ?, ?)").run(me.id, target.id, Date.now());
-        changed(target.id, { title: me.username, body: "A commencé à vous suivre" });
+        changed(target.id, notice(me, "A commencé à vous suivre"));
     } else changed();
 }
 
@@ -435,7 +446,7 @@ function likePost(userId, postId, on) {
     if (on && !has) {
         db.prepare("INSERT INTO snap_post_likes (post_id, user_id) VALUES (?, ?)").run(post.id, userId);
         if (post.author_id !== userId) {
-            return changed(post.author_id, { title: q.user.get(userId).username, body: "A aimé votre publication" });
+            return changed(post.author_id, notice(q.user.get(userId), "A aimé votre publication"));
         }
     }
     if (!on && has) db.prepare("DELETE FROM snap_post_likes WHERE post_id = ? AND user_id = ?").run(post.id, userId);
@@ -456,7 +467,7 @@ function addComment(userId, postId, text) {
     db.prepare("INSERT INTO snap_comments (post_id, author_id, text, created_at) VALUES (?, ?, ?, ?)")
         .run(post.id, userId, clean, Date.now());
     if (post.author_id !== userId) {
-        changed(post.author_id, { title: q.user.get(userId).username, body: `A commenté : ${clean.slice(0, 80)}` });
+        changed(post.author_id, notice(q.user.get(userId), `A commenté : ${clean.slice(0, 80)}`));
     } else changed();
 }
 
@@ -510,7 +521,7 @@ function likeStory(player, storyId) {
     const del = db.prepare("DELETE FROM snap_story_likes WHERE story_id = ? AND user_id = ?").run(story.id, me.id);
     if (!del.changes) {
         db.prepare("INSERT INTO snap_story_likes (story_id, user_id) VALUES (?, ?)").run(story.id, me.id);
-        if (story.author_id !== me.id) return changedFor([story.author_id, me.id], { title: me.username, body: "A aimé votre story" }, me.id);
+        if (story.author_id !== me.id) return changedFor([story.author_id, me.id], notice(me, "A aimé votre story"), me.id);
     }
     changedFor([story.author_id, me.id]);
 }
@@ -544,7 +555,7 @@ function sendSnap(player, body) {
             if (isNpc(to)) schedule(to, "open_snap", String(id), "", 30_000 + Math.random() * 5 * 60_000);
         }
     });
-    changedFor([me.id, ...toIds], { title: me.username, body: "Vous a envoyé un instantané" }, me.id);
+    changedFor([me.id, ...toIds], notice(me, "Vous a envoyé un instantané"), me.id);
 }
 
 function openSnap(userId, snapId) {
@@ -620,7 +631,7 @@ function postMessage(authorId, chat, { text = "", m = null, extra = null }) {
     db.prepare("UPDATE snap_chat_members SET last_read = ? WHERE chat_id = ? AND user_id = ?").run(id, chat.id, authorId);
     const author = q.user.get(authorId);
     const body = text ? text.slice(0, 120) : m ? "Photo ou vidéo" : extra?.postRef ? "A partagé une publication" : "A répondu à votre story";
-    changedFor(chatMemberIds(chat.id), { title: chat.type === "group" ? chat.name : author.username, body: chat.type === "group" ? `${author.username} : ${body}` : body }, authorId);
+    changedFor(chatMemberIds(chat.id), chat.type === "group" ? notice(author, `${author.username} : ${body}`, chat.name) : notice(author, body), authorId);
 
     // Un PNJ répond parfois (au plus une fois toutes les 30 min par discussion)
     if (!isNpc(authorId)) {
@@ -723,7 +734,7 @@ function runNpcActions() {
             if (a.kind === "comment") addComment(a.npc_id, a.target, a.text);
             if (a.kind === "follow" && q.user.get(a.target)) {
                 const res = db.prepare("INSERT OR IGNORE INTO snap_follows (follower_id, followee_id, at) VALUES (?, ?, ?)").run(a.npc_id, a.target, Date.now());
-                if (res.changes) changed(a.target, { title: q.user.get(a.npc_id).username, body: "A commencé à vous suivre" });
+                if (res.changes) changed(a.target, notice(q.user.get(a.npc_id), "A commencé à vous suivre"));
             }
             if (a.kind === "open_snap") openSnap(a.npc_id, a.target);
             if (a.kind === "reply") {

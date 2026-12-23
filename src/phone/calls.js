@@ -15,6 +15,7 @@ const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const { emit, isOnline } = require("../api/live");
 const { PhoneError, playerByNumber, cleanText } = require("./common");
+const { pictureUrl } = require("./pictures");
 
 const RING_MS = 35_000;
 const MAX_CALL_MS = 3 * 3600_000;
@@ -81,7 +82,7 @@ function finish(call, reason, byId) {
     const data = { kind: "ended", callId: call.id, reason: call.answeredAt ? "ended" : reason };
     emit([call.from.discord_id, call.to.discord_id].filter((id) => id !== byId), "call", data);
     if (status === "missed") {
-        emit(call.to.discord_id, "call", { kind: "missed", callId: call.id, from: call.from.phone_number });
+        emit(call.to.discord_id, "call", { kind: "missed", callId: call.id, from: call.from.phone_number, avatar: pictureUrl(call.from.discord_id) });
     }
 }
 
@@ -95,13 +96,13 @@ function startCall(me, number) {
     if (!isOnline(to.discord_id) || busy(to.discord_id)) {
         const reason = busy(to.discord_id) ? "busy" : "unavailable";
         logCall(call, "missed");
-        emit(to.discord_id, "call", { kind: "missed", callId: call.id, from: me.phone_number });
-        return { status: reason };
+        emit(to.discord_id, "call", { kind: "missed", callId: call.id, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
+        return { status: reason, avatar: pictureUrl(to.discord_id) };
     }
     calls.set(call.id, call);
     call.timer = setTimeout(() => finish(call, "missed"), RING_MS);
-    emit(to.discord_id, "call", { kind: "incoming", callId: call.id, from: me.phone_number });
-    return { status: "ringing", callId: call.id };
+    emit(to.discord_id, "call", { kind: "incoming", callId: call.id, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
+    return { status: "ringing", callId: call.id, avatar: pictureUrl(to.discord_id) };
 }
 
 function requireCall(me, id) {
@@ -143,7 +144,7 @@ function signal(me, id, payload) {
 // Appel qui sonne pour moi (si le téléphone vient de se rouvrir)
 function ringingFor(me) {
     const call = [...calls.values()].find((c) => c.to.discord_id === me.discord_id && c.state === "ringing");
-    return call ? { callId: call.id, from: call.from.phone_number } : null;
+    return call ? { callId: call.id, from: call.from.phone_number, avatar: pictureUrl(call.from.discord_id) } : null;
 }
 
 function recents(me) {
@@ -159,6 +160,7 @@ function recents(me) {
             return {
                 id: String(l.id),
                 number: out ? l.callee_number : l.caller_number,
+                picture: pictureUrl(out ? l.callee_id : l.caller_id),
                 direction: out ? "out" : l.status === "answered" ? "in" : "missed",
                 duration: l.duration,
                 at: l.at
@@ -191,7 +193,7 @@ function airdropSend(me, number, card) {
     if (pending >= 30) throw new PhoneError("Ce joueur a trop de fiches en attente.");
     db.prepare("INSERT INTO airdrops (from_id, to_id, card, at) VALUES (?, ?, ?, ?)")
         .run(me.discord_id, to.discord_id, JSON.stringify(clean), Date.now());
-    emit(to.discord_id, "airdrop", { fromName: bank.fullName(me) });
+    emit(to.discord_id, "airdrop", { fromName: bank.fullName(me), avatar: pictureUrl(me.discord_id) });
 }
 
 function airdropInbox(me) {

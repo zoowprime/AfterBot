@@ -38,6 +38,7 @@ const { ensurePhone } = require("../phone/ensurePhone");
 const licences = require("../hospital/licences");
 const { renderLicence } = require("../hospital/render");
 const presence = require("../session/presence");
+const { memojiUrl } = require("../phone/pictures");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const DOCUMENTS = ["carte_identite", "permis", "licence_medecin", "autorisation_infirmier"];
@@ -87,6 +88,8 @@ function panelMe(discordId, player, grade = null) {
     return {
         // null = pas encore de personnage (création dans le panel ou /personnage)
         character: characterOut(inv.getCharacter(discordId)),
+        // Adresse de son Memoji (petit rond de l'accueil), null s'il n'en a pas créé
+        memoji: memojiUrl(discordId),
         // null = pas encore de téléphone (/telephone sur Discord)
         phone: player ? player.phone_number : null,
         // Compte Buckme : null sans téléphone ; soldes seulement si le banquier l'a ouvert

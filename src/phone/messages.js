@@ -8,6 +8,7 @@
 const { db, transaction } = require("../database/db");
 const { emit } = require("../api/live");
 const { PhoneError, normalizeNumber, playerByNumber, cleanText } = require("./common");
+const { pictureUrl } = require("./pictures");
 
 const TEXT_MAX = 2000;
 const NAME_MAX = 40;
@@ -95,6 +96,8 @@ function chatOut(chat, me) {
         number: chat.type === "direct" ? others[0].phone_number : undefined,
         name: chat.type === "group" ? chat.name : undefined,
         members: chat.type === "group" ? others.map((m) => m.phone_number) : undefined,
+        // Photo de profil ou Memoji des autres membres : { "555-1234": "/api/pictures/…" }
+        pictures: Object.fromEntries(others.map((m) => [m.phone_number, pictureUrl(m.discord_id)]).filter(([, url]) => url)),
         createdBy: chat.created_by ? numberOf(chat.created_by) : "",
         messages: q.messages.all(chat.id, since).map((m) => ({
             id: String(m.id),
@@ -179,7 +182,7 @@ function createGroup(me, name, numbers) {
         addSystem(id, { action: "create", actor: me.phone_number });
         return q.chat.get(id);
     });
-    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number });
+    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
     return chat;
 }
 
@@ -197,6 +200,7 @@ function send(me, chatId, text) {
     broadcast(chat.id, {
         kind: "message",
         from: me.phone_number,
+        avatar: pictureUrl(me.discord_id),
         text: body.slice(0, 140),
         group: chat.type === "group" ? chat.name : null
     });
@@ -242,7 +246,7 @@ function addMembers(me, chatId, numbers) {
             addSystem(chat.id, { action: "add", actor: me.phone_number, target: p.phone_number });
         }
     });
-    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number });
+    broadcast(chat.id, { kind: "group_added", group: chat.name, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
     return chat;
 }
 
