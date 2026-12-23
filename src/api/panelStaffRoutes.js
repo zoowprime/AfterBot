@@ -61,7 +61,7 @@ const licences = require("../hospital/licences");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
 const supply = require("../illegal/supply");
-const { ITEMS, getItem, baseId, categoryOf } = require("../inventory/catalogue");
+const { ITEMS, GROUPS, getItem, baseId, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
 const ui = require("../utils/embeds");
@@ -286,10 +286,17 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     app.get("/api/panel/staff/catalogue", panelAuth, need("inventory"), (req, res) => {
         res.json({
+            // Familles et catégories dans l'ordre du menu, avec leur nombre d'objets
+            groups: GROUPS.map((g) => ({
+                id: g.id,
+                name: g.name,
+                categories: staffGive.categories().filter((c) => c.group === g.id).map((c) => ({ id: c.id, name: c.name, count: c.count }))
+            })),
             items: ITEMS.filter((i) => !i.document).map((i) => ({
                 id: i.id,
                 name: i.name,
                 category: categoryOf(i).name,
+                categoryId: categoryOf(i).id,
                 stackable: Boolean(i.stackable),
                 cash: Boolean(i.cash),
                 weight: i.weight || 0,

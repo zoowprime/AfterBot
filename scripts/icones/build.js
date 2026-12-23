@@ -1,7 +1,7 @@
 // =========================================
 // Génère les icônes de l'inventaire : assets/inventory/icons/<id>.png (256×256, fond transparent)
 // -----------------------------------------
-//   node scripts/icones/build.js                 → toutes les icônes
+//   node scripts/icones/build.js                 → tous les dessins (sauf les icônes officielles)
 //   node scripts/icones/build.js klose_k17 pain  → seulement ces objets
 //   node scripts/icones/build.js --planche x.png → écrit aussi une planche d'aperçu
 // Les dessins sont dans scripts/icones/items/*.js (un fichier par famille d'objets).
@@ -11,6 +11,7 @@ const fs = require("fs");
 const path = require("path");
 const { createCanvas, GlobalFonts } = require("@napi-rs/canvas");
 const { renderIcon } = require("./lib");
+const { officialIds, fill } = require("./officielles");
 
 const ROOT = path.join(__dirname, "..", "..");
 const OUT = path.join(ROOT, "assets", "inventory", "icons");
@@ -37,11 +38,13 @@ function main() {
         args.splice(i, 2);
     }
     const defs = loadDefs();
-    const ids = args.length ? args : Object.keys(defs);
+    // Une icône officielle (scripts/icones/officielles/) n'est jamais remplacée par un dessin
+    const official = new Set(officialIds());
+    const ids = (args.length ? args : Object.keys(defs)).filter((id) => !official.has(id));
     const rendered = [];
     for (const id of ids) {
         if (!defs[id]) throw new Error(`Pas de dessin pour : ${id}`);
-        const canvas = renderIcon(defs[id]);
+        const canvas = fill(renderIcon(defs[id]));
         fs.writeFileSync(path.join(OUT, `${id}.png`), canvas.toBuffer("image/png"));
         rendered.push({ id, canvas });
     }

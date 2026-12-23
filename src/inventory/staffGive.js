@@ -2,7 +2,7 @@
 // STAFF — donner un objet avec un menu (/inventaire-staff donner, sans « objet »)
 // -----------------------------------------
 // Tout est éphémère (visible seulement par le staff) :
-//   1. menu des catégories (Discord : 25 choix maximum par menu, d'où les catégories)
+//   1. un menu de catégories par famille (Discord : 25 choix maximum par menu)
 //   2. menu des objets de la catégorie
 //   3. quantité (fenêtre) si l'objet s'empile
 //   4. récapitulatif avec le poids après ajout, puis « Donner »
@@ -15,7 +15,7 @@ const {
     ModalBuilder, TextInputBuilder, TextInputStyle
 } = require("discord.js");
 const inv = require("./inventory");
-const { ITEMS, CATEGORIES, getItem, categoryOf } = require("./catalogue");
+const { ITEMS, CATEGORIES, GROUPS, getItem, categoryOf } = require("./catalogue");
 const ui = require("../utils/embeds");
 
 const SESSION_MINUTES = 15;
@@ -54,7 +54,7 @@ const endSession = (id) => sessions.delete(id);
 const giveable = () => ITEMS.filter((i) => !i.document);
 const itemsOf = (categoryId) => giveable().filter((i) => categoryOf(i).id === categoryId);
 function categories() {
-    const list = [...CATEGORIES, { id: "autres", name: "Autres", emoji: "📦" }];
+    const list = [...CATEGORIES, { group: "quotidien", id: "autres", name: "Autres", emoji: "📦" }];
     return list.map((c) => ({ ...c, count: itemsOf(c.id).length })).filter((c) => c.count > 0);
 }
 
@@ -107,19 +107,20 @@ const cancelButton = (sid) => button(sid, "cancel", "✖️ Annuler", ButtonStyl
 // 1. Catégories
 function categoryScreen(session, target, notice) {
     const embed = ui.info("➕ Donner un objet", `${notice ? `${notice}\n\n` : ""}Choisis une **catégorie**, puis l'objet à donner à ${target}.`, header(session, target));
-    const menu = new StringSelectMenuBuilder()
-        .setCustomId(`invstaff:${session.id}:cat`)
-        .setPlaceholder("📂 Choisis une catégorie")
-        .addOptions(categories().slice(0, PAGE).map((c) => ({
-            label: c.name, value: c.id, emoji: c.emoji,
-            description: `${c.count} objet${c.count > 1 ? "s" : ""}`
-        })));
+    const all = categories();
+    const menus = GROUPS.map((g) => {
+        const list = all.filter((c) => c.group === g.id);
+        return list.length && new ActionRowBuilder().addComponents(new StringSelectMenuBuilder()
+            .setCustomId(`invstaff:${session.id}:cat:${g.id}`)
+            .setPlaceholder(`${g.emoji} ${g.name}`)
+            .addOptions(list.slice(0, PAGE).map((c) => ({
+                label: c.name, value: c.id, emoji: c.emoji,
+                description: `${c.count} objet${c.count > 1 ? "s" : ""}`
+            }))));
+    }).filter(Boolean);
     return {
         embeds: [embed],
-        components: [
-            new ActionRowBuilder().addComponents(menu),
-            new ActionRowBuilder().addComponents(cancelButton(session.id))
-        ]
+        components: [...menus, new ActionRowBuilder().addComponents(cancelButton(session.id))]
     };
 }
 

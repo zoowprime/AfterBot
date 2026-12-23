@@ -7,7 +7,7 @@
 //
 // Pour changer la classe d'une arme : modifie WEAPON_CLASS ci-dessous.
 // Pour changer ce qu'il faut pour assembler une classe : modifie CLASSES.parts.
-// Toutes les armes à feu du catalogue (armes_poing, armes_epaule) doivent avoir une classe.
+// Une arme du catalogue sans classe ici ne se fabrique pas : seul le staff peut la donner.
 // =========================================
 
 const { ITEMS, getItem } = require("../inventory/catalogue");
@@ -23,11 +23,9 @@ const CLASSES = {
 
 // Classe de chaque arme du catalogue. Les noms sont fictifs : classement à vérifier par le staff.
 const WEAPON_CLASS = {
-    // Armes de poing
     klose_k17: "pistol", hawk_little_morgan: "pistol", wortham_w10: "pistol", zhang_wu_type9: "pistol",
     schlamm_drx: "pistol", hawk_little_38: "pistol", duke_mustang_357: "pistol", deever_tech_dsg: "smg",
     scorpio_nipper_38: "pistol", duke_1922: "smg",
-    // Armes d'épaule
     hawk_little_mediator: "rifle", duke_556: "rifle", schlamm_dw9: "smg", adb_fra: "rifle", vom_feuer_vfg1: "rifle",
     goodwin_comshot_12: "shotgun", bzi_vatra: "rifle", vom_feuer_vf5: "smg", fortune_son_gorse_425: "shotgun",
     shrewsbury_hobo: "shotgun", mason_keen_longshot: "sniper", mason_keen_shortstraw: "shotgun", girardi_az1200: "shotgun",
@@ -37,8 +35,8 @@ const WEAPON_CLASS = {
 // Munitions : un lot de douilles + de la poudre = 3 chargeurs
 const AMMO = { inputs: [["douilles", 1], ["poudre", 1]], outputs: [["chargeur", 3]] };
 
-const FIREARM_CATEGORIES = ["armes_poing", "armes_epaule"];
-const firearms = () => ITEMS.filter((i) => FIREARM_CATEGORIES.includes(i.category));
+// Armes à feu qui se fabriquent
+const firearms = () => ITEMS.filter((i) => WEAPON_CLASS[i.id]);
 const classOf = (weaponId) => WEAPON_CLASS[weaponId] || null;
 const partsFor = (weaponId) => CLASSES[classOf(weaponId)]?.parts || null;
 

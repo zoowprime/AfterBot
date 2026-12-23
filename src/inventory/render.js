@@ -21,7 +21,8 @@ GlobalFonts.registerFromPath(path.join(ASSETS, "fonts", "Inter-ExtraBold.otf"), 
 // ---------- Position des éléments sur fond.png (1200×700) ----------
 const BAR = { x: 97, y: 112, w: 1006, h: 34 };
 const CELL = { w: 154, h: 147, cols: [148, 336, 523, 710, 898], rows: [170, 353, 536] };
-const ICON_SIZE = 96;
+// Place de l'icône dans une case : toute la largeur, et jusqu'au-dessus du nom
+const ICON_BOX = { w: 138, h: 108, cy: 63 };
 
 // Les images ne sont lues qu'une fois sur le disque
 const cache = new Map();
@@ -30,6 +31,37 @@ async function image(file) {
         cache.set(file, fs.existsSync(file) ? loadImage(file).catch(() => null) : Promise.resolve(null));
     }
     return cache.get(file);
+}
+
+// Partie visible d'une icône (sans le vide autour), calculée une seule fois
+const visible = new WeakMap();
+function visibleBox(icon) {
+    if (!visible.has(icon)) {
+        const { width: w, height: h } = icon;
+        const ctx = createCanvas(w, h).getContext("2d");
+        ctx.drawImage(icon, 0, 0);
+        const { data } = ctx.getImageData(0, 0, w, h);
+        let x0 = w, y0 = h, x1 = -1, y1 = -1;
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+            if (data[(y * w + x) * 4 + 3] < 8) continue;
+            x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+            y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        visible.set(icon, x1 < 0 ? { x: 0, y: 0, w, h } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+    }
+    return visible.get(icon);
+}
+
+// Dessine une icône centrée en (cx, cy), la plus grande possible sans dépasser maxW × maxH
+function drawIcon(ctx, icon, cx, cy, maxW, maxH) {
+    const b = visibleBox(icon);
+    const scale = Math.min(maxW / b.w, maxH / b.h);
+    const w = b.w * scale;
+    const h = b.h * scale;
+    ctx.save();
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(icon, b.x, b.y, b.w, b.h, cx - w / 2, cy - h / 2, w, h);
+    ctx.restore();
 }
 
 function roundRect(ctx, x, y, w, h, r) {
@@ -131,16 +163,13 @@ async function renderInventory({ slots, weight, maxWeight }) {
         const x = CELL.cols[i % 5];
         const y = CELL.rows[Math.floor(i / 5)];
         const cx = x + CELL.w / 2;
-        const cy = y + 58;
+        const cy = y + ICON_BOX.cy;
 
         const icon = await image(path.join(ASSETS, "inventory", "icons", `${baseId(slot.item_id)}.png`));
         if (icon) {
-            const scale = ICON_SIZE / Math.max(icon.width, icon.height);
-            const w = icon.width * scale;
-            const h = icon.height * scale;
-            ctx.drawImage(icon, cx - w / 2, cy - h / 2, w, h);
+            drawIcon(ctx, icon, cx, cy, ICON_BOX.w, ICON_BOX.h);
         } else {
-            placeholderIcon(ctx, slot.item, cx, cy, ICON_SIZE);
+            placeholderIcon(ctx, slot.item, cx, cy, 96);
         }
 
         // Nom dans la bande bleue
@@ -249,4 +278,4 @@ async function renderDocument(kind, character) {
 }
 
 // Les outils de dessin servent aussi au stockage des entreprises (src/company/render.js)
-module.exports = { renderInventory, renderDocument, preparePhoto, image, roundRect, fitText, placeholderIcon, ASSETS, FONT };
+module.exports = { renderInventory, renderDocument, preparePhoto, image, drawIcon, roundRect, fitText, placeholderIcon, ASSETS, FONT };

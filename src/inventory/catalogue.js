@@ -20,29 +20,46 @@
 //                bag : { slots, maxWeight } = sac qui s'ouvre (cases et poids à part, en plus des 8 kg)
 //
 // L'icône de chaque objet : assets/inventory/icons/<id>.png (PNG 256×256, fond transparent).
+// Icônes officielles : scripts/icones/officielles/<id>.webp, puis node scripts/icones/officielles.js
 // Sans icône, le bot dessine un rond avec les initiales.
 // =========================================
 
-// Catégories du menu staff (/inventaire-staff donner). Ordre = ordre du menu.
+// Familles de catégories : un menu par famille côté Discord (25 choix maximum par menu),
+// un titre par famille dans le panel staff.
+const GROUPS = [
+    { id: "armes", name: "Armes", emoji: "🔫" },
+    { id: "quotidien", name: "Vie quotidienne", emoji: "🎒" },
+    { id: "metiers", name: "Métiers et illégal", emoji: "💼" }
+];
+
+// Catégories du menu staff « donner » (Discord et panel). Ordre = ordre du menu.
 const CATEGORIES = [
-    { id: "argent", name: "Argent", emoji: "💵" },
-    { id: "armes_poing", name: "Armes de poing", emoji: "🔫" },
-    { id: "armes_epaule", name: "Armes d'épaule", emoji: "🎯" },
-    { id: "corps_a_corps", name: "Corps à corps", emoji: "🔪" },
-    { id: "munitions", name: "Munitions", emoji: "🧱" },
-    { id: "equipement", name: "Équipement", emoji: "🦺" },
-    { id: "vetements", name: "Vêtements et accessoires", emoji: "🧢" },
-    { id: "nourriture", name: "Nourriture", emoji: "🍔" },
-    { id: "boissons", name: "Boissons", emoji: "🥤" },
-    { id: "outils", name: "Outils", emoji: "🧰" },
-    { id: "soins", name: "Soins", emoji: "🩹" },
-    { id: "medicaments", name: "Médicaments", emoji: "💊" },
-    { id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
-    { id: "papiers", name: "Papiers", emoji: "🪪" },
-    { id: "pieces_armes", name: "Pièces d'armes", emoji: "🔩" },
-    { id: "agricole", name: "Agricole", emoji: "🌾" },
-    { id: "metallurgie", name: "Métallurgie", emoji: "🏭" },
-    { id: "illegal", name: "Illégal", emoji: "🕶️" }
+    { group: "armes", id: "pistolets", name: "Pistolets", emoji: "🔫" },
+    { group: "armes", id: "revolvers", name: "Revolvers", emoji: "🔫" },
+    { group: "armes", id: "mitraillettes", name: "Mitraillettes", emoji: "🔫" },
+    { group: "armes", id: "fusils_pompe", name: "Fusils à pompe", emoji: "🔫" },
+    { group: "armes", id: "fusils_assaut", name: "Fusils d'assaut", emoji: "🔫" },
+    { group: "armes", id: "fusils_tactiques", name: "Fusils tactiques", emoji: "🔫" },
+    { group: "armes", id: "fusils_precision", name: "Fusils de précision", emoji: "🎯" },
+    { group: "armes", id: "mitrailleuses", name: "Mitrailleuses", emoji: "🔫" },
+    { group: "armes", id: "lanceurs", name: "Lanceurs", emoji: "🚀" },
+    { group: "armes", id: "explosifs", name: "Explosifs", emoji: "💣" },
+    { group: "armes", id: "corps_a_corps", name: "Corps à corps", emoji: "🔪" },
+    { group: "armes", id: "munitions", name: "Munitions", emoji: "🧱" },
+    { group: "armes", id: "pieces_armes", name: "Pièces d'armes", emoji: "🔩" },
+    { group: "quotidien", id: "argent", name: "Argent", emoji: "💵" },
+    { group: "quotidien", id: "nourriture", name: "Nourriture", emoji: "🍔" },
+    { group: "quotidien", id: "boissons", name: "Boissons", emoji: "🥤" },
+    { group: "quotidien", id: "equipement", name: "Équipement", emoji: "🦺" },
+    { group: "quotidien", id: "vetements", name: "Vêtements et accessoires", emoji: "🧢" },
+    { group: "quotidien", id: "outils", name: "Outils", emoji: "🧰" },
+    { group: "quotidien", id: "papiers", name: "Papiers", emoji: "🪪" },
+    { group: "metiers", id: "soins", name: "Soins", emoji: "🩹" },
+    { group: "metiers", id: "medicaments", name: "Médicaments", emoji: "💊" },
+    { group: "metiers", id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
+    { group: "metiers", id: "agricole", name: "Agricole", emoji: "🌾" },
+    { group: "metiers", id: "metallurgie", name: "Métallurgie", emoji: "🏭" },
+    { group: "metiers", id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
 
 const ITEMS = [
@@ -58,42 +75,94 @@ const ITEMS = [
     // Facture papier d'une ferme (src/farm/invoices.js) : se lit et se paie dans le panel
     { id: "facture", category: "papiers", name: "Facture", emoji: "🧾", weight: 2, stackable: true },
 
-    // ---- Armes de poing ----
-    { id: "klose_k17", category: "armes_poing", name: "Klose K17", emoji: "🔫", weight: 900, stackable: false },
-    { id: "hawk_little_morgan", category: "armes_poing", name: "Hawk & Little Morgan", emoji: "🔫", weight: 1100, stackable: false },
-    { id: "wortham_w10", category: "armes_poing", name: "Wortham W-10", emoji: "🔫", weight: 1500, stackable: false },
-    { id: "zhang_wu_type9", category: "armes_poing", name: "Zhang Wu Type 9", emoji: "🔫", weight: 1000, stackable: false },
-    { id: "schlamm_drx", category: "armes_poing", name: "Schlamm DRX", emoji: "🔫", weight: 1000, stackable: false },
-    { id: "hawk_little_38", category: "armes_poing", name: "Hawk & Little .38", emoji: "🔫", weight: 950, stackable: false },
-    { id: "duke_mustang_357", category: "armes_poing", name: "Duke Mustang .357", emoji: "🔫", weight: 1300, stackable: false },
-    { id: "deever_tech_dsg", category: "armes_poing", name: "Deever Tech DSG", emoji: "🔫", weight: 2000, stackable: false },
-    { id: "scorpio_nipper_38", category: "armes_poing", name: "Scorpio Nipper .38", emoji: "🔫", weight: 600, stackable: false },
-    { id: "duke_1922", category: "armes_poing", name: "Duke 1922", emoji: "🔫", weight: 1200, stackable: false },
+    // ---- Pistolets ----
+    { id: "klose_k17", category: "pistolets", name: "Klose K17", emoji: "🔫", weight: 900, stackable: false },
+    { id: "klose_k17_mcd", category: "pistolets", name: "Klose K17 MCD", emoji: "🔫", weight: 1100, stackable: false },
+    { id: "schlamm_drx", category: "pistolets", name: "Schlamm DRX", emoji: "🔫", weight: 1000, stackable: false },
+    { id: "scorpio_nipper_38", category: "pistolets", name: "Scorpio Nipper .38", emoji: "🔫", weight: 600, stackable: false },
+    { id: "duke_1922", category: "pistolets", name: "Duke 1922", emoji: "🔫", weight: 1200, stackable: false },
+    { id: "fairview_kalinga_50", category: "pistolets", name: "Fairview Kalinga .50", emoji: "🔫", weight: 1900, stackable: false },
+    { id: "girardi_es9", category: "pistolets", name: "Girardi ES9", emoji: "🔫", weight: 950, stackable: false },
+    { id: "girardi_es18", category: "pistolets", name: "Girardi ES18", emoji: "🔫", weight: 1200, stackable: false },
 
-    // ---- Armes d'épaule ----
-    { id: "hawk_little_mediator", category: "armes_epaule", name: "Hawk & Little Mediator", emoji: "🔫", weight: 3200, stackable: false },
-    { id: "duke_556", category: "armes_epaule", name: "Duke 556", emoji: "🔫", weight: 3000, stackable: false },
-    { id: "schlamm_dw9", category: "armes_epaule", name: "Schlamm DW-9", emoji: "🔫", weight: 2800, stackable: false },
-    { id: "adb_fra", category: "armes_epaule", name: "ADB FRA", emoji: "🔫", weight: 3500, stackable: false },
-    { id: "vom_feuer_vfg1", category: "armes_epaule", name: "Vom Feuer VF-G1", emoji: "🔫", weight: 3300, stackable: false },
-    { id: "goodwin_comshot_12", category: "armes_epaule", name: "Goodwin Comshot 12", emoji: "🔫", weight: 3400, stackable: false },
-    { id: "bzi_vatra", category: "armes_epaule", name: "BZI Vatra", emoji: "🔫", weight: 3600, stackable: false },
-    { id: "vom_feuer_vf5", category: "armes_epaule", name: "Vom Feuer VF5", emoji: "🔫", weight: 3000, stackable: false },
-    { id: "fortune_son_gorse_425", category: "armes_epaule", name: "Fortune & Son Gorse 425", emoji: "🔫", weight: 2200, stackable: false },
-    { id: "shrewsbury_hobo", category: "armes_epaule", name: "Shrewsbury Hobo", emoji: "🔫", weight: 2300, stackable: false },
-    { id: "mason_keen_longshot", category: "armes_epaule", name: "Mason & Keen Longshot", emoji: "🔫", weight: 3000, stackable: false },
-    { id: "mason_keen_shortstraw", category: "armes_epaule", name: "Mason & Keen Shortstraw", emoji: "🔫", weight: 2000, stackable: false },
-    { id: "girardi_az1200", category: "armes_epaule", name: "Girardi AZ1200", emoji: "🔫", weight: 3200, stackable: false },
-    { id: "girardi_verro", category: "armes_epaule", name: "Girardi Verro", emoji: "🔫", weight: 2200, stackable: false },
-    { id: "girardi_super400", category: "armes_epaule", name: "Girardi Super400", emoji: "🔫", weight: 4000, stackable: false },
-    { id: "kozlov_hind", category: "armes_epaule", name: "Kozlov Hind", emoji: "🔫", weight: 2900, stackable: false },
-    { id: "wortham_w14", category: "armes_epaule", name: "Wortham W-14", emoji: "🔫", weight: 3800, stackable: false },
-    { id: "fortune_son_laird_350", category: "armes_epaule", name: "Fortune & Son Laird 350", emoji: "🔫", weight: 4500, stackable: false },
+    // ---- Revolvers ----
+    { id: "hawk_little_morgan", category: "revolvers", name: "Hawk & Little Morgan", emoji: "🔫", weight: 1100, stackable: false },
+    { id: "hawk_little_38", category: "revolvers", name: "Hawk & Little .38", emoji: "🔫", weight: 950, stackable: false },
+    { id: "duke_mustang_357", category: "revolvers", name: "Duke Mustang .357", emoji: "🔫", weight: 1300, stackable: false },
+    { id: "scorpio_akulus", category: "revolvers", name: "Scorpio Akulus", emoji: "🔫", weight: 1200, stackable: false },
+    { id: "wortham_wcr1", category: "revolvers", name: "Wortham WCR1", emoji: "🔫", weight: 650, stackable: false },
+
+    // ---- Mitraillettes ----
+    { id: "wortham_w10", category: "mitraillettes", name: "Wortham W-10", emoji: "🔫", weight: 1500, stackable: false },
+    { id: "zhang_wu_type9", category: "mitraillettes", name: "Zhang Wu Type 9", emoji: "🔫", weight: 1000, stackable: false },
+    { id: "deever_tech_dsg", category: "mitraillettes", name: "Deever Tech DSG", emoji: "🔫", weight: 2000, stackable: false },
+    { id: "schlamm_dw9", category: "mitraillettes", name: "Schlamm DW-9", emoji: "🔫", weight: 2800, stackable: false },
+    { id: "bzi_vatra", category: "mitraillettes", name: "BZI Vatra", emoji: "🔫", weight: 3600, stackable: false },
+    { id: "vom_feuer_vf5", category: "mitraillettes", name: "Vom Feuer VF5", emoji: "🔫", weight: 3000, stackable: false },
+    { id: "vom_feuer_vf5c", category: "mitraillettes", name: "Vom Feuer VF5C", emoji: "🔫", weight: 2500, stackable: false },
+    { id: "adb_pd90", category: "mitraillettes", name: "ADB PD-90", emoji: "🔫", weight: 2600, stackable: false },
+
+    // ---- Fusils à pompe ----
+    { id: "goodwin_comshot_12", category: "fusils_pompe", name: "Goodwin Comshot 12", emoji: "🔫", weight: 3400, stackable: false },
+    { id: "fortune_son_gorse_425", category: "fusils_pompe", name: "Fortune & Son Gorse 425", emoji: "🔫", weight: 2200, stackable: false },
+    { id: "fortune_son_moreland_850", category: "fusils_pompe", name: "Fortune & Son Moreland 850", emoji: "🔫", weight: 3300, stackable: false },
+    { id: "shrewsbury_hobo", category: "fusils_pompe", name: "Shrewsbury Hobo", emoji: "🔫", weight: 2300, stackable: false },
+    { id: "shrewsbury_drifter", category: "fusils_pompe", name: "Shrewsbury Drifter", emoji: "🔫", weight: 3000, stackable: false },
+    { id: "mason_keen_longshot", category: "fusils_pompe", name: "Mason & Keen Longshot", emoji: "🔫", weight: 3000, stackable: false },
+    { id: "mason_keen_shortstraw", category: "fusils_pompe", name: "Mason & Keen Shortstraw", emoji: "🔫", weight: 2000, stackable: false },
+    { id: "girardi_az1200", category: "fusils_pompe", name: "Girardi AZ1200", emoji: "🔫", weight: 3200, stackable: false },
+    { id: "girardi_verro", category: "fusils_pompe", name: "Girardi Verro", emoji: "🔫", weight: 2200, stackable: false },
+    { id: "girardi_super400", category: "fusils_pompe", name: "Girardi Super400", emoji: "🔫", weight: 4000, stackable: false },
+    { id: "kozlov_kvga12", category: "fusils_pompe", name: "Kozlov KVGA-12", emoji: "🔫", weight: 3600, stackable: false },
+
+    // ---- Fusils d'assaut ----
+    { id: "duke_556", category: "fusils_assaut", name: "Duke 556", emoji: "🔫", weight: 3000, stackable: false },
+    { id: "adb_fra", category: "fusils_assaut", name: "ADB FRA", emoji: "🔫", weight: 3500, stackable: false },
+    { id: "vom_feuer_vfg1", category: "fusils_assaut", name: "Vom Feuer VF-G1", emoji: "🔫", weight: 3300, stackable: false },
+    { id: "kozlov_hind", category: "fusils_assaut", name: "Kozlov Hind", emoji: "🔫", weight: 2900, stackable: false },
+    { id: "kozlov_kz59", category: "fusils_assaut", name: "Kozlov KZ-59", emoji: "🔫", weight: 3500, stackable: false },
+    { id: "hillinger_heathen", category: "fusils_assaut", name: "Hillinger Heathen", emoji: "🔫", weight: 3600, stackable: false },
+
+    // ---- Fusils tactiques ----
+    { id: "hawk_little_mediator", category: "fusils_tactiques", name: "Hawk & Little Mediator", emoji: "🔫", weight: 3200, stackable: false },
+    { id: "wortham_w14", category: "fusils_tactiques", name: "Wortham W-14", emoji: "🔫", weight: 3800, stackable: false },
+    { id: "hillinger_m306", category: "fusils_tactiques", name: "Hillinger M306", emoji: "🔫", weight: 4100, stackable: false },
+    { id: "hillinger_m306_tmr", category: "fusils_tactiques", name: "Hillinger M306 TMR", emoji: "🔫", weight: 4400, stackable: false },
+
+    // ---- Fusils de précision ----
+    { id: "fortune_son_laird_350", category: "fusils_precision", name: "Fortune & Son Laird 350", emoji: "🔫", weight: 4500, stackable: false },
+    { id: "fairview_ff50", category: "fusils_precision", name: "Fairview FF-50", emoji: "🔫", weight: 6500, stackable: false },
+    { id: "fairview_ffsr", category: "fusils_precision", name: "Fairview FF-SR", emoji: "🔫", weight: 5000, stackable: false },
+    { id: "shrewsbury_sm69", category: "fusils_precision", name: "Shrewsbury SM-69", emoji: "🔫", weight: 4300, stackable: false },
+    { id: "shrewsbury_sms01", category: "fusils_precision", name: "Shrewsbury SMS-01", emoji: "🔫", weight: 4800, stackable: false },
+    { id: "wortham_w22", category: "fusils_precision", name: "Wortham W-22", emoji: "🔫", weight: 2300, stackable: false },
+
+    // ---- Mitrailleuses ----
+    { id: "adb_m350", category: "mitrailleuses", name: "ADB M350", emoji: "🔫", weight: 7000, stackable: false },
+    { id: "goodwin_lmg6", category: "mitrailleuses", name: "Goodwin LMG-6", emoji: "🔫", weight: 7000, stackable: false },
+
+    // ---- Lanceurs ----
+    { id: "deever_tech_glr40", category: "lanceurs", name: "Deever Tech GLR40", emoji: "🚀", weight: 5500, stackable: false },
+    { id: "hauners_h_at", category: "lanceurs", name: "Hauners H-AT", emoji: "🚀", weight: 4000, stackable: false },
+    { id: "hillinger_boomer", category: "lanceurs", name: "Hillinger Boomer", emoji: "🚀", weight: 2900, stackable: false },
+
+    // ---- Explosifs ----
+    { id: "grenade_flash", category: "explosifs", name: "Grenade flash", emoji: "💣", weight: 300, stackable: true },
+    { id: "grenade_frag", category: "explosifs", name: "Grenade à fragmentation", emoji: "💣", weight: 400, stackable: true },
+    { id: "molotov", category: "explosifs", name: "Cocktail Molotov", emoji: "💣", weight: 700, stackable: true },
+    { id: "bombe_collante", category: "explosifs", name: "Bombe collante", emoji: "💣", weight: 800, stackable: true },
 
     // ---- Corps à corps ----
     { id: "couteau_edc", category: "corps_a_corps", name: "Couteau EDC", emoji: "🔪", weight: 250, stackable: false },
-    { id: "matraque_telescopique", category: "corps_a_corps", name: "Matraque télescopique", emoji: "🦯", weight: 500, stackable: false },
+    { id: "cran_arret", category: "corps_a_corps", name: "Couteau à cran d'arrêt", emoji: "🔪", weight: 150, stackable: false },
+    { id: "machette", category: "corps_a_corps", name: "Machette", emoji: "🔪", weight: 700, stackable: false },
     { id: "batte", category: "corps_a_corps", name: "Batte", emoji: "🏏", weight: 1000, stackable: false },
+    { id: "club_golf", category: "corps_a_corps", name: "Club de golf", emoji: "🔪", weight: 450, stackable: false },
+    { id: "queue_billard", category: "corps_a_corps", name: "Queue de billard", emoji: "🔪", weight: 550, stackable: false },
+    { id: "marteau", category: "corps_a_corps", name: "Marteau", emoji: "🔪", weight: 700, stackable: false },
+    { id: "cle_serre_tube", category: "corps_a_corps", name: "Clé serre-tube", emoji: "🔪", weight: 1500, stackable: false },
+    { id: "poing_americain", category: "corps_a_corps", name: "Poing américain", emoji: "🔪", weight: 200, stackable: false },
+    { id: "matraque_telescopique", category: "corps_a_corps", name: "Matraque télescopique", emoji: "🦯", weight: 500, stackable: false },
     { id: "taser", category: "corps_a_corps", name: "Taser", emoji: "⚡", weight: 400, stackable: false },
 
     // ---- Munitions ----
@@ -241,9 +310,9 @@ function getItem(id) {
 }
 
 // Catégorie d'un objet (« Autres » si elle n'est pas dans CATEGORIES)
-const OTHER = { id: "autres", name: "Autres", emoji: "📦" };
+const OTHER = { group: "quotidien", id: "autres", name: "Autres", emoji: "📦" };
 function categoryOf(item) {
     return CATEGORIES.find((c) => c.id === item.category) || OTHER;
 }
 
-module.exports = { ITEMS, CATEGORIES, getItem, baseId, setVariant, categoryOf };
+module.exports = { ITEMS, CATEGORIES, GROUPS, getItem, baseId, setVariant, categoryOf };

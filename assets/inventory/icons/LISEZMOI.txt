@@ -1,11 +1,8 @@
 Icônes des objets de l'inventaire
 ---------------------------------
-- Format : PNG 256 x 256 px, fond transparent, objet bien centré (environ 10 % de marge).
-- Nom du fichier = l'id de l'objet dans src/inventory/catalogue.js
-  (ex. pain.png, burger.png, argent.png, carte_identite.png, permis.png, pistolet.png).
-- Sans icône, le bot dessine un rond avec les initiales de l'objet.
-- Les icônes sont dessinées par le script scripts/icones/ (un fichier par famille dans scripts/icones/items/).
-  Tout régénérer : node scripts/icones/build.js
-  Quelques icônes : node scripts/icones/build.js pain burger
-  Planche d'aperçu : node scripts/icones/build.js --planche apercu.png
-- Un nouvel objet du catalogue a besoin de son dessin dans scripts/icones/items/ (même id), sinon il garde les initiales.
+- Nom du fichier = l'id de l'objet dans src/inventory/catalogue.js (ex. pain.png, burger.png).
+- Icônes officielles : dépose l'image (fond transparent) dans scripts/icones/officielles/<id>.webp,
+  puis lance : node scripts/icones/officielles.js <id>
+  Le script nettoie, centre et agrandit l'objet, et écrit le PNG 256 x 256 ici.
+- Objets sans icône officielle : dessinés par scripts/icones/items/, avec node scripts/icones/build.js
+- Sans aucune icône, le bot dessine un rond avec les initiales de l'objet.
