@@ -30,6 +30,7 @@
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
 //   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
+//   GET  /api/panel/staff/metal                           réglages des métallurgies ; POST …/settings et …/prices comme les fermes
 //   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
 //   POST /api/panel/staff/farm/animals                    { companyId, species, count, adult }  donner (ou retirer, count < 0) des bêtes
 //   POST /api/panel/staff/farm/prices                     { values: { engrais: 40, … } }  prix conseillés des factures
@@ -72,6 +73,7 @@ const presence = require("../session/presence");
 const farm = require("../farm/farm");
 const farmInvoices = require("../farm/invoices");
 const livestock = require("../farm/livestock");
+const metal = require("../metal/metal");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -531,6 +533,28 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: farmInvoices.prices() });
+    }));
+
+    app.get("/api/panel/staff/metal", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ settings: metal.settings(), prices: farmInvoices.prices(metal.SECTOR) });
+    }));
+
+    app.post("/api/panel/staff/metal/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = metal.setSettings({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "metal_settings", title: "🏭 Réglages des métallurgies modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: metal.settings() });
+    }));
+
+    app.post("/api/panel/staff/metal/prices", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = farmInvoices.setPrices({ values: req.body?.values, sector: metal.SECTOR });
+        if (changed.length) {
+            await done(req, { action: "metal_prices", title: "🏭 Prix conseillés des métallurgies modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: farmInvoices.prices(metal.SECTOR) });
     }));
 
     app.post("/api/panel/staff/illegal/prices", panelAuth, need("company"), handle(async (req, res) => {

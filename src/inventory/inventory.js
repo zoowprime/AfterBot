@@ -337,6 +337,21 @@ function consume({ discordId, slotId }) {
     });
 }
 
+// Ouvrir une caisse : elle disparaît, son contenu arrive dans l'inventaire
+function openPack({ discordId, slotId }) {
+    return transaction(() => {
+        const slot = getSlot(discordId, slotId);
+        if (slot.item.use?.kind !== "pack") throw new InventoryError("Cet objet ne s'ouvre pas.");
+        removeFromSlot(slot, 1);
+        log(discordId, "open_pack", slot.item_id, 1);
+        for (const [id, quantity] of slot.item.use.content) {
+            addRaw(discordId, id, quantity);
+            log(discordId, "pack_content", id, quantity);
+        }
+        return { item: slot.item, content: slot.item.use.content.map(([id, quantity]) => ({ item: getItem(id), quantity })) };
+    });
+}
+
 // ---------- Argent liquide ----------
 
 // account : "buckme" (par défaut), "pro" ou "imperial" (distributeur : ATM du panel)
@@ -495,6 +510,7 @@ module.exports = {
     cleanupDrops,
     recover,
     consume,
+    openPack,
     withdrawCash,
     depositCash,
     withdrawCashImperialCard,

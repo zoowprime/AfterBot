@@ -11,8 +11,10 @@
 //   use        : ce que fait « Utiliser » (absent = ne s'utilise pas)
 //                { kind: "consume", text: "manges" } : retire 1 unité, ex. « Tu manges : Pain »
 //                  hunger / thirst (optionnels) : points de faim / soif rendus (sur 100, voir src/session/presence.js)
+//                { kind: "pack", content: [[id, quantité], …] } : caisse qui s'ouvre et rend son contenu
 //                { kind: "show" } : montrer le document à un joueur
 //   document   : true = papiers créés par /personnage (ne se donnent pas, ne se jettent pas)
+//   description : phrase affichée sur la fiche de l'objet (facultatif)
 //   wear       : se porte sur la silhouette de l'inventaire (voir src/inventory/equipment.js)
 //                { slot: "sac" | "gilet" | "parachute" | "accessoire" }
 //                bag : { slots, maxWeight } = sac qui s'ouvre (cases et poids à part, en plus des 8 kg)
@@ -39,6 +41,7 @@ const CATEGORIES = [
     { id: "papiers", name: "Papiers", emoji: "🪪" },
     { id: "pieces_armes", name: "Pièces d'armes", emoji: "🔩" },
     { id: "agricole", name: "Agricole", emoji: "🌾" },
+    { id: "metallurgie", name: "Métallurgie", emoji: "🏭" },
     { id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
 
@@ -125,6 +128,27 @@ const ITEMS = [
     { id: "kit_reparation", category: "outils", name: "Kit de réparation", emoji: "🧰", weight: 1500, stackable: false },
     { id: "tournevis", category: "outils", name: "Tournevis", emoji: "🪛", weight: 200, stackable: false },
     { id: "crochet", category: "outils", name: "Crochet de serrure", emoji: "🗝️", weight: 50, stackable: true },
+
+    // ---- Métallurgie (src/metal/) : minerai, métal traité, outils de garage, caisses ----
+    { id: "minerai_fer", category: "metallurgie", name: "Minerai de fer", emoji: "🪨", weight: 800, stackable: true },
+    { id: "minerai_cuivre", category: "metallurgie", name: "Minerai de cuivre", emoji: "🪨", weight: 800, stackable: true },
+    { id: "charbon", category: "metallurgie", name: "Charbon", emoji: "⚫", weight: 300, stackable: true },
+    { id: "fer_traite", category: "metallurgie", name: "Fer traité", emoji: "⚙️", weight: 500, stackable: true },
+    { id: "cuivre_traite", category: "metallurgie", name: "Cuivre traité", emoji: "🟠", weight: 500, stackable: true },
+    { id: "jeu_cles", category: "outils", name: "Jeu de clés", emoji: "🔧", weight: 800, stackable: false, description: "Clés plates pour démonter et resserrer. Pour la réparation." },
+    { id: "boulonnerie", category: "outils", name: "Lot de boulons", emoji: "🔩", weight: 500, stackable: true, description: "Boulons et écrous de toutes tailles." },
+    { id: "cric", category: "outils", name: "Cric hydraulique", emoji: "🛞", weight: 3000, stackable: false, description: "Pour lever un véhicule au garage." },
+    { id: "cle_choc", category: "outils", name: "Clé à choc", emoji: "🔧", weight: 1200, stackable: false, description: "Pour démonter des roues en quelques secondes. Pour la custom." },
+    { id: "pistolet_peinture", category: "outils", name: "Pistolet à peinture", emoji: "🎨", weight: 500, stackable: false, description: "Pour repeindre une carrosserie. Pour la custom." },
+    { id: "kit_custom", category: "outils", name: "Kit de custom", emoji: "🧰", weight: 2200, stackable: false, description: "Clé à choc, pistolet à peinture et boulons : tout pour une custom, dans une seule case." },
+    // Caisses : « Utiliser » les ouvre et rend le contenu (poids = celui du contenu)
+    { id: "caisse_garage", category: "metallurgie", name: "Caisse garage", emoji: "📦", weight: 6700, stackable: false, description: "Un kit de réparation, un kit de custom et un cric.", use: { kind: "pack", content: [["kit_reparation", 1], ["kit_custom", 1], ["cric", 1]] } },
+    { id: "caisse_pistolet", category: "metallurgie", name: "Caisse pistolets", emoji: "📦", weight: 2550, stackable: false, description: "Les pièces de 3 pistolets.", use: { kind: "pack", content: [["carcasse_pistolet", 3], ["canon_court", 3], ["mecanisme_arme", 3]] } },
+    { id: "caisse_smg", category: "metallurgie", name: "Caisse mitraillettes", emoji: "📦", weight: 3100, stackable: false, description: "Les pièces de 2 mitraillettes.", use: { kind: "pack", content: [["carcasse_smg", 2], ["canon_court", 2], ["mecanisme_arme", 4]] } },
+    { id: "caisse_pompe", category: "metallurgie", name: "Caisse fusils à pompe", emoji: "📦", weight: 4600, stackable: false, description: "Les pièces de 2 fusils à pompe.", use: { kind: "pack", content: [["carcasse_pompe", 2], ["canon_lisse", 2], ["mecanisme_arme", 2]] } },
+    { id: "caisse_fusil", category: "metallurgie", name: "Caisse fusils d'assaut", emoji: "📦", weight: 5400, stackable: false, description: "Les pièces de 2 fusils d'assaut.", use: { kind: "pack", content: [["carcasse_fusil", 2], ["canon_long", 2], ["mecanisme_arme", 4]] } },
+    { id: "caisse_precision", category: "metallurgie", name: "Caisse précision", emoji: "📦", weight: 2900, stackable: false, description: "Les pièces d'un fusil de précision, lunette comprise.", use: { kind: "pack", content: [["carcasse_fusil", 1], ["canon_long", 1], ["mecanisme_arme", 1], ["lunette", 1]] } },
+    { id: "caisse_munitions", category: "metallurgie", name: "Caisse munitions", emoji: "📦", weight: 1500, stackable: false, description: "Douilles et poudre pour 3 fabrications de chargeurs.", use: { kind: "pack", content: [["douilles", 3], ["poudre", 3]] } },
 
     // ---- Soins ----
     { id: "bandage", category: "soins", name: "Bandage", emoji: "🩹", weight: 50, stackable: true, use: { kind: "consume", text: "mets" } },

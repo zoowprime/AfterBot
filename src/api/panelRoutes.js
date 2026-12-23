@@ -139,7 +139,9 @@ function panelInventory(discordId, { withImages = true } = {}) {
             document: Boolean(s.item.document),
             stackable: Boolean(s.item.stackable),
             // « Utiliser » depuis le panel : nourriture, boissons, soins (les papiers se montrent sur Discord)
-            usable: s.item.use?.kind === "consume",
+            usable: ["consume", "pack"].includes(s.item.use?.kind),
+            // Caisse : « Ouvrir » au lieu de « Utiliser »
+            opens: s.item.use?.kind === "pack",
             useText: s.item.use?.kind === "consume" ? s.item.use.text : null,
             // Points de faim / soif rendus en le consommant
             hunger: s.item.use?.hunger || 0,
@@ -453,7 +455,17 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
 
     app.post("/api/panel/inventory/use", panelAuth, handle(async (req, res) => {
         busy(req);
-        const result = inv.consume({ discordId: req.discordId, slotId: idOf(req.body?.slotId, "Objet introuvable dans ton inventaire.") });
+        const slotId = idOf(req.body?.slotId, "Objet introuvable dans ton inventaire.");
+        if (inv.getSlot(req.discordId, slotId).item.use?.kind === "pack") {
+            const out = inv.openPack({ discordId: req.discordId, slotId });
+            const content = out.content.map((c) => `${c.quantity} × ${c.item.name}`).join(", ");
+            sendLog(client, {
+                title: "📦 Caisse ouverte", memberId: req.discordId,
+                fields: [rpField(req.discordId), { name: "📦 Caisse", value: out.item.name, inline: true }, { name: "Contenu", value: content, inline: false }]
+            });
+            return res.json({ ok: true, message: `${out.item.name} ouverte : ${content}.`, inventory: panelInventory(req.discordId) });
+        }
+        const result = inv.consume({ discordId: req.discordId, slotId });
         sendLog(client, {
             title: "✋ Objet utilisé", memberId: req.discordId,
             fields: [rpField(req.discordId), { name: "📦 Objet", value: `${result.item.emoji} ${result.item.name}`, inline: true }]
