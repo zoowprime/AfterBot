@@ -8,7 +8,7 @@
 const path = require("path");
 const { createCanvas } = require("@napi-rs/canvas");
 const { formatCount, formatWeight, rowWeight } = require("../inventory/inventory");
-const { image, roundRect, fitText, placeholderIcon, ASSETS, FONT } = require("../inventory/render");
+const { image, drawIcon, roundRect, fitText, placeholderIcon, ASSETS, FONT } = require("../inventory/render");
 const { baseId } = require("../inventory/catalogue");
 
 const W = 1414;
@@ -18,7 +18,8 @@ const PER_PAGE = 20;
 // ---------- Position des éléments sur stockage.png ----------
 const BAR = { x: 45, y: 211, w: 1323, h: 68 };
 const CELL = { w: 272, h: 262, cols: [71, 404, 738, 1071], rows: [345, 671, 997, 1323, 1649] };
-const ICON_SIZE = 140;
+// Icône : sous les pastilles (quantité, poids) et au-dessus du nom
+const ICON_BOX = { w: 240, h: 164, cy: 134 };
 
 function drawBar(ctx, weight, maxWeight) {
     roundRect(ctx, BAR.x, BAR.y, BAR.w, BAR.h, BAR.h / 2);
@@ -94,16 +95,13 @@ async function renderStorage({ slots, weight, maxWeight, page = 0 }) {
         const x = CELL.cols[i % 4];
         const y = CELL.rows[Math.floor(i / 4)];
         const cx = x + CELL.w / 2;
-        const cy = y + 122;
+        const cy = y + ICON_BOX.cy;
 
         const icon = await image(path.join(ASSETS, "inventory", "icons", `${baseId(slot.item_id)}.png`));
         if (icon) {
-            const scale = ICON_SIZE / Math.max(icon.width, icon.height);
-            const w = icon.width * scale;
-            const h = icon.height * scale;
-            ctx.drawImage(icon, cx - w / 2, cy - h / 2, w, h);
+            drawIcon(ctx, icon, cx, cy, ICON_BOX.w, ICON_BOX.h);
         } else {
-            placeholderIcon(ctx, slot.item, cx, cy, ICON_SIZE);
+            placeholderIcon(ctx, slot.item, cx, cy, 140);
         }
 
         // Nom dans la bande cyan

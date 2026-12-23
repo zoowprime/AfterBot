@@ -324,6 +324,12 @@ test("staff : fiche joueur, inventaire staff, reset personnage", async () => {
     const catalogue = (await get(mod, "/api/panel/staff/catalogue")).body.items;
     assert.ok(catalogue.some((i) => i.id === "pain"));
     assert.ok(!catalogue.some((i) => i.id === "carte_identite"));
+    // Chaque objet est rangé dans une catégorie affichée au staff
+    const groups = (await get(mod, "/api/panel/staff/catalogue")).body.groups;
+    const shown = new Map(groups.flatMap((g) => g.categories).map((c) => [c.id, c.count]));
+    for (const id of new Set(catalogue.map((i) => i.categoryId))) {
+        assert.equal(shown.get(id), catalogue.filter((i) => i.categoryId === id).length, id);
+    }
 
     r = await post(mod, "/api/panel/staff/players/P2/inventory/clear", { motif: "wipe" });
     assert.equal(r.status, 200);
