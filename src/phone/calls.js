@@ -97,12 +97,12 @@ function startCall(me, number) {
         const reason = busy(to.discord_id) ? "busy" : "unavailable";
         logCall(call, "missed");
         emit(to.discord_id, "call", { kind: "missed", callId: call.id, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
-        return { status: reason };
+        return { status: reason, avatar: pictureUrl(to.discord_id) };
     }
     calls.set(call.id, call);
     call.timer = setTimeout(() => finish(call, "missed"), RING_MS);
     emit(to.discord_id, "call", { kind: "incoming", callId: call.id, from: me.phone_number, avatar: pictureUrl(me.discord_id) });
-    return { status: "ringing", callId: call.id };
+    return { status: "ringing", callId: call.id, avatar: pictureUrl(to.discord_id) };
 }
 
 function requireCall(me, id) {
