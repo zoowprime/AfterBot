@@ -245,6 +245,8 @@ function resetPlayer(discordId) {
         // les espaces déverrouillés par code (Pro, Imperial, banquier, entreprise).
         db.prepare(`UPDATE sessions SET pro_unlocked = 0, imperial_unlocked = 0, banker_unlocked = 0, company_unlocked = 0
                     WHERE discord_id = ?`).run(id);
+        // Son appareil et les données gardées par le téléphone (contacts, fonds d'écran…)
+        require("../phone/handsets").forget(id);
         db.prepare("DELETE FROM players WHERE discord_id = ?").run(id);
         return { player, company };
     });

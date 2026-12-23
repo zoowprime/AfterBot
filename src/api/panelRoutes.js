@@ -17,6 +17,7 @@
 //   POST /api/panel/inventory/use       { slotId }                  (nourriture, boissons…)
 //   POST /api/panel/inventory/recover   { dropId }
 //   POST /api/panel/inventory/show      { slotId, toId }            (papiers montrés, voir panelShows.js)
+//   GET  /api/panel/phone                téléphone perdu : prix d'un nouveau (+ POST /replace { pay })
 //   GET  /api/panel/shown               papiers qu'on me montre (+ /:id/image, /:id/dismiss)
 // =========================================
 
@@ -28,7 +29,7 @@ const company = require("../company/company");
 const characters = require("../inventory/characterService");
 const { renderDocument } = require("../inventory/render");
 const equipment = require("../inventory/equipment");
-const { getItem, categoryOf } = require("../inventory/catalogue");
+const { getItem, baseId, categoryOf } = require("../inventory/catalogue");
 const ui = require("../utils/embeds");
 const { GRADE_LABELS, permissionsOf } = require("./panelAccess");
 const bankOffice = require("../economy/bankOffice");
@@ -39,6 +40,7 @@ const { ensurePhone } = require("../phone/ensurePhone");
 const licences = require("../hospital/licences");
 const { renderLicence } = require("../hospital/render");
 const presence = require("../session/presence");
+const handsets = require("../phone/handsets");
 const { memojiUrl } = require("../phone/pictures");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
@@ -53,6 +55,8 @@ function documentVersion(discordId, itemId, character) {
 
 // Une icône existe-t-elle pour cet objet ? (le panel affiche le nom sinon)
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
+// Id de l'icône (sans le numéro : « afterphone:12 » => « afterphone »), null sans icône
+const iconOf = (itemId) => (hasIcon(baseId(itemId)) ? baseId(itemId) : null);
 
 // Description affichée dans le panel : celle du catalogue si elle existe,
 // sinon une phrase tirée de la catégorie et de l'usage de l'objet
@@ -127,16 +131,19 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Numéro de la case (0 = en haut à gauche), choisi par le joueur
             cell: s.cell,
             itemId: s.item_id,
-            name: s.item.name,
+            // Plusieurs téléphones sur soi : on reconnaît le sien
+            name: withImages && handsets.describeFor(discordId, s.item_id)?.own ? `Mon ${s.item.name}` : s.item.name,
             quantity: s.quantity,
             // poids de la case en grammes (même calcul que le bot)
             weight: inv.rowWeight(s.item_id, s.quantity),
             unitWeight: s.item.weight,
-            icon: hasIcon(s.item_id) ? s.item_id : null,
+            icon: iconOf(s.item_id),
             category: categoryOf(s.item).name,
             description: describe(s.item),
             cash: Boolean(s.item.cash),
             document: Boolean(s.item.document),
+            // Téléphone : { id, own, blocked } (own : le sien ; blocked : remplacé, ne s'ouvre plus)
+            phone: handsets.describeFor(discordId, s.item_id),
             stackable: Boolean(s.item.stackable),
             // « Utiliser » depuis le panel : nourriture, boissons, soins (les papiers se montrent sur Discord)
             usable: ["consume", "pack"].includes(s.item.use?.kind),
@@ -168,7 +175,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
                     item: sl.item ? {
                         itemId: sl.item.id,
                         name: sl.item.name,
-                        icon: hasIcon(sl.item.id) ? sl.item.id : null,
+                        icon: iconOf(sl.item.id),
                         category: categoryOf(sl.item).name,
                         description: describe(sl.item),
                         unitWeight: sl.item.weight,
@@ -197,7 +204,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
                     quantity: s.quantity,
                     weight: inv.rowWeight(s.item_id, s.quantity),
                     unitWeight: s.item.weight,
-                    icon: hasIcon(s.item_id) ? s.item_id : null,
+                    icon: iconOf(s.item_id),
                     category: categoryOf(s.item).name,
                     description: describe(s.item),
                     cash: Boolean(s.item.cash),
@@ -215,7 +222,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
             name: d.item.name,
             quantity: d.quantity,
             cash: Boolean(d.item.cash),
-            icon: hasIcon(d.item_id) ? d.item_id : null,
+            icon: iconOf(d.item_id),
             expiresAt: d.expires_at
         }))
     };
@@ -474,6 +481,29 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         const gauges = fed ? ` Faim ${fed.hunger} %, soif ${fed.thirst} %.` : "";
         const left = result.left > 0 ? ` Il t'en reste ${inv.formatCount(result.left)}.` : "";
         res.json({ ok: true, message: `Tu ${result.item.use.text} : ${result.item.name}.${gauges}${left}`, inventory: panelInventory(req.discordId) });
+    }));
+
+    /* ---------- Téléphone perdu ou volé : en racheter un (src/phone/handsets.js) ---------- */
+
+    app.get("/api/panel/phone", panelAuth, (req, res) => res.json(handsets.replacementOffer(req.discordId)));
+
+    app.post("/api/panel/phone/replace", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const pay = String(req.body?.pay || "");
+        handsets.replace({ discordId: req.discordId, pay });
+        sendLog(client, {
+            title: "📱 Nouvel AfterPhone acheté", memberId: req.discordId,
+            fields: [
+                rpField(req.discordId),
+                { name: "💵 Prix", value: `${bank.formatMoney(handsets.PRICE * 100)} (${pay === "cash" ? "liquide" : "Buckme"})`, inline: true },
+                { name: "🔒 Ancien téléphone", value: "Bloqué à distance", inline: true }
+            ]
+        });
+        res.json({
+            ok: true,
+            message: "Ton nouvel AfterPhone est dans ton inventaire, avec toutes tes données. L'ancien est bloqué.",
+            session: presence.stateOf(req.discordId)
+        });
     }));
 
     /* ---------- Ranger ses cases (inventaire et sac) ---------- */

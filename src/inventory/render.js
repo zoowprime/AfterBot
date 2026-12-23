@@ -10,6 +10,7 @@ const fs = require("fs");
 const path = require("path");
 const { createCanvas, loadImage, GlobalFonts } = require("@napi-rs/canvas");
 const { formatCount, formatWeight, rowWeight } = require("./inventory");
+const { baseId } = require("./catalogue");
 
 const ASSETS = path.join(__dirname, "..", "..", "assets");
 const FONT = "AfterFont";
@@ -132,7 +133,7 @@ async function renderInventory({ slots, weight, maxWeight }) {
         const cx = x + CELL.w / 2;
         const cy = y + 58;
 
-        const icon = await image(path.join(ASSETS, "inventory", "icons", `${slot.item_id}.png`));
+        const icon = await image(path.join(ASSETS, "inventory", "icons", `${baseId(slot.item_id)}.png`));
         if (icon) {
             const scale = ICON_SIZE / Math.max(icon.width, icon.height);
             const w = icon.width * scale;

@@ -26,6 +26,42 @@ function nylon(alpha = 0.12) {
 
 module.exports = {
     // Sac de sport : polochon noir avec bandes, poignées et fermeture éclair
+    // AfterPhone : téléphone debout, écran allumé aux couleurs After Story (rose → violet → cyan)
+    afterphone: {
+        parts: [
+            { d: P.rrect(180, 84, 5, 30, 2), mat: "acier", rimWidth: 0.6 },
+            { d: P.rrect(71, 72, 5, 14, 2), mat: "acier", rimWidth: 0.6 },
+            { d: P.rrect(71, 94, 5, 22, 2), mat: "acier", rimWidth: 0.6 },
+            { d: P.rrect(74, 24, 108, 208, 20), mat: "acier_noir", spec: 0.3 },
+            { d: P.rrect(80, 30, 96, 196, 15), mat: couleur("#0a0610", { spec: 0 }), flat: true, rimWidth: 0.8 },
+            (ctx) => {
+                const screen = new (require("@napi-rs/canvas").Path2D)(P.rrect(82, 32, 92, 192, 13));
+                ctx.save();
+                ctx.clip(screen);
+                const g = ctx.createLinearGradient(82, 32, 174, 224);
+                g.addColorStop(0, "#ff4fb8"); g.addColorStop(0.5, "#7a2be0"); g.addColorStop(1, "#02c4e0");
+                ctx.fillStyle = g; ctx.fillRect(82, 32, 92, 192);
+                // soleil couchant et bandes
+                ctx.fillStyle = "rgba(255,224,150,0.9)";
+                ctx.beginPath(); ctx.arc(128, 118, 24, 0, 7); ctx.fill();
+                ctx.fillStyle = "rgba(122,43,224,0.75)";
+                for (let i = 0; i < 4; i++) ctx.fillRect(100, 118 + i * 6.5, 56, 1.6 + i * 0.9);
+                // icônes de la barre du bas
+                ctx.fillStyle = "rgba(255,255,255,0.28)";
+                ctx.beginPath(); ctx.roundRect(88, 190, 80, 26, 9); ctx.fill();
+                ["#34c759", "#0a84ff", "#ff2d78", "#f4f4f6"].forEach((c, i) => {
+                    ctx.fillStyle = c;
+                    ctx.beginPath(); ctx.roundRect(92.5 + i * 18.5, 195.5, 15, 15, 4.5); ctx.fill();
+                });
+                // reflet du verre
+                ctx.fillStyle = "rgba(255,255,255,0.13)";
+                ctx.beginPath(); ctx.moveTo(82, 32); ctx.lineTo(146, 32); ctx.lineTo(96, 224); ctx.lineTo(82, 224); ctx.fill();
+                ctx.restore();
+                label(ctx, "09:41", 128, 68, 19, "#ffffff");
+            },
+            { d: P.rrect(113, 37, 30, 8, 4), mat: couleur("#050407", { spec: 0 }), flat: true, noShadow: true, rimWidth: 0.3 }
+        ]
+    },
     sac_sport: {
         parts: [
             // sangle d'épaule

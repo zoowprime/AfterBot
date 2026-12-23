@@ -84,8 +84,8 @@ test("commande : payée en liquide, limitée par la place et les plafonds, livr�
     const order = await call(boss, "POST", "/api/panel/illegal/orders", { quantity: 10 });
     assert.equal(order.status, 200, JSON.stringify(order.body));
     assert.equal(inv.countOf("BOSS", "argent"), 5000);
-    // 15 cases - papiers (2) - argent (1) = 12, mais le poids limite à 11 ; 10 sont réservées
-    assert.equal(order.body.shop.capacity.free, 1);
+    // 15 cases - papiers (2) - téléphone (1) - argent (1) = 11, mais le poids limite à 10 ; 10 sont réservées
+    assert.equal(order.body.shop.capacity.free, 0);
 
     // La place est réservée par la livraison en attente
     inv.staffAdd({ discordId: "BOSS", itemId: "argent", quantity: 10000, staffId: "RESP" });

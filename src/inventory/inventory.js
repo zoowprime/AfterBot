@@ -141,6 +141,11 @@ function log(discordId, action, itemId, quantity, otherId = null, byId = null) {
         otherId ? String(otherId) : null, byId ? String(byId) : null, Date.now());
 }
 
+// Un téléphone a changé de main : son propriétaire est prévenu (src/phone/handsets.js)
+const phoneMoved = (itemId) => {
+    if (String(itemId).startsWith("afterphone:")) require("../phone/handsets").moved(itemId);
+};
+
 // ---------- Lecture ----------
 
 // Les cases du joueur, dans l'ordre d'arrivée. Chaque case : { id, item_id, quantity, cell, item }
@@ -195,6 +200,8 @@ function countOf(discordId, itemId) {
 function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     const item = requireItem(itemId);
     checkQuantity(quantity);
+    if (itemId === "afterphone") throw new InventoryError("Un téléphone appartient toujours à un joueur.");
+    phoneMoved(itemId);
     const slots = getSlots(discordId);
     const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
 
@@ -235,6 +242,7 @@ function removeFromSlot(slot, quantity) {
     if (quantity > slot.quantity) {
         throw new InventoryError(`Tu n'as que ${formatCount(slot.quantity)} ${slot.item.name}.`);
     }
+    phoneMoved(slot.item_id);
     if (quantity === slot.quantity) {
         db.prepare("DELETE FROM inventory_items WHERE id = ?").run(slot.id);
     } else {
@@ -409,6 +417,19 @@ function withdrawCashImperialCard({ discordId, cardId, dollars, sovereign = fals
 function staffAdd({ discordId, itemId, quantity, staffId }) {
     const item = requireItem(itemId);
     if (item.document) throw new InventoryError("Les papiers sont créés uniquement à la création du personnage (panel).");
+    // Téléphone : un nouvel appareil, avec toutes les données du joueur (l'ancien est bloqué)
+    if (item.id.startsWith("afterphone")) {
+        const handsets = require("../phone/handsets");
+        if (item.id !== handsets.ITEM) throw new InventoryError("Ce téléphone existe déjà.");
+        if (quantity !== 1) throw new InventoryError("Un joueur n'a qu'un seul téléphone.");
+        if (!bank.getPlayer(discordId)) throw new InventoryError("Ce joueur doit d'abord créer son personnage.");
+        if (handsets.statusOf(discordId) === "held") throw new InventoryError("Ce joueur a déjà son téléphone sur lui.");
+        return transaction(() => {
+            handsets.issueRaw(discordId);
+            log(discordId, "staff_add", itemId, 1, null, staffId);
+            return { item, quantity };
+        });
+    }
     return transaction(() => {
         addRaw(discordId, itemId, quantity, "ce joueur");
         log(discordId, "staff_add", itemId, quantity, null, staffId);
@@ -425,19 +446,26 @@ function staffRemove({ discordId, itemId, quantity, staffId }) {
     });
 }
 
-// Vide tout l'inventaire (sauf les papiers), ce qui est porté sur la silhouette et les objets jetés
+// Vide tout l'inventaire (sauf les papiers et son propre téléphone), ce qui est porté sur la silhouette et les objets jetés
 function staffClear({ discordId, staffId }) {
     return transaction(() => {
-        const slots = getSlots(discordId).filter((s) => !s.item.document);
+        const ownPhone = (itemId) => Boolean(require("../phone/handsets").describeFor(discordId, itemId)?.own);
+        const slots = getSlots(discordId).filter((s) => !s.item.document && !ownPhone(s.item_id));
         for (const s of slots) db.prepare("DELETE FROM inventory_items WHERE id = ?").run(s.id);
         const worn = getWorn(discordId).map((w) => ({ item_id: w.item_id, quantity: 1, item: w.item }));
         const bag = db.prepare("SELECT * FROM bag_items WHERE discord_id = ?").all(String(discordId))
             .map((r) => ({ ...r, item: getItem(r.item_id) })).filter((r) => r.item);
-        worn.push(...bag);
+        // Son téléphone était dans le sac : il revient dans l'inventaire
+        for (const r of bag.filter((b) => ownPhone(b.item_id))) {
+            db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)")
+                .run(String(discordId), r.item_id, Date.now(), cells.freeCell("inventory_items", discordId));
+        }
+        worn.push(...bag.filter((b) => !ownPhone(b.item_id)));
         db.prepare("DELETE FROM inventory_equipment WHERE discord_id = ?").run(String(discordId));
         db.prepare("DELETE FROM bag_items WHERE discord_id = ?").run(String(discordId));
         db.prepare("DELETE FROM dropped_items WHERE discord_id = ?").run(String(discordId));
         const removed = [...slots, ...worn];
+        for (const r of removed) phoneMoved(r.item_id);
         log(discordId, "staff_clear", "", removed.length, null, staffId);
         return { removed };
     });
@@ -516,6 +544,7 @@ module.exports = {
     addRaw,
     removeFromSlot,
     removeByItem,
+    phoneMoved,
     logHistory: log,
     move,
     give,
