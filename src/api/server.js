@@ -41,6 +41,7 @@ const { registerPanelAtmRoutes } = require("./panelAtmRoutes");
 const { registerPanelHospitalRoutes } = require("./panelHospitalRoutes");
 const { registerPanelIllegalRoutes } = require("./panelIllegalRoutes");
 const { registerPanelStreetRoutes } = require("./panelStreetRoutes");
+const { registerPanelHeistRoutes } = require("./panelHeistRoutes");
 const { registerPanelFarmRoutes } = require("./panelFarmRoutes");
 const { registerPanelActionRoutes } = require("./panelActionRoutes");
 const { registerPanelMetalRoutes } = require("./panelMetalRoutes");
@@ -740,6 +741,7 @@ function createApiServer(client) {
     registerPanelHospitalRoutes(app, { panelAuth, client });
     registerPanelIllegalRoutes(app, { panelAuth, client });
     registerPanelStreetRoutes(app, { panelAuth, client });
+    registerPanelHeistRoutes(app, { panelAuth, client });
     registerPanelFarmRoutes(app, { panelAuth, client });
     registerPanelActionRoutes(app, { panelAuth, client });
     registerPanelMetalRoutes(app, { panelAuth });

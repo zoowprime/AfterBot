@@ -221,6 +221,9 @@ const ITEMS = [
     { id: "tournevis", category: "outils", name: "Tournevis", emoji: "🪛", weight: 200, stackable: false },
     { id: "crochet", category: "outils", name: "Crochet de serrure", emoji: "🗝️", weight: 50, stackable: true },
 
+    // Braquages (src/heist/)
+    { id: "perceuse", category: "outils", name: "Perceuse", emoji: "🛠️", weight: 2500, stackable: false, description: "Perce les serrures les plus solides. La mèche finit par casser." },
+
     // ---- Cuisine des fast-foods (src/fastfood/) : ce qui est cuit ou préparé avant l'assemblage ----
     { id: "steak_grille", category: "cuisine", name: "Steak grillé", emoji: "🥩", weight: 150, stackable: true },
     { id: "bacon_grille", category: "cuisine", name: "Bacon grillé", emoji: "🥓", weight: 40, stackable: true },
@@ -327,7 +330,10 @@ const ITEMS = [
     { id: "ecstasy", category: "illegal", name: "Ecstasy", emoji: "💊", weight: 5, stackable: true, drug: "ecstasy" },
     { id: "purple_drank", category: "illegal", name: "Purple Drank", emoji: "🍇", weight: 350, stackable: true, drug: "purple drank" },
     { id: "poudre_synthese", category: "illegal", name: "Poudre de synthèse", emoji: "🧪", weight: 100, stackable: true },
-    { id: "sirop_violet", category: "illegal", name: "Sirop violet", emoji: "🍇", weight: 250, stackable: true }
+    { id: "sirop_violet", category: "illegal", name: "Sirop violet", emoji: "🍇", weight: 250, stackable: true },
+    // Braquages (src/heist/)
+    { id: "boitier_piratage", category: "illegal", name: "Boîtier de piratage", emoji: "📟", weight: 400, stackable: true, description: "Trompe une serrure électronique. Il grille après usage." },
+    { id: "bijoux", category: "illegal", name: "Bijoux volés", emoji: "💎", weight: 60, stackable: true, description: "Se revendent chez un prêteur sur gages, depuis Actions, Braquage." }
 ];
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

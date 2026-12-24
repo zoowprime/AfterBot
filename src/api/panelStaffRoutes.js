@@ -28,6 +28,8 @@
 //   POST /api/panel/staff/illegal/prices                  { values: { itemId: prix } }  prix d'import des pièces et matières (Resp. staff+)
 //   GET  /api/panel/staff/street                          ventes de drogue en cours et récentes ; prix et demande par secteur (Resp. staff+)
 //   POST /api/panel/staff/street/cells                    { sector, cells: [{ itemId, price, demand }] }  (Resp. staff+)
+//   GET  /api/panel/staff/heists                          braquages en cours et récents, lieux fermés
+//   POST /api/panel/staff/heists                          { stop: id } ou { reopen: lieu }  (Resp. staff+)
 //   POST /api/panel/staff/street/event                    { sector, kind: police|event, label, pricePct, demand, minutes } ou { sector, end: true }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
@@ -67,6 +69,8 @@ const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
 const supply = require("../illegal/supply");
 const street = require("../illegal/street");
+const heist = require("../heist/heist");
+const { placeOf } = require("../heist/places");
 const { ITEMS, GROUPS, getItem, baseId, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -704,6 +708,19 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         await done(req, { action: end ? "street_event_end" : "street_event", title: end ? "💊 Fin d'événement dans un secteur" : "💊 Événement dans un secteur", details: note,
             fields: [{ name: "Secteur", value: note, inline: false }] });
         res.json({ ok: true, message: end ? "Événement terminé." : "Événement lancé.", ...street.staffView() });
+    }));
+
+    // Braquages en cours et récents ; arrêter et rouvrir un lieu (responsables)
+    app.get("/api/panel/staff/heists", panelAuth, need("players"), handle(async (req, res) => {
+        res.json(heist.staffView());
+    }));
+
+    app.post("/api/panel/staff/heists", panelAuth, need("company"), handle(async (req, res) => {
+        const { stop, reopen } = req.body || {};
+        const place = stop ? placeOf(heist.staffStop({ heistId: stop, staffId: req.discordId }).place).name : heist.staffReopen({ place: reopen, staffId: req.discordId });
+        await done(req, { action: stop ? "heist_stop" : "heist_reopen", title: stop ? "🏦 Braquage arrêté" : "🏦 Lieu de braquage rouvert", details: place,
+            fields: [{ name: "Lieu", value: place, inline: false }] });
+        res.json({ ok: true, message: stop ? "Braquage arrêté." : "Lieu rouvert.", ...heist.staffView() });
     }));
 
     // Mode test : le staff teste la tablette (gérant ou joueur) sans attente ni paiement

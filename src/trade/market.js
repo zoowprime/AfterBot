@@ -49,7 +49,7 @@ const MARKET = {
             { to: ["gunshop", "metallurgy"], items: ["fer_traite", "cuivre_traite", "minerai_fer", "minerai_cuivre", "charbon"] },
             { to: ["gunshop", "garage"], clients: true, items: ["boulonnerie"] },
             { to: ["realestate"], items: ["cle_vierge", "serrure"] },
-            { to: ["garage"], clients: true, items: ["kit_reparation", "kit_custom", "caisse_garage", "jeu_cles", "tournevis", "cric", "cle_choc", "pistolet_peinture"] }
+            { to: ["garage"], clients: true, items: ["kit_reparation", "kit_custom", "caisse_garage", "jeu_cles", "tournevis", "cric", "cle_choc", "pistolet_peinture", "perceuse"] }
         ]
     },
     gunshop: {

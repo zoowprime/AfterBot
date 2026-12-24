@@ -255,5 +255,41 @@ module.exports = {
             { d: P.ellipse(214, 190, 12, 8), mat: "inox" },
             (ctx) => powderPile(ctx, 214, 190, 16, 6, 9)
         ]
+    },
+
+    // Boîtier de piratage : coque durcie, écran de code, antennes et pinces
+    boitier_piratage: {
+        parts: [
+            { d: P.rrect(66, 14, 12, 58, 5), mat: "polymere" }, { d: P.rrect(88, 26, 12, 46, 5), mat: "polymere" },
+            { stroke: "M176 206 Q190 240 214 232 Q236 224 228 196", color: "#8f1d18", width: 9 }, { stroke: "M176 206 Q190 240 214 232 Q236 224 228 196", color: "#e8463c", width: 4 },
+            { d: P.poly([[218, 200], [238, 200], [234, 166], [222, 166]]), mat: "laiton" },
+            { d: P.rrect(34, 60, 172, 160, 18), mat: "polymere", spec: 0.3 },
+            { d: P.rrect(48, 74, 144, 84, 8), mat: couleur("#0b1512", { clair: 0.15, fonce: -0.4, spec: 0 }), flat: true, rimWidth: 0.8 },
+            (ctx) => {
+                label(ctx, "7 F 0 3", 120, 98, 20, "#46f5b0");
+                label(ctx, "A 9 · ·", 120, 122, 20, "#2aa47a");
+                ctx.fillStyle = "rgba(70,245,176,0.2)"; ctx.fillRect(60, 140, 120, 7);
+                ctx.fillStyle = "#46f5b0"; ctx.fillRect(60, 140, 74, 7);
+            },
+            ...[0, 1, 2, 3].map((i) => ({ d: P.rrect(50 + i * 28, 172, 20, 14, 4), mat: "caoutchouc", noShadow: true })),
+            ...[0, 1, 2, 3].map((i) => ({ d: P.rrect(50 + i * 28, 194, 20, 14, 4), mat: "caoutchouc", noShadow: true })),
+            { d: P.circle(180, 190, 11), mat: couleur("#e8322a", { spec: 0.8 }), noShadow: true }
+        ]
+    },
+
+    // Bijoux volés : collier d'or, bague au diamant et pierres
+    bijoux: {
+        parts: [
+            { stroke: "M40 48 Q48 168 128 178 Q208 168 216 48", color: "#7a5410", width: 13 },
+            { stroke: "M40 48 Q48 168 128 178 Q208 168 216 48", color: "#f3c64b", width: 8 },
+            ...[[43, 76], [52, 108], [70, 138], [96, 160], [160, 160], [186, 138], [204, 108], [213, 76]].map(([x, y]) => ({ d: P.circle(x, y, 8), mat: "laiton", spec: 0.8, rimWidth: 0.8 })),
+            { d: P.poly([[128, 166], [156, 186], [146, 222], [128, 240], [110, 222], [100, 186]]), mat: "laiton", spec: 0.7 },
+            { d: P.poly([[128, 176], [146, 190], [139, 216], [128, 228], [117, 216], [110, 190]]), mat: couleur("#d61f4b", { spec: 0.9 }), noShadow: true },
+            { d: P.poly([[128, 176], [146, 190], [128, 200], [110, 190]]), mat: couleur("#ff6f91", { spec: 0.9 }), noShadow: true, noRim: true },
+            { d: `${P.circle(128, 104, 34)}${P.circle(128, 104, 25)}`, mat: "laiton", rule: "evenodd", spec: 0.8 },
+            { d: P.poly([[106, 44], [150, 44], [162, 58], [128, 88], [94, 58]]), mat: couleur("#bfeaff", { spec: 1 }) },
+            { d: P.poly([[106, 44], [150, 44], [162, 58], [94, 58]]), mat: couleur("#eefaff", { spec: 1 }), noShadow: true, noRim: true },
+            { line: [[116, 58], [128, 86]], color: "rgba(60,130,170,0.6)", width: 1.6 }, { line: [[140, 58], [128, 86]], color: "rgba(60,130,170,0.6)", width: 1.6 }
+        ]
     }
 };
