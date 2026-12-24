@@ -27,6 +27,7 @@ const CROPS = [
     { id: "tomate", name: "Tomates", item: "tomate", emoji: "🍅" },
     { id: "salade", name: "Salades", item: "salade", emoji: "🥬" },
     { id: "oignon", name: "Oignons", item: "oignon", emoji: "🧅" },
+    { id: "pomme_de_terre", name: "Pommes de terre", item: "pomme_de_terre", emoji: "🥔" },
     { id: "ble", name: "Blé", item: "ble", emoji: "🌾" },
     { id: "chanvre", name: "Chanvre", item: "graines_cannabis", emoji: "🌱" }
 ];

@@ -7,6 +7,7 @@
 //                bloc opératoire) : voir src/hospital/
 //   "farm"     : Ferme (compostage → engrais, cultures, élevage) : voir src/farm/
 //   "metallurgy" : Métallurgie (récolte, traitement, fonte, caisses) : voir src/metal/
+//   "fastfood" : Fast Food (cuissons, comptoir, burgers, menus) : voir src/fastfood/
 //   les autres : pour l'instant comme une entreprise classique (nom du
 //                secteur affiché partout) ; leurs outils viendront plus tard.
 // unique : une seule entreprise de ce secteur en ville (institutions).
@@ -88,8 +89,8 @@ const SECTORS = [
         name: "Fast Food",
         emoji: "🍔",
         icon: "food",
-        description: "Restauration rapide : menus, boissons, livraison.",
-        activity: "Restauration rapide."
+        description: "Restauration rapide : cuissons, burgers et menus, avec les produits des fermes. Outils dans l'onglet « Cuisine ».",
+        activity: "Burgers, frites et menus à emporter."
     },
     {
         id: "gunshop",

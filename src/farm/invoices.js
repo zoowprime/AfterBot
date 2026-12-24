@@ -36,7 +36,7 @@ const MAX_UNIT = 100_000;           // $ par unité
 const MAX_TOTAL = 1_000_000;        // $ par facture
 // Ce qu'une ferme peut facturer, avec le prix conseillé de départ ($ l'unité, provisoire)
 const PRODUCTS = {
-    engrais: 40, graines_cannabis: 15, tomate: 3, salade: 4, oignon: 2, ble: 20, pain: 5,
+    engrais: 40, graines_cannabis: 15, tomate: 3, salade: 4, oignon: 2, pomme_de_terre: 2, ble: 20, pain: 5,
     fumier: 10, oeuf: 1, lait: 3, laine: 12, cuir: 40, viande_volaille: 8, viande_porc: 10, viande_boeuf: 12, viande_mouton: 10
 };
 

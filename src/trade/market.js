@@ -30,7 +30,7 @@ const EVERYONE = "*";
 const MARKET = {
     farm: {
         sells: [
-            { to: ["fastfood", "store247"], clients: true, items: ["tomate", "salade", "oignon", "pain", "oeuf", "lait", "viande_volaille", "viande_porc", "viande_boeuf", "viande_mouton"] },
+            { to: ["fastfood", "store247"], clients: true, items: ["tomate", "salade", "oignon", "pomme_de_terre", "pain", "oeuf", "lait", "viande_volaille", "viande_porc", "viande_boeuf", "viande_mouton"] },
             { to: ["fastfood", "liquor", "farm"], clients: true, items: ["ble"] },
             { to: ["gunshop"], clients: true, items: ["cuir", "laine"] },
             { to: ["farm"], clients: true, items: ["engrais", "fumier", "graines_cannabis"] }
@@ -65,7 +65,14 @@ const MARKET = {
         ]
     },
     fastfood: {
-        sells: [{ to: EVERYONE, clients: true, items: { burger: 25, sandwich: 18, donut: 6, soda: 6, cafe: 5 } }],
+        // Cuisiné sur place avec les produits des fermes : src/fastfood/recipes.js
+        sells: [{
+            to: EVERYONE, clients: true, items: {
+                menu_classique: 34, menu_cheese: 37, menu_bacon: 48, menu_poulet: 38,
+                burger: 20, cheeseburger: 23, burger_bacon: 35, burger_poulet: 22, burger_oeuf: 27, sandwich: 18,
+                frites: 8, nuggets: 12, milkshake: 9, donut: 6, soda: 6, cafe: 5
+            }
+        }],
         imports: { soda: 2, cafe: 2, donut: 3 }
     },
     store247: {
