@@ -3,6 +3,6 @@ couleur: #FF2FB3
 image: reglement-civil.webp
 titre: Règlement civil
 bouton: 🏙️ Règlement civil
-retour: oui
+sommaire: oui
 ---
--# La suite arrive bientôt.
+# Règlement civil

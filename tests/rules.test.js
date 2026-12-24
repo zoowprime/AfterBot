@@ -3,6 +3,7 @@ const assert = require("node:assert");
 const fs = require("fs");
 const { MessageFlags } = require("discord.js");
 const { loadRules, parsePage, problems } = require("../src/rules/rules");
+const { chaptersOf } = require("../src/rules/view");
 const event = require("../src/events/rulesChannel");
 
 // Faux salon Discord : garde les messages, compte les modifications
@@ -42,7 +43,6 @@ function world({ rules = "R1", failAfter = Infinity } = {}) {
 
 const count = loadRules().length;
 
-const summaryAt = loadRules().findIndex((p) => p.summary);
 
 // Modifie un fichier du règlement (ou l'enlève si change renvoie null) le temps d'un essai
 async function withFile(name, change, run) {
@@ -83,7 +83,9 @@ test("règlement : messages dans l'ordre, sommaire complet, et rien au redémarr
     pages.forEach((p, i) => {
         const text = w.texts()[i];
         assert.ok(text.includes(`reglement-${p.id}-`));
+        const summaryAt = pages.slice(0, i).findLastIndex((s) => s.summary);
         if (p.button) assert.ok(w.texts()[summaryAt].includes(`https://discord.com/channels/G1/R1/${messages[i].id}"`));
+        if (p.summary) assert.equal(text.split("https://discord.com/").length - 1, chaptersOf(p, pages).length);
         if (p.back) assert.ok(text.includes(`/R1/${messages[summaryAt].id}"`) && text.includes('/G1/T1"'));
         assert.ok(messages[i].payload.flags & MessageFlags.IsComponentsV2);
         assert.deepStrictEqual(messages[i].payload.allowedMentions, { parse: [] });

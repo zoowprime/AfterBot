@@ -22,11 +22,18 @@ async function pagePicture(page) {
     return { bytes: await ruleBanner(page), extension: ".jpg" };
 }
 
+// Un sommaire mène aux messages qui le suivent, jusqu'au sommaire suivant compris
+function chaptersOf(page, pages) {
+    const after = pages.slice(pages.indexOf(page) + 1);
+    const next = after.findIndex((p) => p.summary);
+    return (next < 0 ? after : after.slice(0, next + 1)).filter((p) => p.button);
+}
+
 // links : { nom d'un message: son adresse }. Vide tant que les messages ne sont pas envoyés.
 function buttonsOf(page, pages, { links = {}, tickets }) {
-    if (page.summary) return pages.filter((p) => p.button && links[p.id]).map((p) => link(p.button.label, p.button.emoji, links[p.id]));
+    if (page.summary) return chaptersOf(page, pages).filter((p) => links[p.id]).map((p) => link(p.button.label, p.button.emoji, links[p.id]));
     if (!page.back) return [];
-    const top = links[pages.find((p) => p.summary)?.id];
+    const top = links[pages.slice(0, pages.indexOf(page)).findLast((p) => p.summary)?.id];
     return [top && link("Retour au sommaire", "⬆️", top), tickets && link("Une question ?", "🎫", tickets)].filter(Boolean);
 }
 
@@ -63,4 +70,4 @@ function pageMessage(page, pages, picture, context = {}) {
     };
 }
 
-module.exports = { pagePicture, pageMessage };
+module.exports = { chaptersOf, pagePicture, pageMessage };
