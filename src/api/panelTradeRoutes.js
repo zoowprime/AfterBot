@@ -25,7 +25,7 @@ const invoices = require("../farm/invoices");
 const trade = require("../trade/trade");
 const sales = require("../trade/sales");
 const workshop = require("../trade/workshop");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("commerce");
 const { sendDm } = require("./panelLog");
 
 function registerPanelTradeRoutes(app, { panelAuth, client }) {

@@ -1,9 +1,14 @@
 const {
-    SlashCommandBuilder,
-    EmbedBuilder,
-    MessageFlags
+    ActionRowBuilder,
+    AttachmentBuilder,
+    ContainerBuilder,
+    MessageFlags,
+    SlashCommandBuilder
 } = require("discord.js");
 const ui = require("../utils/embeds");
+const { sendDm } = require("../api/panelLog");
+const { THEMES } = require("../visuals/themes");
+const { welcomeBanner } = require("../visuals/banners");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -30,6 +35,7 @@ module.exports = {
                 .setName("informations")
                 .setDescription("ℹ️ Informations complémentaires (facultatif)")
                 .setRequired(false)
+                .setMaxLength(900)
         )
         .addUserOption(option =>
             option
@@ -39,153 +45,76 @@ module.exports = {
         ),
 
     async execute(interaction) {
-        const config = interaction.client.config;
-
+        const { roles, api } = interaction.client.config;
         const joueur = interaction.options.getMember("membre");
         const typeWL = interaction.options.getString("type");
         const informations = interaction.options.getString("informations");
         const parrain = interaction.options.getUser("parrain");
 
-        const roleWhitelist = config.roles.whitelist;
-        const roleArrivant = config.roles.arrivant;
-        const roleOral = config.roles.oralEnCours;
+        let problem = null;
+        if (!joueur || !joueur.manageable) problem = "Ce membre ne peut pas être modifié par AfterBot.";
+        else if (joueur.user.bot) problem = "Les bots ne peuvent pas recevoir de whitelist.";
+        else if (joueur.roles.cache.has(roles.whitelist)) problem = `${joueur} possède déjà le rôle Whitelist.`;
+        if (problem) return ui.replyPrivate(interaction, ui.error(problem));
 
-        // Vérification du membre
-        if (!joueur || !joueur.manageable) {
-            return interaction.reply({
-                embeds: [ui.error("Ce membre ne peut pas être modifié par AfterBot.")],
-                flags: MessageFlags.Ephemeral
-            });
-        }
-
-        if (joueur.user.bot) {
-            return interaction.reply({
-                embeds: [ui.error("Les bots ne peuvent pas recevoir de whitelist.")],
-                flags: MessageFlags.Ephemeral
-            });
-        }
-
-        if (joueur.roles.cache.has(roleWhitelist)) {
-            return interaction.reply({
-                embeds: [ui.error(`${joueur} possède déjà le rôle Whitelist.`)],
-                flags: MessageFlags.Ephemeral
-            });
-        }
-
-        // Création de l'embed de whitelist
-        const embedWL = new EmbedBuilder()
-            .setColor(0xE74C3C)
-            .setTitle("📜 Informations de la whitelist")
-            .setThumbnail(joueur.user.displayAvatarURL({ size: 256 }))
-            .addFields(
-                {
-                    name: "👤 Membre",
-                    value: `${joueur}`,
-                    inline: true
-                },
-                {
-                    name: "🏷️ Type de whitelist",
-                    value: typeWL,
-                    inline: true
-                },
-                {
-                    name: "ℹ️ Informations supplémentaires",
-                    value: informations || "Aucune information supplémentaire.",
-                    inline: false
-                },
-                {
-                    name: "🤝 Parrainé par",
-                    value: parrain ? `${parrain}` : "Aucun parrain renseigné.",
-                    inline: false
-                },
-                {
-                    name: "✅ Whitelist par",
-                    value: `${interaction.user}`,
-                    inline: false
-                }
-            )
-            .setFooter({ text: "After Story • Whitelist" })
-            .setTimestamp();
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
         try {
-            // Attribution du rôle Whitelist
-            await joueur.roles.add(roleWhitelist);
-
-            // Retrait des anciens rôles
-            if (roleArrivant && joueur.roles.cache.has(roleArrivant)) {
-                await joueur.roles.remove(roleArrivant);
+            await joueur.roles.add(roles.whitelist);
+            for (const old of [roles.arrivant, roles.oralEnCours]) {
+                if (old && joueur.roles.cache.has(old)) await joueur.roles.remove(old);
             }
-
-            if (roleOral && joueur.roles.cache.has(roleOral)) {
-                await joueur.roles.remove(roleOral);
-            }
-
-            // Message public
-            await interaction.reply({
-                content: `🎉 Félicitations ${joueur} ! Tu as été ajouté à la whitelist de **After Story** en tant que **${typeWL}**.`
-            });
-
-            // Envoi du DM
-            try {
-                await joueur.send({
-                    embeds: [embedWL]
-                });
-            } catch (error) {
-                console.warn(`⚠️ Impossible d'envoyer un DM à ${joueur.user.tag}.`);
-            }
-
-            // Logs
-            const salonLogs = interaction.client.channels.cache.get(config.channels.logs);
-
-            if (salonLogs) {
-                const embedLogs = new EmbedBuilder()
-                    .setColor(0xE74C3C)
-                    .setTitle("📜 Attribution de whitelist")
-                    .setThumbnail(joueur.user.displayAvatarURL({ size: 256 }))
-                    .addFields(
-                        {
-                            name: "👤 Membre",
-                            value: `${joueur} (${joueur.user.tag})`,
-                            inline: false
-                        },
-                        {
-                            name: "🏷️ Type de whitelist",
-                            value: typeWL,
-                            inline: true
-                        },
-                        {
-                            name: "✅ Whitelist par",
-                            value: `${interaction.user}`,
-                            inline: true
-                        },
-                        {
-                            name: "🤝 Parrain",
-                            value: parrain ? `${parrain}` : "Aucun",
-                            inline: false
-                        },
-                        {
-                            name: "ℹ️ Informations",
-                            value: informations || "Aucune information supplémentaire.",
-                            inline: false
-                        }
-                    )
-                    .setFooter({ text: "After Story • Logs" })
-                    .setTimestamp();
-
-                await salonLogs.send({
-                    embeds: [embedLogs]
-                });
-            }
-
         } catch (error) {
             console.error("Erreur lors de l'attribution de la whitelist :", error);
+            return ui.replyPrivate(interaction, ui.error("Une erreur est survenue lors de l'attribution de la whitelist."));
+        }
 
-            if (!interaction.replied && !interaction.deferred) {
-                await interaction.reply({
-                    embeds: [ui.error("Une erreur est survenue lors de l'attribution de la whitelist.")],
-                    flags: MessageFlags.Ephemeral
-                });
-            }
+        const fields = [
+            { name: "🏷️ Type", value: typeWL, inline: true },
+            { name: "🤝 Parrain", value: parrain ? `${parrain}` : "Aucun", inline: true },
+            informations ? { name: "ℹ️ Informations", value: informations, inline: false } : null
+        ];
+        const steps = "**Pour commencer**\n1. Ouvre le panel et connecte-toi avec Discord.\n2. Crée ton personnage : ton téléphone arrive tout seul.\n3. Clique sur « Je suis en jeu » et entre en scène.";
+        const wl = ui.themed("whitelist");
+
+        const sent = await sendDm(interaction.client, joueur.id, { embeds: [wl.card({
+            title: "🎉 Tu es whitelisté sur After Story",
+            description: steps,
+            fields: [...fields, { name: "✅ Validé par", value: `${interaction.user}`, inline: true }]
+        })] });
+        await ui.sendLog(interaction.client, ui.logEmbed({
+            title: "📜 Whitelist accordée", color: ui.COLORS.success,
+            member: joueur.user, staff: interaction.user, fields
+        }));
+
+        try {
+            await ui.replyPrivate(interaction, ui.success("📜 Whitelist accordée", `${joueur} est maintenant whitelisté.`, [
+                ...fields,
+                { name: "📨 Message privé", value: sent ? "Envoyé" : "Non reçu (MP fermés)", inline: true }
+            ]));
+
+            // Annonce visible de tous, avec l'avatar du joueur
+            const banner = await welcomeBanner({
+                name: joueur.displayName,
+                avatarUrl: joueur.user.displayAvatarURL({ extension: "png", size: 256 })
+            });
+            const box = new ContainerBuilder()
+                .setAccentColor(THEMES.whitelist.color)
+                .addMediaGalleryComponents(ui.image("bienvenue.jpg", `Bienvenue ${joueur.displayName}`))
+                .addTextDisplayComponents(ui.text(`### 🎉 Félicitations ${joueur} !\nTu rejoins la whitelist d'**After Story** en tant que **${typeWL}**.`))
+                .addSeparatorComponents(ui.line())
+                .addTextDisplayComponents(ui.text(steps));
+            const url = ui.panelUrl(api?.phoneUrl);
+            if (url) box.addActionRowComponents(new ActionRowBuilder().addComponents(ui.panelButton(url)));
+            await interaction.followUp({
+                components: [box],
+                files: [new AttachmentBuilder(banner, { name: "bienvenue.jpg" })],
+                flags: MessageFlags.IsComponentsV2,
+                allowedMentions: { users: [joueur.id] }
+            });
+        } catch (error) {
+            // La whitelist est déjà donnée : seule l'annonce a échoué
+            console.error("Annonce de whitelist impossible :", error);
         }
     }
 };

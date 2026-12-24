@@ -40,11 +40,13 @@ async function sendLog(client, { title, memberId = null, staffId = null, fields 
     }
 }
 
-// MP au joueur. Renvoie true si le message est parti.
-async function sendDm(client, discordId, payload) {
+// MP au joueur : carte avec le bandeau du thème et un bouton vers le panel.
+// Renvoie true si le message est parti.
+async function sendDm(client, discordId, { embeds: [embed] }) {
     try {
         const user = await userOf(client, discordId);
-        await user.send(payload);
+        const panel = client.config?.api?.phoneUrl;
+        await user.send(await ui.toMessage(embed, { banner: true, panel }));
         return true;
     } catch {
         return false;

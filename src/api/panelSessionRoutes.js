@@ -11,7 +11,7 @@
 
 const presence = require("../session/presence");
 const inv = require("../inventory/inventory");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("session");
 const { sendLog, sendDm } = require("./panelLog");
 
 const SWEEP_MS = 60_000;

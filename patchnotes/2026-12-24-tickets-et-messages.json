@@ -1,0 +1,14 @@
+{
+  "titre": "Des tickets tout neufs",
+  "intro": "Demander de l'aide devient plus simple, et les messages du bot changent de style.",
+  "ajouts": [
+    "**Formulaire par motif** : clique sur ton motif, remplis la petite fenêtre, et ton salon privé s'ouvre avec toutes tes réponses.",
+    "**Suivi en direct** : tu vois qui s'occupe de ton ticket, s'il est en attente ou repris.",
+    "**Fermeture** : tu reçois un message privé, avec le mot du staff s'il en a laissé un.",
+    "**Whitelist** : une carte de bienvenue avec ton avatar et les premières étapes pour jouer."
+  ],
+  "ameliorations": [
+    "**Panneau des tickets** : nouvelle présentation, avec les fonds du panel qui défilent.",
+    "**Messages privés du bot** : une image par sujet (banque, métiers, hôpital…) et un bouton pour ouvrir le panel."
+  ]
+}

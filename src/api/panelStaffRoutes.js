@@ -53,7 +53,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const { EmbedBuilder } = require("discord.js");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const inv = require("../inventory/inventory");
@@ -67,6 +66,9 @@ const { ITEMS, GROUPS, getItem, baseId, categoryOf } = require("../inventory/cat
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
 const ui = require("../utils/embeds");
+const uiJobs = ui.themed("metiers");
+const uiCare = ui.themed("hopital");
+const uiNetwork = ui.themed("reseau");
 const { can, gradeRank, GRADE_LABELS } = require("./panelAccess");
 const { sendLog, sendDm } = require("./panelLog");
 const { createModeration } = require("./panelModeration");
@@ -473,7 +475,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const id = targetOf(req);
         const on = licences.setOfficial({ discordId: id, on: Boolean(req.body?.on), staffId: req.discordId });
         if (on) {
-            await sendDm(client, id, { embeds: [ui.info("🏛️ Département de la Santé", "Tu es nommé agent du gouvernement à la Santé.\nTu délivres, suspends et retires les licences médicales depuis le panel, onglet **Métiers**.")] }).catch(() => false);
+            await sendDm(client, id, { embeds: [uiCare.info("🏛️ Département de la Santé", "Tu es nommé agent du gouvernement à la Santé.\nTu délivres, suspends et retires les licences médicales depuis le panel, onglet **Métiers**.")] }).catch(() => false);
         }
         await done(req, {
             action: on ? "health_official_add" : "health_official_remove", targetId: id,
@@ -487,7 +489,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const id = targetOf(req);
         const on = illegal.setManager({ discordId: id, on: Boolean(req.body?.on), staffId: req.discordId });
         if (on) {
-            await sendDm(client, id, { embeds: [ui.info("🕶️ Gérant illégal", "Tu es nommé **gérant illégal**.\nDepuis le panel, onglet **Métiers → Illégal**, tu commandes des tablettes à l'étranger (payées en liquide) et tu les revends aux joueurs au prix que tu veux.")] }).catch(() => false);
+            await sendDm(client, id, { embeds: [uiNetwork.info("🕶️ Gérant illégal", "Tu es nommé **gérant illégal**.\nDepuis le panel, onglet **Métiers → Illégal**, tu commandes des tablettes à l'étranger (payées en liquide) et tu les revends aux joueurs au prix que tu veux.")] }).catch(() => false);
         }
         await done(req, {
             action: on ? "illegal_manager_add" : "illegal_manager_remove", targetId: id,
@@ -665,7 +667,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const motif = motifOf(req.body);
         const out = factions.staffDissolve({ factionId: req.params.fid, staffId: req.discordId, reason: motif });
         for (const m of out.members) {
-            await sendDm(client, m.id, { embeds: [ui.info("🕶️ Faction dissoute", `Le staff a dissous la faction **${out.faction.name}**.`)] }).catch(() => false);
+            await sendDm(client, m.id, { embeds: [uiNetwork.info("🕶️ Faction dissoute", `Le staff a dissous la faction **${out.faction.name}**.`)] }).catch(() => false);
         }
         await done(req, { action: "illegal_faction_dissolve", title: "🕶️ Faction illégale dissoute", details: `${out.faction.name} · ${motif}`,
             fields: [{ name: "Faction", value: out.faction.name, inline: true }, { name: "Membres", value: String(out.members.length), inline: true }, { name: "Motif", value: motif, inline: false }] });
@@ -741,7 +743,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         if (typed !== c.name.toLowerCase()) throw fail("Recopie exactement le nom de l'entreprise pour confirmer.");
         const { company: closed, stock, employees } = company.deleteCompany({ companyId: c.id, staffId: req.discordId, reason: motif });
         const lost = stock.map((row) => `${row.item.emoji || ""} ${row.item.name} x${row.quantity}`.trim()).join("\n").slice(0, 1000) || "Stockage vide";
-        const dm = (text) => ({ embeds: [ui.info("🏢 Entreprise fermée", text)] });
+        const dm = (text) => ({ embeds: [uiJobs.info("🏢 Entreprise fermée", text)] });
         await sendDm(client, closed.boss_id, dm(`Le staff a fermé ton entreprise **${closed.name}**.\nMotif : ${motif}`));
         await Promise.all(employees.map((e) => sendDm(client, e.discord_id,
             dm(`L'entreprise **${closed.name}** a été fermée par le staff : tu n'y travailles plus.`))));
@@ -765,7 +767,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         if (!validId(employeeId)) throw fail("Choisis un joueur.");
         company.staffHire({ companyId: c.id, employeeId, staffId: req.discordId });
         const who = await targetName(employeeId);
-        await sendDm(client, employeeId, { embeds: [ui.success("🏢 Nouvel emploi", `Le staff t'a ajouté à l'entreprise **${c.name}**. Ouvre l'onglet Métiers du panel.`)] });
+        await sendDm(client, employeeId, { embeds: [uiJobs.success("🏢 Nouvel emploi", `Le staff t'a ajouté à l'entreprise **${c.name}**. Ouvre l'onglet Métiers du panel.`)] });
         await done(req, {
             action: "company_hire", targetId: employeeId, title: "👷 Embauche par le staff", details: c.name,
             fields: [{ name: "🏢 Entreprise", value: `${c.name} (#${c.id})`, inline: true }]
@@ -808,8 +810,8 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const keep = req.body?.keepOldBoss !== false;
         const { oldBossId, company: updated } = company.changeBoss({ companyId: c.id, newBossId, staffId: req.discordId, keepOldBoss: keep });
         const [who, oldWho] = [await targetName(newBossId), await targetName(oldBossId)];
-        await sendDm(client, newBossId, { embeds: [ui.success("👑 Tu es patron !", `Le staff t'a confié **${updated.name}**. Gère-la depuis l'onglet Métiers du panel.`)] });
-        await sendDm(client, oldBossId, { embeds: [ui.info("🏢 Changement de patron", `**${who}** dirige maintenant **${updated.name}**. ${keep ? "Tu restes employé." : "Tu ne fais plus partie de l'entreprise."}`)] });
+        await sendDm(client, newBossId, { embeds: [uiJobs.success("👑 Tu es patron !", `Le staff t'a confié **${updated.name}**. Gère-la depuis l'onglet Métiers du panel.`)] });
+        await sendDm(client, oldBossId, { embeds: [uiJobs.info("🏢 Changement de patron", `**${who}** dirige maintenant **${updated.name}**. ${keep ? "Tu restes employé." : "Tu ne fais plus partie de l'entreprise."}`)] });
         await done(req, {
             action: "company_boss", targetId: newBossId, title: "👑 Nouveau patron", details: `${updated.name} · ${oldWho} → ${who}`,
             fields: [
@@ -828,7 +830,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const motif = motifOf(req.body);
         company.staffFire({ companyId: c.id, employeeId, staffId: req.discordId, reason: motif });
         const who = await targetName(employeeId);
-        await sendDm(client, employeeId, { embeds: [ui.info("🏢 Licenciement", `Le staff t'a retiré de l'entreprise **${c.name}**.\nMotif : ${motif}`)] });
+        await sendDm(client, employeeId, { embeds: [uiJobs.info("🏢 Licenciement", `Le staff t'a retiré de l'entreprise **${c.name}**.\nMotif : ${motif}`)] });
         await done(req, {
             action: "company_fire", targetId: employeeId, title: "🚪 Licenciement par le staff", details: `${c.name} · ${motif}`,
             color: ui.COLORS.warning,
@@ -913,17 +915,15 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
 
     // Code Buckme Pro envoyé en MP au patron (montré au staff seulement si les MP sont fermés)
     async function sendCode(bossId, companyRow, code, title) {
-        const embed = new EmbedBuilder()
-            .setColor(ui.COLORS.bank)
-            .setTitle(title)
-            .setDescription("Ouvre **Buckme Pro** sur ton téléphone et tape ce code. Ne le partage avec personne.")
-            .addFields(
+        const embed = ui.themed("banque").card({
+            title,
+            description: "Ouvre **Buckme Pro** sur ton téléphone et tape ce code. Ne le partage avec personne.",
+            fields: [
                 { name: "🏢 Entreprise", value: companyRow.name, inline: true },
                 { name: "🏦 Compte", value: spaced(companyRow.account_number), inline: true },
-                { name: "🔑 Code d'accès", value: `||${code}||`, inline: false }
-            )
-            .setFooter({ text: "After Story • Buckme Pro" })
-            .setTimestamp();
+                { name: "🔑 Code d'accès", value: `||${code}||`, inline: true }
+            ]
+        });
         return sendDm(client, bossId, { embeds: [embed] });
     }
 
@@ -979,12 +979,10 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
         const name = await staffName(req);
 
         // MP au joueur avant le ban (après, Discord ne le permet plus), comme /ban
-        const dm = new EmbedBuilder()
-            .setColor(ui.COLORS.moderation)
-            .setTitle("🔨 Vous avez été banni d'After Story")
-            .addFields({ name: "📝 Motif", value: reason, inline: false })
-            .setFooter({ text: ui.FOOTER })
-            .setTimestamp();
+        const dm = ui.themed("sanction").card({
+            title: "🔨 Tu as été banni d'After Story",
+            fields: [{ name: "📝 Motif", value: reason, inline: false }]
+        });
         // Vérifie d'abord que le ban est possible (sinon le joueur recevrait un MP pour rien)
         await moderation.check(id);
         const warned = await sendDm(client, id, { embeds: [dm] });

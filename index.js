@@ -4,6 +4,7 @@ const path = require("path");
 const {
     Client,
     GatewayIntentBits,
+    IntentsBitField,
     Collection,
     REST,
     Routes
