@@ -22,7 +22,7 @@ const { getItem } = require("../inventory/catalogue");
 const parts = require("../weapons/parts");
 const illegal = require("./illegal");
 const factions = require("./factions");
-const { getBusiness } = require("./businesses");
+const { BUSINESSES, getBusiness } = require("./businesses");
 
 const { IllegalError, nameOf } = illegal;
 const MIN_MS = 6_000;
@@ -47,7 +47,7 @@ db.exec(`
 function kindOf(recipeId) {
     if (recipeId === "ammo") return "ammo";
     if (["weed", "coke_pure", "coke_cut"].includes(recipeId)) return recipeId;
-    return parts.classOf(recipeId) || "pistol";
+    return parts.gameOf(parts.classOf(recipeId));
 }
 
 const QUALITY = [[90, "Excellente"], [70, "Bonne"], [45, "Correcte"], [0, "Médiocre"]];
@@ -74,10 +74,12 @@ function recipeFor(m, recipeId) {
 
 const lines = (list) => list.map(([id, q]) => ({ itemId: id, name: getItem(id)?.name || id, quantity: q }));
 
+// Recette d'une fabrication déjà lancée (l'arme a pu changer de business depuis)
+const recipeOf = (row) => [getBusiness(row.business), ...BUSINESSES].flatMap((b) => b?.recipes || []).find((x) => x.id === row.recipe_id);
+
 function craftOut(row) {
     if (!row) return null;
-    const b = getBusiness(row.business);
-    const r = b?.recipes.find((x) => x.id === row.recipe_id);
+    const r = recipeOf(row);
     return {
         id: row.id,
         recipeId: row.recipe_id,
@@ -122,8 +124,7 @@ function start({ discordId, recipeId }) {
 function ownRunning(discordId, craftId) {
     const row = runningRow(discordId);
     if (!row || (craftId && row.id !== Number(craftId))) throw new IllegalError("Aucune fabrication en cours.");
-    const b = getBusiness(row.business);
-    const r = b?.recipes.find((x) => x.id === row.recipe_id);
+    const r = recipeOf(row);
     if (!r) throw new IllegalError("Recette introuvable.");
     return { row, recipe: r };
 }

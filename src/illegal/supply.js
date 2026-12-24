@@ -33,7 +33,7 @@ const MAX_PRICE = 10_000_000;
 const DEFAULT_PRICES = {
     carcasse_pistolet: 600, carcasse_smg: 1200, carcasse_pompe: 1500, carcasse_fusil: 2000,
     canon_court: 300, canon_lisse: 600, canon_long: 800, mecanisme_arme: 400, lunette: 900,
-    douilles: 80, poudre: 60,
+    douilles: 80, poudre: 60, fer_traite: 40, cuivre_traite: 45, boulonnerie: 65, cuir: 55, biere: 12,
     sachets_vides: 5, feuilles_coca: 60, solvant: 120, produit_coupe: 50
 };
 

@@ -3,13 +3,13 @@
 // -----------------------------------------
 // Le gérant illégal attribue UN business à une faction depuis sa tablette.
 // Le marché est réparti entre plusieurs groupes (règle de Lenzo) :
-//   Armes légères  pistolets, mitraillettes à une main (+ chargeurs)
-//   Armes lourdes  fusils à pompe, fusils d'assaut, de précision (+ chargeurs)
+//   Armes légères  pistolets, mitraillettes, corps à corps (+ chargeurs)
+//   Armes lourdes  fusils, mitrailleuses, lanceurs, explosifs (+ chargeurs)
 //   Weed           culture et conditionnement
 //   Cocaïne        cocaïne pure (meilleure qualité, moins chère) OU synthétisée
 //                  (coupée, plus de doses, plus chère) : la faction choisit à chaque fabrication
-// TOUTES les armes à feu du catalogue sont fabricables (sans numéro de série).
-// Les pièces viennent de src/weapons/parts.js (réutilisé plus tard par l'armurerie).
+// TOUTES les armes du catalogue sont fabricables (sans numéro de série).
+// Les pièces viennent de src/weapons/parts.js (partagé avec l'armurerie).
 // Chaque recette : ce qu'il faut, ce que ça donne, le lieu à posséder, les membres en jeu.
 // Les quantités sont des valeurs de départ, à ajuster avec le staff (économie en cours).
 // =========================================
@@ -34,14 +34,14 @@ const BUSINESSES = [
         id: "weapons_light",
         name: "Armes légères",
         icon: "target",
-        summary: "Assembler des pistolets et des mitraillettes à une main, sans numéro de série.",
+        summary: "Fabriquer pistolets, mitraillettes et armes de corps à corps, sans numéro de série.",
         recipes: weaponRecipes("light")
     },
     {
         id: "weapons_heavy",
         name: "Armes lourdes",
         icon: "target",
-        summary: "Assembler des fusils à pompe, d'assaut et de précision, sans numéro de série.",
+        summary: "Fabriquer fusils, mitrailleuses, lanceurs et explosifs, sans numéro de série.",
         recipes: weaponRecipes("heavy")
     },
     {

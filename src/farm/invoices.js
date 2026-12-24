@@ -13,8 +13,10 @@
 // provisoires (économie en cours), affichés au vendeur.
 // La métallurgie (src/metal/) utilise les mêmes factures et la même caisse ; en plus,
 // sa direction fixe SES prix (articles et caisses), pré-remplis dans ses factures.
-// Le concessionnaire (src/dealership/sales.js) s'y ajoute avec registerSeller : une facture payée
-// remet le véhicule, une facture annulée le remet sur le parc.
+// S'y ajoutent avec registerSeller :
+//   - le concessionnaire (src/dealership/sales.js) : une facture payée remet le véhicule, une
+//     facture annulée le remet sur le parc ;
+//   - tous les autres secteurs (src/trade/) : leurs produits viennent de src/trade/market.js.
 // (Les tables gardent leur nom « farm_ » d'origine.)
 // =========================================
 
@@ -48,6 +50,10 @@ const SELLERS = {
     [metal.SECTOR]: { products: metalRecipes.PRICES, trade: "Métallurgie", access: metal.requireWorker }
 };
 const registerSeller = (sector, seller) => { SELLERS[sector] = { products: {}, ...seller }; };
+// Suivi de TOUTES les factures payées ou annulées, sans être lié à un secteur (src/trade/sales.js)
+const WATCHERS = [];
+const onInvoice = (watcher) => WATCHERS.push(watcher);
+const tell = (event, invoice) => { for (const s of [...Object.values(SELLERS), ...WATCHERS]) s[event]?.(invoice); };
 
 db.exec(`
     -- Prix fixés par la direction d'une entreprise (sinon : prix conseillé du staff)
@@ -106,10 +112,14 @@ function requireSeller(actorId, companyId) {
 
 /* ---------- Prix conseillés (staff) ---------- */
 
+// Un même objet peut être vendu par plusieurs secteurs : chacun a son prix conseillé
+// (ferme et métallurgie gardent leur clé d'origine, le nom de l'objet seul)
+const priceKey = (sector, itemId) => (sector === farm.SECTOR || sector === metal.SECTOR ? itemId : `${sector}:${itemId}`);
+
 function prices(sector = farm.SECTOR) {
     const saved = new Map(db.prepare("SELECT * FROM farm_prices").all().map((r) => [r.item_id, r.price]));
     return Object.entries(SELLERS[sector].products).map(([itemId, def]) => ({
-        itemId, name: getItem(itemId)?.name || itemId, emoji: getItem(itemId)?.emoji || "", price: saved.get(itemId) ?? def, default: def
+        itemId, name: getItem(itemId)?.name || itemId, emoji: getItem(itemId)?.emoji || "", price: saved.get(priceKey(sector, itemId)) ?? def, default: def
     }));
 }
 
@@ -122,14 +132,14 @@ function setPrices({ values, sector = farm.SECTOR }) {
             const n = Number(raw);
             if (!Number.isInteger(n) || n < 1 || n > MAX_UNIT) throw new CompanyError(`Prix de ${now.get(itemId).name} : nombre entier entre 1 et ${MAX_UNIT} $.`);
             if (n === now.get(itemId).price) continue;
-            db.prepare("INSERT INTO farm_prices (item_id, price) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET price = excluded.price").run(itemId, n);
+            db.prepare("INSERT INTO farm_prices (item_id, price) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET price = excluded.price").run(priceKey(sector, itemId), n);
             changed.push(`${now.get(itemId).name} : ${n} $`);
         }
         return changed;
     });
 }
 
-/* ---------- Prix de l'entreprise (direction de la métallurgie) ---------- */
+/* ---------- Prix de l'entreprise (fixés par sa direction) ---------- */
 
 // Prix pré-remplis des factures : celui de l'entreprise, sinon le prix conseillé (advised)
 function companyPrices(c) {
@@ -138,8 +148,8 @@ function companyPrices(c) {
 }
 
 // values : { objet: prix } ; prix vide (null) = revenir au prix conseillé
-function setCompanyPrices({ actorId, companyId, values }) {
-    const a = metal.requireLead(actorId, companyId);
+function setCompanyPrices({ actorId, companyId, values, access = metal.requireLead }) {
+    const a = access(actorId, companyId);
     const changed = [];
     return transaction(() => {
         const now = new Map(companyPrices(a.company).map((p) => [p.itemId, p]));
@@ -283,7 +293,7 @@ function cancel({ actorId, companyId, invoiceId }) {
     if (!a.isBoss && !a.isLead && r.seller_id !== String(actorId)) throw new CompanyError("Seuls le vendeur et la direction peuvent annuler cette facture.");
     return transaction(() => {
         db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
-        for (const s of Object.values(SELLERS)) s.cancelled?.(r);
+        tell("cancelled", r);
         company.log(a.company.id, "invoice_cancel", { actorId, targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
         return invoiceView({ ...r, status: "cancelled" });
     });
@@ -345,7 +355,7 @@ function pay({ discordId, invoiceId, method }) {
         charge(discordId, m, r.total, { label: `Facture ${c.name}`, counterpartName: c.name, note: `Facture n° ${r.id}`, history: "invoice_cash", companyId: r.company_id });
         moveFunds(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
         db.prepare("UPDATE farm_invoices SET status = 'paid', method = ?, paid_at = ?, seen = 1 WHERE id = ?").run(m, Date.now(), r.id);
-        for (const s of Object.values(SELLERS)) s.paid?.(r);
+        tell("paid", r);
         company.log(r.company_id, "invoice_paid", { actorId: discordId, note: `Facture n° ${r.id} payée : ${formatMoney(r.total)} (${METHOD_LABELS[m] || m})` });
         return invoiceView({ ...r, status: "paid", method: m, paid_at: Date.now() });
     });
@@ -366,4 +376,4 @@ function companyView(actorId, companyId) {
     };
 }
 
-module.exports = { registerSeller, moveFunds, addFunds, issue, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };
+module.exports = { registerSeller, onInvoice, moveFunds, addFunds, issue, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };

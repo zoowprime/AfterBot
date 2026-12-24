@@ -334,6 +334,6 @@ function workView(actorId, companyId) {
 
 module.exports = {
     SECTOR, SETTINGS, MAX_PRICE, getSetting, settings, setSettings, advisedList, setAdvisedPrices, checkPrice,
-    requireWorker, requireLead, setManager, entryOf, customerCatalogue, editEntry,
+    MAX_MANAGERS, managers, requireWorker, requireLead, setManager, entryOf, customerCatalogue, editEntry,
     stockOf, moveStock, receive, order, cancelOrder, workView, nameOfModel
 };

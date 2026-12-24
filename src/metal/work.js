@@ -73,11 +73,7 @@ const ready = (companyId, itemId) => metal.stockCount(companyId, itemId) - resti
 
 // Remet des matières dans le stockage sans vérifier les 4 tonnes : elles en viennent
 function putBack(row) {
-    if (!company.getCompany(row.company_id)) return;
-    for (const [id, n] of JSON.parse(row.inputs)) {
-        db.prepare("INSERT INTO rp_company_stock (company_id, item_id, quantity) VALUES (?, ?, ?) ON CONFLICT(company_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity")
-            .run(row.company_id, id, n);
-    }
+    company.putBack(row.company_id, JSON.parse(row.inputs));
 }
 
 function close(row) {
