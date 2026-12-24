@@ -67,7 +67,7 @@ function registerVitrineRoutes(app, { auth, panelAuth, client }) {
         if (req.params.op === "pay") {
             vitrine.pay(who);
             live.emit(who.customerId, "bank", {});
-            return res.json({ message: "Payé. Ta commande est dans ton inventaire.", home: home(who.customerId) });
+            return res.json({ message: String(who.orderId).startsWith("p") ? "Payé. Tes clés sont dans ton inventaire." : "Payé. Ta commande est dans ton inventaire.", home: home(who.customerId) });
         }
         unknown(res);
     }));

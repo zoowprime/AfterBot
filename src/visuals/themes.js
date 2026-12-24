@@ -14,6 +14,7 @@ const THEMES = {
     hopital:   { label: "Hôpital", kicker: "SANTÉ", color: 0x35C9C0, scene: 1 },
     metiers:   { label: "Métiers", kicker: "TON TRAVAIL", color: 0x4C8DFF, scene: 5 },
     commerce:  { label: "Commerce", kicker: "TES ACHATS", color: 0x4CC9F0, scene: 5 },
+    logement:  { label: "Immobilier", kicker: "TON LOGEMENT", color: 0xF2A65A, scene: 4 },
     reseau:    { label: "Ton réseau", kicker: "CONFIDENTIEL", color: 0xFF4D8D, scene: 6 },
     whitelist: { label: "Whitelist", kicker: "BIENVENUE", color: 0x3DDC97, scene: 3 },
     tickets:   { label: "Assistance", kicker: "TICKET", color: 0xA45CFF, scene: 4 },

@@ -79,6 +79,8 @@ const ITEMS = [
     // Véhicules (src/dealership/vehicles.js) : remis à la vente, un par véhicule
     { id: "carte_grise", category: "papiers", name: "Carte grise", emoji: "📄", weight: 5, stackable: false, document: true, serial: true, use: { kind: "show" } },
     { id: "cle_vehicule", category: "papiers", name: "Clé de véhicule", emoji: "🔑", weight: 40, stackable: true, serial: true },
+    // Clé d'un bien (src/realestate/) : le numéro est celui de la serrure
+    { id: "cle_propriete", category: "papiers", name: "Clé de logement", emoji: "🗝️", weight: 30, stackable: true, serial: true },
     // Facture papier d'une ferme (src/farm/invoices.js) : se lit et se paie dans le panel
     { id: "facture", category: "papiers", name: "Facture", emoji: "🧾", weight: 2, stackable: true },
 
@@ -234,6 +236,8 @@ const ITEMS = [
     { id: "fer_traite", category: "metallurgie", name: "Fer traité", emoji: "⚙️", weight: 500, stackable: true },
     { id: "cuivre_traite", category: "metallurgie", name: "Cuivre traité", emoji: "🟠", weight: 500, stackable: true },
     { id: "jeu_cles", category: "outils", name: "Jeu de clés", emoji: "🔧", weight: 800, stackable: false, description: "Clés plates pour démonter et resserrer. Pour la réparation." },
+    { id: "cle_vierge", category: "outils", name: "Clé vierge", emoji: "🗝️", weight: 30, stackable: true, description: "À tailler par une agence immobilière pour faire un double." },
+    { id: "serrure", category: "outils", name: "Serrure", emoji: "🔒", weight: 900, stackable: true, description: "Serrure neuve et son barillet, posée par une agence immobilière." },
     { id: "boulonnerie", category: "outils", name: "Lot de boulons", emoji: "🔩", weight: 500, stackable: true, description: "Boulons et écrous de toutes tailles." },
     { id: "cric", category: "outils", name: "Cric hydraulique", emoji: "🛞", weight: 3000, stackable: false, description: "Pour lever un véhicule au garage." },
     { id: "cle_choc", category: "outils", name: "Clé à choc", emoji: "🔧", weight: 1200, stackable: false, description: "Pour démonter des roues en quelques secondes. Pour la custom." },

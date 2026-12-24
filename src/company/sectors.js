@@ -121,7 +121,7 @@ const SECTORS = [
         name: "Agence Immobilière",
         emoji: "🏠",
         icon: "key",
-        description: "Vente et location de logements et de locaux.",
+        description: "Vente et location de biens, clés et serrures. Les biens s'achètent au gouvernement. Outils dans l'onglet « Agence ».",
         activity: "Vente et location de biens immobiliers."
     }
 ];

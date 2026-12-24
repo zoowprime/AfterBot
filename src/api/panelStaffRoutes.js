@@ -34,6 +34,7 @@
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
 //   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
 //   GET  /api/panel/staff/trade                           commerce entre entreprises ; POST …/settings { values } et …/prices { sector, values }
+//   GET  /api/panel/staff/realestate                      biens et réglages ; POST …/settings { values }, …/properties { id?, … }, …/properties/:id/take-back { motif }
 //   GET  /api/panel/staff/metal                           réglages des métallurgies ; POST …/settings et …/prices comme les fermes
 //   GET  /api/panel/staff/fastfood                        réglages des fast-foods ; POST …/settings { values }
 //   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
@@ -86,6 +87,7 @@ const fastfood = require("../fastfood/fastfood");
 const dealership = require("../dealership/dealership");
 const vehicles = require("../dealership/vehicles");
 const trade = require("../trade/trade");
+const realestate = require("../realestate/realestate");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -616,6 +618,40 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: dealership.advisedList() });
+    }));
+
+    // Immobilier : tous les biens (à valider, à ajouter, à reprendre) et les réglages
+    const estateStaff = () => ({ settings: realestate.settings(), properties: realestate.staffList(), types: Object.entries(realestate.TYPES).map(([id, t]) => ({ id, ...t })) });
+
+    app.get("/api/panel/staff/realestate", panelAuth, need("players"), handle(async (req, res) => {
+        res.json(estateStaff());
+    }));
+
+    app.post("/api/panel/staff/realestate/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = realestate.setSettings({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "estate_settings", title: "🏠 Réglages de l'immobilier modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", ...estateStaff() });
+    }));
+
+    // Sans id : nouveau bien. Champs absents = inchangés.
+    app.post("/api/panel/staff/realestate/properties", panelAuth, need("company"), handle(async (req, res) => {
+        const { id, name, area, type, price, slots, kg, places, confirmed, hidden, note, description } = req.body || {};
+        const p = realestate.saveProperty({ id, name, area, type, price, slots, kg, places, confirmed, hidden, note, description });
+        const status = `${p.confirmed ? "Validé" : "À vérifier"}${p.hidden ? ", retiré" : ""}`;
+        await done(req, { action: p.created ? "estate_add" : "estate_edit", title: p.created ? "🏠 Bien ajouté" : "🏠 Bien modifié", details: `${p.name}, ${p.area} (${status})`,
+            fields: [{ name: "Bien", value: `${p.name}, ${p.area}`, inline: true }, { name: "État", value: status, inline: true }] });
+        res.json({ ok: true, message: `${p.name} : ${p.created ? "ajouté" : "enregistré"}.`, ...estateStaff() });
+    }));
+
+    app.post("/api/panel/staff/realestate/properties/:id/take-back", panelAuth, need("company"), handle(async (req, res) => {
+        const motif = motifOf(req.body);
+        const out = realestate.takeBack({ propertyId: req.params.id, reason: motif });
+        await done(req, { action: "estate_take_back", targetId: out.occupantId || undefined, title: "🏛️ Bien repris par le gouvernement", details: `${out.name} (${out.owner}) : ${motif}`,
+            fields: [{ name: "Bien", value: out.name, inline: true }, { name: "Était à", value: out.owner, inline: true }, { name: "Motif", value: motif, inline: false }] });
+        res.json({ ok: true, message: `${out.name} est de retour au gouvernement.`, ...estateStaff() });
     }));
 
     // Commerce entre entreprises : livraisons, grossiste, prix conseillés par secteur
