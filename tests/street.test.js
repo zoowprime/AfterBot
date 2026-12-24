@@ -225,6 +225,49 @@ test("staff : ventes visibles par tous les grades, prix par les responsables seu
     assert.equal((await call(resp, "POST", "/api/panel/staff/street/event", { sector: "downtown", end: true })).status, 200);
 });
 
+test("VCPD : alerte à chaque vente au-delà de 8, pendant 10 minutes, puis le compte repart", async () => {
+    for (const [id, first] of [["COP", "Cole"], ["OFF", "Olga"]]) bank.createPlayer({ discordId: id, firstName: first, lastName: "Test" });
+    for (const [id, first] of [["COP", "Cole"], ["OFF", "Olga"]]) inv.createCharacter({ discordId: id, firstName: first, lastName: "Test", nationality: "Américaine", sex: "Homme", birthplace: "Vice City", age: 30, photo: null });
+    const vcpd = company.createCompany({ bossId: "COP", name: "VCPD", staffId: "RESP", sector: "police" });
+    company.staffHire({ companyId: vcpd.id, employeeId: "OFF", staffId: "RESP" });
+    const cop = login("COP");
+    assert.deepEqual(street.policeOnDuty(), ["COP"], "seulement les policiers en jeu");
+
+    give("LEAD", "ecstasy", 40);
+    const slot = slotOf("LEAD", "ecstasy");
+    const t0 = Date.now() - 5 * 60_000;
+    const sell = (now) => {
+        const { sale } = street.start({ discordId: "LEAD", slotId: slot.id, sector: "stockyard", now: now - 20_000, random: () => 0.5 });
+        db.prepare("UPDATE street_sales SET found_at = ? WHERE id = ?").run(now - street.DEAL_MS, sale.id);
+        return street.finish({ discordId: "LEAD", saleId: sale.id, now }).alert;
+    };
+    for (let i = 0; i < 8; i++) assert.equal(sell(t0 + i * 1000), null, `vente ${i + 1}`);
+    assert.deepEqual(sell(t0 + 10_000), { sectorName: "Stockyard", at: t0 + 10_000, count: 9, dm: true });
+    assert.deepEqual(sell(t0 + 20_000), { sectorName: "Stockyard", at: t0 + 20_000, count: 10, dm: false });
+    assert.equal(sell(t0 + 75_000).dm, true);
+
+    const seen = (await call(cop, "GET", "/api/panel/rp/live")).body.alerts;
+    assert.deepEqual(seen, [{ sector: "stockyard", sectorName: "Stockyard", count: 11, at: t0 + 75_000, expiresAt: t0 + 10_000 + street.ALERT_MS }]);
+    assert.deepEqual((await call(login("SOLO"), "GET", "/api/panel/rp/live")).body.alerts, []);
+
+    const end = t0 + 10_000 + street.ALERT_MS;
+    assert.equal(sell(end - 1).count, 12);
+    for (let i = 0; i < 8; i++) assert.equal(sell(end + i * 1000), null, `nouvelle série, vente ${i + 1}`);
+    assert.equal(sell(end + 9_000).count, 9);
+    assert.equal(street.alertsFor("COP", end + 9_000 + street.ALERT_MS).length, 0);
+
+    // Par le panel : le policier est prévenu tout de suite, le vendeur n'en sait rien
+    for (let i = 0; i < 8; i++) db.prepare("INSERT INTO street_sales (discord_id, grp, sector, item_id, status, started_at, ends_at, done_at) VALUES ('X', 'p:X', 'balsero', 'crack', 'done', 1, 1, ?)").run(Date.now() - 1000);
+    const waiting = call(cop, "GET", `/api/panel/rp/live?after=${(await call(cop, "GET", "/api/panel/rp/live")).body.cursor}`);
+    const lead = login("LEAD");
+    const { id } = (await call(lead, "POST", "/api/panel/street", { slotId: slot.id, sector: "balsero", onSite: true })).body.sale;
+    db.prepare("UPDATE street_sales SET found_at = ? WHERE id = ?").run(Date.now() - street.DEAL_MS, id);
+    const sold = await call(lead, "POST", `/api/panel/street/${id}/finish`, {});
+    assert.equal(sold.status, 200, JSON.stringify(sold.body));
+    assert.equal(sold.body.alert, undefined);
+    assert.ok((await waiting).body.alerts.some((a) => a.sectorName === "Balsero" && a.count === 9));
+});
+
 test("inventaire plein : prévenu avant de chercher un client", () => {
     inv.removeByItem("SOLO", "argent", inv.countOf("SOLO", "argent"));
     while (inv.getSlots("SOLO").length < inv.MAX_SLOTS) give("SOLO", "tournevis", 1);

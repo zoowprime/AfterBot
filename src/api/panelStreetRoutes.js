@@ -13,7 +13,9 @@
 const street = require("../illegal/street");
 const { IllegalError } = require("../illegal/illegal");
 const { formatMoney } = require("../economy/bank");
-const { sendLog } = require("./panelLog");
+const bus = require("../actions/panelBus");
+const ui = require("../utils/embeds");
+const { sendLog, sendDm } = require("./panelLog");
 const { panelInventory } = require("./panelRoutes");
 
 function registerPanelStreetRoutes(app, { panelAuth, client }) {
@@ -26,6 +28,16 @@ function registerPanelStreetRoutes(app, { panelAuth, client }) {
             res.status(500).json({ error: "Erreur du serveur, réessaie." });
         }
     };
+
+    // Policiers en jeu : carte en direct sur le panel à chaque vente, et message privé
+    function warnPolice(alert) {
+        for (const id of street.policeOnDuty()) {
+            bus.notify(id);
+            if (!alert.dm) continue;
+            sendDm(client, id, { embeds: [ui.info("🚨 Vente de drogue signalée",
+                `Une vente vient d'avoir lieu à **${alert.sectorName}**, <t:${Math.floor(alert.at / 1000)}:t>.\n${alert.count} ventes signalées dans ce secteur.`)] });
+        }
+    }
 
     app.get("/api/panel/street", panelAuth, handle((req, res) => {
         res.json({ sectors: street.sectors(), searchMs: street.SEARCH_MS, dealMs: street.DEAL_MS });
@@ -55,7 +67,8 @@ function registerPanelStreetRoutes(app, { panelAuth, client }) {
             return res.json({ ok: true });
         }
         if (req.params.op !== "finish") return res.status(404).json({ error: "Adresse inconnue." });
-        const { sale, left } = street.finish(args);
+        const { sale, left, alert } = street.finish(args);
+        if (alert) warnPolice(alert);
         res.json({ ok: true, message: `Vendu : 1 × ${sale.name} pour ${formatMoney(sale.price * 100)}.`, sale, left, inventory: panelInventory(req.discordId) });
     }));
 }

@@ -19,6 +19,10 @@
 //   prix              base du tableau ; baisse si le secteur est saturé ou si d'autres
 //                     groupes y vendent ; monte si le produit y manque depuis longtemps
 //   événement         posé par le staff : police, fête… change demande et prix un moment
+//
+// Alerte au VCPD : au-delà de ALERT_AFTER ventes en une heure dans un secteur, chaque
+// vente y est signalée aux policiers en jeu pendant ALERT_MS (secteur et heure, jamais
+// le vendeur ni le produit). Ensuite le compte repart de zéro.
 // =========================================
 
 const { db, transaction } = require("../database/db");
@@ -27,6 +31,8 @@ const { baseId, getItem } = require("../inventory/catalogue");
 const { DRUGS, isDrug } = require("./drugs");
 const illegal = require("./illegal");
 const factions = require("./factions");
+const company = require("../company/company");
+const presence = require("../session/presence");
 
 const { IllegalError, nameOf } = illegal;
 
@@ -35,6 +41,9 @@ const DEAL_MS = 5_000;          // durée de l'échange
 const DEAL_WAIT_MS = 60_000;    // le client s'en va si l'échange n'est pas terminé
 const HOUR = 3_600_000;
 const GROUP_MS = 2 * HOUR;      // un groupe compte comme concurrent pendant 2 h
+const ALERT_AFTER = 8;          // le VCPD est prévenu à partir de la vente suivante
+const ALERT_MS = 10 * 60_000;   // durée des alertes, puis le compte repart
+const ALERT_DM_MS = 60_000;     // un message privé par minute et par secteur au plus (le panel montre tout)
 const LOG_MS = 10 * 60_000;     // un seul log Discord par joueur et par secteur sur cette durée
 
 // Ordre des colonnes : weed, cocaïne pure, cocaïne synthétisée, crack, ecstasy, purple drank
@@ -80,6 +89,14 @@ db.exec(`
         demand    INTEGER NOT NULL DEFAULT 0,
         ends_at   INTEGER NOT NULL,
         by_id     TEXT NOT NULL
+    );
+    -- Dernière série d'alertes au VCPD de chaque secteur
+    CREATE TABLE IF NOT EXISTS street_alerts (
+        sector     TEXT PRIMARY KEY,
+        opened_at  INTEGER NOT NULL,
+        last_at    INTEGER NOT NULL,            -- dernière vente signalée
+        count      INTEGER NOT NULL,            -- ventes depuis le début du compte
+        dm_at      INTEGER NOT NULL             -- dernier message privé envoyé
     );
     CREATE TABLE IF NOT EXISTS street_sales (
         id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -150,6 +167,40 @@ function recordSale(sector, itemId, now) {
     db.prepare(`INSERT INTO street_cells (sector, item_id, clients, buzz, at, last_sale) VALUES (?, ?, ?, ?, ?, ?)
         ON CONFLICT(sector, item_id) DO UPDATE SET clients = excluded.clients, buzz = excluded.buzz, at = excluded.at, last_sale = excluded.last_sale`)
         .run(sector.id, itemId, Math.max(0, m.clients - 1), Math.min(1, m.buzz + 0.08), now, now);
+}
+
+/* ---------- Alerte au VCPD ---------- */
+
+// Une vente vient d'être conclue : faut-il la signaler ? { sectorName, at, count, dm } ou null
+function alertAfterSale(sector, now) {
+    const last = db.prepare("SELECT * FROM street_alerts WHERE sector = ?").get(sector.id);
+    if (last && now < last.opened_at + ALERT_MS) {
+        const dm = now >= last.dm_at + ALERT_DM_MS;
+        db.prepare("UPDATE street_alerts SET last_at = ?, count = count + 1, dm_at = ? WHERE sector = ?").run(now, dm ? now : last.dm_at, sector.id);
+        return { sectorName: sector.name, at: now, count: last.count + 1, dm };
+    }
+    // Les ventes déjà signalées ne comptent pas dans la série suivante
+    const since = Math.max(now - HOUR, last ? last.opened_at + ALERT_MS - 1 : 0);
+    const { n } = db.prepare("SELECT COUNT(*) AS n FROM street_sales WHERE sector = ? AND status = 'done' AND done_at > ?").get(sector.id, since);
+    if (n <= ALERT_AFTER) return null;
+    db.prepare("INSERT OR REPLACE INTO street_alerts (sector, opened_at, last_at, count, dm_at) VALUES (?, ?, ?, ?, ?)").run(sector.id, now, now, n, now);
+    return { sectorName: sector.name, at: now, count: n, dm: true };
+}
+
+const isPolice = (discordId) => company.membershipOf(discordId)?.company?.sector === "police";
+
+// Les policiers en jeu
+function policeOnDuty() {
+    const vcpd = company.listCompanies().find((c) => c.sector === "police");
+    if (!vcpd) return [];
+    return [vcpd.boss_id, ...company.getEmployees(vcpd.id).map((e) => e.discord_id)].filter((id) => id && presence.isActive(id));
+}
+
+// Alertes en cours, pour un policier seulement
+function alertsFor(discordId, now = Date.now()) {
+    if (!isPolice(discordId)) return [];
+    return db.prepare("SELECT * FROM street_alerts WHERE opened_at > ? ORDER BY last_at DESC").all(now - ALERT_MS)
+        .map((a) => ({ sector: a.sector, sectorName: BY_ID.get(a.sector)?.name || a.sector, count: a.count, at: a.last_at, expiresAt: a.opened_at + ALERT_MS }));
 }
 
 /* ---------- Vente ---------- */
@@ -255,7 +306,7 @@ function finish({ discordId, saleId, now = Date.now() }) {
         inv.logHistory(discordId, "street_in", "argent", price);
         db.prepare("UPDATE street_sales SET status = 'done', done_at = ?, price = ? WHERE id = ?").run(now, price, row.id);
         recordSale(sector, itemId, now);
-        return { sale: saleOut(ownRow(discordId, row.id), now), left: inv.countOf(discordId, row.item_id) };
+        return { sale: saleOut(ownRow(discordId, row.id), now), left: inv.countOf(discordId, row.item_id), alert: alertAfterSale(sector, now) };
     });
 }
 
@@ -352,6 +403,6 @@ function endEvent({ sector: sectorId, staffId }) {
 }
 
 module.exports = {
-    SEARCH_MS, DEAL_MS, COLUMNS, SECTORS, sectors, market, start, state, finish, cancel,
+    SEARCH_MS, DEAL_MS, ALERT_AFTER, ALERT_MS, COLUMNS, SECTORS, sectors, market, start, state, finish, cancel, policeOnDuty, alertsFor,
     recentSales, staffView, setCells, setEvent, endEvent
 };
