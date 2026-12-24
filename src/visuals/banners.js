@@ -4,7 +4,7 @@
 // themeBanner  : bandeau fin des messages privés, un par thème
 // ticketBanner : en haut de chaque ticket, un par motif
 // avatarBanner : arrivée, départ et whitelist, avec l'avatar du joueur
-// chapterBanner: en haut de chaque chapitre du règlement
+// ruleBanner   : en haut de chaque règle du règlement
 // Les bandeaux animés des tickets et du règlement sont déjà prêts dans assets/
 // (fabriqués par scripts/bannieres-animees.js).
 // =========================================
@@ -87,10 +87,9 @@ function ticketBanner(type) {
     });
 }
 
-async function chapterBanner(chapter, number, total) {
+async function ruleBanner({ scene, color, kicker, title }) {
     const { canvas } = await draw({
-        height: 320, imageWidth: 1050, scene: chapter.fond, accent: chapter.couleur,
-        kicker: `CHAPITRE ${number} SUR ${total}`, title: chapter.titre, subtitle: chapter.phrase
+        height: 270, imageWidth: 980, scene, accent: color, kicker, title, from: 64, maxWidth: 660
     });
     return canvas.encode("jpeg", 88);
 }
@@ -138,4 +137,4 @@ async function avatarBanner({ scene, color, kicker, title, subtitle, avatarUrl }
     return canvas.encode("jpeg", 90);
 }
 
-module.exports = { W, drawText, themeBanner, ticketBanner, chapterBanner, avatarBanner, readableName };
+module.exports = { W, drawText, themeBanner, ticketBanner, ruleBanner, avatarBanner, readableName };

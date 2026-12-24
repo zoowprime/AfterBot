@@ -4,7 +4,7 @@
 // node scripts/bannieres-animees.js tickets      (il faut Python avec Pillow)
 // node scripts/bannieres-animees.js reglement
 // Les fonds du panel (assets/fonds) défilent en fondu, comme sur le panel.
-// Résultat : assets/<nom>/accueil.webp, à garder dans le dépôt.
+// Résultat (« out » ci-dessous) à garder dans le dépôt.
 // =========================================
 
 const fs = require("fs");
@@ -14,7 +14,6 @@ const { execFileSync } = require("child_process");
 const { createCanvas } = require("@napi-rs/canvas");
 const { SCENES, drawBackdrop, drawNeon } = require("../src/visuals/scene");
 const { W, drawText } = require("../src/visuals/banners");
-const { loadRules } = require("../src/rules/rules");
 
 const H = 450;
 const HOLD = 4.5;        // secondes par image
@@ -22,26 +21,30 @@ const FADE_FRAMES = 14;  // images du fondu
 const FADE_STEP = 0.08;  // secondes entre deux images du fondu
 const ORDER = [2, 4, 6, 5, 3, 1];
 
-const TEXTS = {
-    tickets: () => ({ kicker: "ASSISTANCE", title: "On est là pour toi", subtitle: "Choisis ton motif, l'équipe s'occupe du reste." }),
-    reglement: () => {
-        const { titre, phrase } = loadRules().accueil;
-        return { kicker: "RÈGLEMENT", title: titre, subtitle: phrase };
+const ROOT = path.join(__dirname, "..");
+const BANNERS = {
+    tickets: {
+        out: path.join(ROOT, "assets", "tickets", "accueil.webp"),
+        text: { kicker: "ASSISTANCE", title: "On est là pour toi", subtitle: "Choisis ton motif, l'équipe s'occupe du reste." }
+    },
+    reglement: {
+        out: path.join(ROOT, "reglement", "images", "vision.webp"),
+        text: { kicker: "BIENVENUE", title: "Notre vision du Roleplay", subtitle: "Écrivez votre histoire, laissez les autres écrire la leur." }
     }
 };
 const NAME = process.argv[2];
-if (!TEXTS[NAME]) {
-    console.error(`Usage : node scripts/bannieres-animees.js ${Object.keys(TEXTS).join(" | ")}`);
+if (!BANNERS[NAME]) {
+    console.error(`Usage : node scripts/bannieres-animees.js ${Object.keys(BANNERS).join(" | ")}`);
     process.exit(1);
 }
-const OUT = path.join(__dirname, "..", "assets", NAME, "accueil.webp");
+const OUT = BANNERS[NAME].out;
 
 async function slide(scene) {
     const canvas = createCanvas(W, H);
     const ctx = canvas.getContext("2d");
     await drawBackdrop(ctx, SCENES[scene], { width: W, height: H, imageWidth: 1125 });
     drawNeon(ctx, { width: W, height: H, thickness: 8 });
-    await drawText(ctx, { height: H, ...TEXTS[NAME](), maxWidth: 560, from: 84 });
+    await drawText(ctx, { height: H, ...BANNERS[NAME].text, maxWidth: 560, from: 84 });
     return canvas;
 }
 

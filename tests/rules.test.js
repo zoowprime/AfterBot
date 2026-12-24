@@ -2,7 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
 const { MessageFlags } = require("discord.js");
-const { loadRules, problems } = require("../src/rules/rules");
+const { loadRules, parsePage, problems } = require("../src/rules/rules");
 const event = require("../src/events/rulesChannel");
 
 // Faux salon Discord : garde les messages, compte les modifications
@@ -40,28 +40,32 @@ function world({ rules = "R1", failAfter = Infinity } = {}) {
     };
 }
 
-const count = loadRules().chapitres.length;
+const count = loadRules().length;
 
-// Remplace le fichier du règlement le temps d'un essai
-async function withRules(change, run) {
-    const rules = loadRules();
-    change(rules);
-    const read = fs.readFileSync;
-    fs.readFileSync = (file, ...rest) => (String(file).endsWith("reglement.json") ? JSON.stringify(rules) : read(file, ...rest));
+const summaryAt = loadRules().findIndex((p) => p.summary);
+
+// Modifie un fichier du règlement (ou l'enlève si change renvoie null) le temps d'un essai
+async function withFile(name, change, run) {
+    const { readFileSync, readdirSync } = fs;
+    fs.readFileSync = (file, ...rest) => {
+        const content = readFileSync(file, ...rest);
+        return change && String(file).endsWith(name) ? change(content) : content;
+    };
+    if (!change) fs.readdirSync = (...args) => readdirSync(...args).filter((f) => f !== name);
     try {
         await run();
     } finally {
-        fs.readFileSync = read;
+        Object.assign(fs, { readFileSync, readdirSync });
     }
 }
 
-test("règlement : le fichier est valide, les erreurs sont repérées", () => {
-    assert.deepStrictEqual(problems(loadRules()), []);
-    assert.ok(problems({}).length);
-    const bad = loadRules();
-    bad.chapitres[1].id = bad.chapitres[0].id;
-    bad.chapitres[2].regles[0].texte = "a".repeat(4000);
-    assert.equal(problems(bad).length, 2);
+test("règlement : les fichiers sont valides, les erreurs sont repérées", () => {
+    const pages = loadRules();
+    assert.deepStrictEqual(problems(pages), []);
+    assert.ok(problems([]).length);
+    const bad = [{ ...pages[0], color: "rouge" }, { ...pages[0], blocks: ["a".repeat(4000)] }];
+    assert.equal(problems(bad).length, 3);
+    assert.throws(() => parsePage("01-test.md", "Sans en-tête"));
 });
 
 test("règlement : sans salon configuré, rien n'est publié", async () => {
@@ -70,43 +74,43 @@ test("règlement : sans salon configuré, rien n'est publié", async () => {
     assert.equal(w.stats.sent, 0);
 });
 
-test("règlement : accueil avec sommaire puis chapitres, et rien au redémarrage", async () => {
+test("règlement : messages dans l'ordre, sommaire complet, et rien au redémarrage", async () => {
     const w = world();
     await event.execute(w.client);
+    const pages = loadRules();
     const messages = [...w.store.values()];
-    assert.equal(messages.length, count + 1);
-    const [welcome] = w.texts();
-    for (const m of messages.slice(1)) assert.ok(welcome.includes(`https://discord.com/channels/G1/R1/${m.id}"`));
-    assert.match(w.texts()[1], /### 1\.1 /);
-    assert.ok(w.texts().at(-1).includes(`https://discord.com/channels/G1/R1/${messages[0].id}"`));
-    assert.ok(w.texts().at(-1).includes('https://discord.com/channels/G1/T1"'));
-    for (const m of messages) {
-        assert.ok(m.payload.flags & MessageFlags.IsComponentsV2);
-        assert.deepStrictEqual(m.payload.allowedMentions, { parse: [] });
-        assert.ok(JSON.stringify(m.components).includes(m.payload.files[0].name));
-    }
+    assert.equal(messages.length, count);
+    pages.forEach((p, i) => {
+        const text = w.texts()[i];
+        assert.ok(text.includes(`reglement-${p.id}-`));
+        if (p.button) assert.ok(w.texts()[summaryAt].includes(`https://discord.com/channels/G1/R1/${messages[i].id}"`));
+        if (p.back) assert.ok(text.includes(`/R1/${messages[summaryAt].id}"`) && text.includes('/G1/T1"'));
+        assert.ok(messages[i].payload.flags & MessageFlags.IsComponentsV2);
+        assert.deepStrictEqual(messages[i].payload.allowedMentions, { parse: [] });
+        assert.ok(text.includes(messages[i].payload.files[0].name));
+    });
     w.stats.edited.length = 0;
     await event.execute(w.client);
-    assert.equal(w.stats.sent, count + 1);
+    assert.equal(w.stats.sent, count);
     assert.deepStrictEqual(w.stats.edited, []);
 });
 
-test("règlement : une règle changée ne modifie que son chapitre", async () => {
+test("règlement : une règle changée ne modifie que son message", async () => {
     const w = world();
     await event.execute(w.client);
     w.stats.edited.length = 0;
-    await withRules((r) => { r.chapitres[1].regles[0].texte = "Nouvelle version."; }, () => event.execute(w.client));
-    assert.deepStrictEqual(w.stats.edited, [[...w.store.keys()][2]]);
-    assert.match(w.texts()[2], /Nouvelle version/);
-    assert.equal(w.stats.sent, count + 1);
+    await withFile("01-vision.md", (t) => `${t}\nNouvelle phrase.`, () => event.execute(w.client));
+    assert.deepStrictEqual(w.stats.edited, [[...w.store.keys()][0]]);
+    assert.match(w.texts()[0], /Nouvelle phrase/);
+    assert.equal(w.stats.sent, count);
 });
 
-test("règlement : un chapitre retiré republie tout, sans laisser l'ancien", async () => {
+test("règlement : un fichier retiré republie tout, sans laisser l'ancien", async () => {
     const w = world();
     await event.execute(w.client);
     const old = [...w.store.keys()];
-    await withRules((r) => { r.chapitres.splice(2, 1); }, () => event.execute(w.client));
-    assert.equal(w.store.size, count);
+    await withFile("01-vision.md", null, () => event.execute(w.client));
+    assert.equal(w.store.size, count - 1);
     assert.ok(old.every((id) => !w.store.has(id)));
 });
 
@@ -114,6 +118,6 @@ test("règlement : un envoi coupé en route ne laisse rien de cassé", async () 
     const w = world({ failAfter: count + 3 });
     await event.execute(w.client);
     const old = [...w.store.keys()];
-    await withRules((r) => { r.chapitres.reverse(); }, () => event.execute(w.client));
+    await withFile("01-vision.md", null, () => event.execute(w.client));
     assert.deepStrictEqual([...w.store.keys()], old);
 });

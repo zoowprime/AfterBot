@@ -1,19 +1,24 @@
 # Règlement du serveur
 
-Tout le texte est dans `reglement.json`. Au démarrage, le bot le publie dans le salon du règlement
-(`CHANNEL_RULES_ID`) : un message d'accueil avec le sommaire, puis un message par chapitre.
+Chaque fichier `NN-nom.md` de ce dossier est **un message** dans le salon du règlement, dans l'ordre des numéros.
+Au démarrage, le bot publie tout, puis tient les messages à jour.
 
-## Changer une règle
+## Changer le texte
 
-Modifie `reglement.json`, puis fusionne. Au redémarrage, le bot **corrige les messages déjà en place** :
-pas de doublon, pas de notification. Seuls les chapitres modifiés sont touchés. Si un chapitre est ajouté,
-retiré ou déplacé, tout le règlement est republié dans le bon ordre.
+Modifie le fichier, puis fusionne. Au redémarrage, le bot **corrige les messages déjà en place** : pas de doublon,
+pas de notification. Si un fichier est ajouté, retiré ou déplacé, tout le règlement est republié dans le bon ordre.
 
-- Les numéros (1.1, 1.2…) sont ajoutés tout seuls.
-- `id` : un mot en minuscules, différent pour chaque chapitre.
-- `fond` : numéro du fond du panel, de 1 à 6. `couleur` : couleur de la barre et du néon.
-- `**mot**` met en gras, `\n` va à la ligne.
-- 10 chapitres au plus, 3 500 caractères au plus par chapitre.
+Le texte s'écrit comme sur Discord (`**gras**`, `### titre`, `- liste`, `> citation`).
+Une ligne `***` trace un trait de séparation. 3 800 caractères au plus par fichier.
 
-`npm test` vérifie le fichier. L'image animée de l'accueil se refabrique avec
-`node scripts/bannieres-animees.js reglement` (à relancer si `titre` ou `phrase` de l'accueil change).
+## L'en-tête (entre les deux `---`)
+
+- `couleur` : la barre sur le côté, ex. `#4BE31B`.
+- `titre` : écrit en grand sur le bandeau (ou description de l'image).
+- `image` : une image du dossier `images/`. **Ou bien** `fond` (1 à 6, les fonds du panel) et `etiquette` : le bot dessine le bandeau.
+- `bouton` (facultatif) : un emoji, un espace, puis le texte du bouton dans le sommaire (34 caractères au plus).
+- `sommaire: oui` : ce message porte les boutons du sommaire.
+- `retour: oui` : ce message porte les boutons « Retour au sommaire » et « Une question ? ».
+
+`npm test` vérifie tous les fichiers. L'image animée de la vision se refabrique avec
+`node scripts/bannieres-animees.js reglement`. Le salon se change avec `CHANNEL_RULES_ID`.

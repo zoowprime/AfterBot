@@ -1,46 +1,73 @@
 // =========================================
-// RÈGLEMENT : lecture et vérification de reglement/reglement.json
+// RÈGLEMENT : lecture et vérification du dossier reglement/
+// -----------------------------------------
+// Un fichier NN-nom.md = un message. Format : reglement/LISEZMOI.md
 // =========================================
 
 const fs = require("fs");
 const path = require("path");
 const { SCENES } = require("../visuals/scene");
 
-const FILE = path.join(__dirname, "..", "..", "reglement", "reglement.json");
-const MAX_CHAPTERS = 10;
-const MAX_TEXT = 3500; // Discord accepte 4 000 caractères par message
+const DIR = path.join(__dirname, "..", "..", "reglement");
+const IMAGES = path.join(DIR, "images");
+const FILE_NAME = /^\d+-([a-z]+(?:-[a-z]+)*)\.md$/;
+const MAX_TEXT = 3800; // Discord accepte 4 000 caractères par message
+const MAX_BUTTONS = 15;
 
-const filled = (value) => typeof value === "string" && value.trim() !== "";
-const rulesText = (chapter, number) => chapter.regles.map((r, i) => `### ${number}.${i + 1} ${r.titre}\n${r.texte}`);
-
-// Liste des erreurs du fichier (vide si tout va bien)
-function problems(rules) {
-    const errors = [];
-    for (const key of ["titre", "phrase", "texte", "note"]) {
-        if (!filled(rules.accueil?.[key])) errors.push(`accueil : « ${key} » manque`);
+function parsePage(name, source) {
+    const parts = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(source.replace(/\r\n/g, "\n"));
+    if (!parts) throw new Error(`${name} : l'en-tête entre deux lignes « --- » manque`);
+    const head = {};
+    for (const line of parts[1].split("\n").filter((l) => l.trim())) {
+        const at = line.indexOf(":");
+        if (at < 1) throw new Error(`${name} : ligne d'en-tête illisible « ${line} »`);
+        head[line.slice(0, at).trim()] = line.slice(at + 1).trim();
     }
-    const chapters = Array.isArray(rules.chapitres) ? rules.chapitres : [];
-    if (!chapters.length || chapters.length > MAX_CHAPTERS) errors.push(`il faut de 1 à ${MAX_CHAPTERS} chapitres`);
-    const ids = new Set(["accueil"]);
-    chapters.forEach((c, i) => {
-        const name = `chapitre ${i + 1}`;
-        if (!/^[a-z]+$/.test(c.id || "") || ids.has(c.id)) errors.push(`${name} : « id » absent, déjà pris ou mal écrit`);
-        ids.add(c.id);
-        for (const key of ["titre", "phrase", "emoji"]) if (!filled(c[key])) errors.push(`${name} : « ${key} » manque`);
-        if (!SCENES[c.fond]) errors.push(`${name} : « fond » doit aller de 1 à 6`);
-        if (!/^#[0-9A-Fa-f]{6}$/.test(c.couleur || "")) errors.push(`${name} : « couleur » doit ressembler à #A45CFF`);
-        if (!Array.isArray(c.regles) || !c.regles.length || !c.regles.every((r) => filled(r.titre) && filled(r.texte))) {
-            errors.push(`${name} : chaque règle a besoin d'un titre et d'un texte`);
-        } else if (rulesText(c, i + 1).join("\n").length > MAX_TEXT) errors.push(`${name} : plus de ${MAX_TEXT} caractères`);
-    });
+    const [emoji, ...label] = (head.bouton || "").split(" ");
+    return {
+        name,
+        id: FILE_NAME.exec(name)[1],
+        color: head.couleur || "",
+        title: head.titre || "",
+        image: head.image || null,
+        scene: Number(head.fond) || null,
+        kicker: head.etiquette || "RÈGLEMENT",
+        button: head.bouton ? { emoji, label: label.join(" ") } : null,
+        summary: head.sommaire === "oui",
+        back: head.retour === "oui",
+        blocks: parts[2].split(/^\*\*\*$/m).map((b) => b.trim()).filter(Boolean)
+    };
+}
+
+// Liste des erreurs (vide si tout va bien)
+function problems(pages) {
+    const errors = [];
+    if (!pages.length) errors.push("aucun fichier dans reglement/");
+    const ids = new Set();
+    for (const p of pages) {
+        const wrong = (text) => errors.push(`${p.name} : ${text}`);
+        if (ids.has(p.id)) wrong("ce nom est déjà pris par un autre fichier");
+        ids.add(p.id);
+        if (!/^#[0-9A-Fa-f]{6}$/.test(p.color)) wrong("« couleur » doit ressembler à #A45CFF");
+        if (!p.title) wrong("« titre » manque");
+        if (p.image ? !fs.existsSync(path.join(IMAGES, p.image)) : !SCENES[p.scene]) wrong("il faut une « image » du dossier images/ ou un « fond » de 1 à 6");
+        if (!p.blocks.length) wrong("le texte manque");
+        if (p.blocks.join("").length > MAX_TEXT) wrong(`plus de ${MAX_TEXT} caractères`);
+        if (p.button && (!p.button.label || p.button.label.length > 34)) wrong("« bouton » : un emoji, un espace, puis 34 caractères au plus");
+    }
+    if (pages.filter((p) => p.summary).length > 1) errors.push("un seul fichier peut porter le sommaire");
+    if (pages.filter((p) => p.button).length > MAX_BUTTONS) errors.push(`${MAX_BUTTONS} boutons au plus dans le sommaire`);
     return errors;
 }
 
-function loadRules(file = FILE) {
-    const rules = JSON.parse(fs.readFileSync(file, "utf8"));
-    const errors = problems(rules);
+function loadRules(dir = DIR) {
+    const pages = fs.readdirSync(dir)
+        .filter((name) => FILE_NAME.test(name))
+        .sort((a, b) => parseInt(a, 10) - parseInt(b, 10))
+        .map((name) => parsePage(name, fs.readFileSync(path.join(dir, name), "utf8")));
+    const errors = problems(pages);
     if (errors.length) throw new Error(errors.join(" ; "));
-    return rules;
+    return pages;
 }
 
-module.exports = { loadRules, problems, rulesText };
+module.exports = { IMAGES, loadRules, parsePage, problems };
