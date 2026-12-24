@@ -1,0 +1,24 @@
+{
+  "titre": "La ville se met au travail",
+  "intro": "Nouvelles entreprises, vraies tablettes, cuisine en 3D et un panel tout neuf : voici tout ce qui vient d'arriver en ville.",
+  "ajouts": [
+    "**Fast-foods** : cuis les steaks, plonge les frites, sale et monte les burgers dans une vraie cuisine en 3D. Cinq burgers et quatre menus à la carte.",
+    "**Concessionnaire** : 259 véhicules au catalogue. Chaque achat donne une plaque unique, deux clés et une carte grise.",
+    "**Coffres de véhicules** : range tes affaires dans ton coffre, ouvert ou fermé avec la clé.",
+    "**Armurerie** : catalogue consultable, vente avec facture et atelier de fabrication.",
+    "**Métallurgie** : une nouvelle entreprise rejoint la ville.",
+    "**Tablettes d'entreprise** : stock, fournisseurs, commandes, ventes, caisse et équipe au même endroit. Les entreprises se livrent entre elles.",
+    "**Actions RP** : chat /me et /do, fouille avec accord du joueur, opérations suivies en direct à l'hôpital.",
+    "**Vol d'AfterPhone** : ton téléphone est un objet. On peut te le prendre, et tu peux le bloquer en en rachetant un.",
+    "**Pommes de terre** : une nouvelle culture à la ferme."
+  ],
+  "ameliorations": [
+    "**Panel** : nouveau style en verre, animation d'ouverture et accueil plus clair.",
+    "**Inventaire** : icônes officielles plus grandes, et animations quand tu manges ou bois.",
+    "**Mini-jeux** : rythme plus lent et marges plus larges à l'hôpital, à la ferme et à la métallurgie.",
+    "**Coupure de connexion** : le panel te prévient et se reconnecte tout seul."
+  ],
+  "corrections": [
+    "Sur ordinateur, le téléphone tient de nouveau en entier dans l'écran."
+  ]
+}

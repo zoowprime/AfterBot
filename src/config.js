@@ -32,7 +32,9 @@ const config = {
         logs: process.env.CHANNEL_LOGS_ID,
         // Salon des logs de la Banque Winchester (sinon : salon de logs staff)
         bankLogs: process.env.CHANNEL_BANK_LOGS_ID,
-        tickets: process.env.CHANNEL_TICKETS_ID
+        tickets: process.env.CHANNEL_TICKETS_ID,
+        // Salon des patch notes automatiques (voir patchnotes/LISEZMOI.md)
+        patchNotes: process.env.CHANNEL_PATCH_NOTES_ID || "1585520708367290408"
     },
 
     ticketCategories: {
