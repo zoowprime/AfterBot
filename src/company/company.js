@@ -398,6 +398,16 @@ function addToStock(companyId, itemId, quantity) {
     else db.prepare("INSERT INTO rp_company_stock (company_id, item_id, quantity) VALUES (?, ?, ?)").run(Number(companyId), itemId, quantity);
 }
 
+// Remet dans le stock ce qui en venait (réservé, sur l'établi), sans vérifier les 4 tonnes.
+// rows : [[objet, quantité]] ; à appeler dans une transaction ; rien si l'entreprise a fermé
+function putBack(companyId, rows) {
+    if (!getCompany(companyId)) return;
+    for (const [itemId, quantity] of rows) {
+        db.prepare("INSERT INTO rp_company_stock (company_id, item_id, quantity) VALUES (?, ?, ?) ON CONFLICT(company_id, item_id) DO UPDATE SET quantity = quantity + excluded.quantity")
+            .run(Number(companyId), itemId, quantity);
+    }
+}
+
 function getStockRow(companyId, stockId) {
     const row = db.prepare("SELECT * FROM rp_company_stock WHERE id = ? AND company_id = ?").get(Number(stockId), Number(companyId));
     if (!row || !getItem(row.item_id)) throw new CompanyError("Cet objet n'est plus dans le stockage.");
@@ -490,6 +500,7 @@ module.exports = {
     getStock,
     getStockRow,
     addToStock,
+    putBack,
     stockSummary,
     getLogs,
     log,

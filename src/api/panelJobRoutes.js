@@ -43,6 +43,7 @@ const LOG_LABELS = {
     rename: "Nouveau nom", boss: "Nouveau patron", open: "Service ouvert", close_service: "Service fermé", role: "Poste attribué",
     produce: "Production", assemble: "Assemblage", prices: "Prix modifiés",
     invoice: "Facture", invoice_paid: "Facture payée", invoice_cancel: "Facture annulée",
+    order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente",
     catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu"
 };
 

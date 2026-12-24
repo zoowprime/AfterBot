@@ -24,7 +24,10 @@ const SECTOR_ACTIONS = {
         lab: (id) => Boolean(hospital.accessOf(id)?.can.nursing)
     },
     farm: { fields: always, livestock: always, compost: always },
-    metallurgy: { metal: always }
+    metallurgy: { metal: always },
+    // Fabrications de src/trade/market.js (makes), jouées dans src/trade/workshop.js
+    gunshop: { workshop: always },
+    liquor: { workshop: always }
 };
 
 function workOf(discordId) {

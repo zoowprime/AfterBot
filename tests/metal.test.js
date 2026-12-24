@@ -127,7 +127,7 @@ test("données : objets et icônes présents, caisses cohérentes avec les armes
         assert.strictEqual(getItem(p.id).weight, p.cost.reduce((s, [i, n]) => s + getItem(i).weight * n, 0), `poids de ${p.id}`);
     }
     // Tout ce qu'il faut pour assembler les armes et les munitions se fabrique ici
-    const made = new Set([...RECIPES, ...PACKS].map((r) => r.id));
+    const made = new Set([...[...RECIPES, ...PACKS].map((r) => r.id), ...REFINE.map((r) => r.to)]);
     for (const [part] of [...Object.values(CLASSES).flatMap((c) => c.parts), ...AMMO.inputs]) assert.ok(made.has(part), `pièce non fabriquée : ${part}`);
     for (const [pack, cls, n] of [["caisse_pistolet", "pistol", 3], ["caisse_smg", "smg", 2], ["caisse_pompe", "shotgun", 2], ["caisse_fusil", "rifle", 2], ["caisse_precision", "sniper", 1]]) {
         assert.deepStrictEqual(PACKS.find((p) => p.id === pack).cost, CLASSES[cls].parts.map(([i, q]) => [i, q * n]), pack);
