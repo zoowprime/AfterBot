@@ -11,6 +11,8 @@ const config = {
         admin: process.env.ROLE_ADMIN,
         respStaff: process.env.ROLE_RESP_STAFF,
         moderateur: process.env.ROLE_MODERATEUR,
+        // Peut annoncer une session avec /session, en plus du staff
+        gerantSession: process.env.ROLE_GERANT_SESSION || "1585801853835157674",
         recruteur: process.env.ROLE_RECRUTEUR,
         arrivant: process.env.ROLE_ARRIVANT,
         oralEnCours: process.env.ROLE_ORAL_EN_COURS,

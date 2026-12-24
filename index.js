@@ -14,6 +14,7 @@ const {
 const config = require("./src/config");
 const ui = require("./src/utils/embeds");
 const { startPatchNotes } = require("./src/patchnotes/publisher");
+const { startPlanning } = require("./src/planning/planning");
 
 if (!config.discord.token || !config.discord.clientId || !config.discord.guildId) {
     console.error("❌ Configuration Discord incomplète dans le fichier .env.");
@@ -128,6 +129,7 @@ client.once("clientReady", async (readyClient) => {
 
     await registerCommands();
     startPatchNotes(client);
+    startPlanning(client);
 });
 
 // ================================
