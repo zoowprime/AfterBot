@@ -155,6 +155,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Points de faim / soif rendus en le consommant
             hunger: s.item.use?.hunger || 0,
             thirst: s.item.use?.thirst || 0,
+            // Drogue : bouton « Vendre dans la rue » (src/illegal/street.js)
+            sellable: Boolean(s.item.drug),
             // Se porte sur le personnage : l'emplacement (sac, gilet, parachute, accessoire)
             wearSlot: equipment.isWearable(s.item) ? s.item.wear.slot : null,
             wearSlotName: equipment.isWearable(s.item) ? equipment.slotName(s.item.wear.slot) : null,
@@ -307,9 +309,10 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
     // Seuls les objets du catalogue : impossible de lire un autre fichier
     app.get("/api/panel/icons/:id", panelAuth, (req, res) => {
         const item = getItem(String(req.params.id).replace(/\.png$/, ""));
-        if (!item || !hasIcon(item.id)) return res.status(404).json({ error: "Icône introuvable." });
+        const icon = item && iconOf(item.id);
+        if (!icon) return res.status(404).json({ error: "Icône introuvable." });
         res.setHeader("Cache-Control", "private, max-age=86400");
-        res.sendFile(path.join(ICONS, `${item.id}.png`));
+        res.sendFile(path.join(ICONS, `${icon}.png`));
     });
 
     // Carte d'identité / permis du joueur connecté, dessinés comme sur Discord

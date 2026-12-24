@@ -17,7 +17,7 @@
 //   POST /api/panel/illegal/factions/:id/business     { business }            gérant : attribuer / retirer un business
 //   POST /api/panel/illegal/supply                    { items: [{ itemId, quantity }], note }  faction : demander (chef, co-chef)
 //   POST /api/panel/illegal/supply/:id/:op            pay | cancel | collect { to } (faction) · quote { price } | refuse { reason } | ship (gérant)
-//   POST /api/panel/illegal/craft                     { recipeId }            membre : poser les matières sur l'établi
+//   POST /api/panel/illegal/craft                     { recipeId, name }      membre : poser les matières sur l'établi
 //   POST /api/panel/illegal/craft/:id/finish          { score }               fin du mini-jeu : l'objet arrive
 //   POST /api/panel/illegal/craft/:id/cancel                                  abandon : matières rendues
 //   POST /api/panel/illegal/wallet/:op                deposit | withdraw { amount }   caisse du gérant
@@ -257,7 +257,7 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
     /* ---------- Fabrication ---------- */
 
     app.post("/api/panel/illegal/craft", panelAuth, handle(async (req, res) => {
-        const c = craft.start({ discordId: req.discordId, recipeId: req.body?.recipeId });
+        const c = craft.start({ discordId: req.discordId, recipeId: req.body?.recipeId, name: req.body?.name });
         res.json({ ok: true, craft: c, ...full(req.discordId) });
     }));
 

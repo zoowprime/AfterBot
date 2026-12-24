@@ -6,8 +6,10 @@
 //   Armes légères  pistolets, mitraillettes, corps à corps (+ chargeurs)
 //   Armes lourdes  fusils, mitrailleuses, lanceurs, explosifs (+ chargeurs)
 //   Weed           culture et conditionnement
-//   Cocaïne        cocaïne pure (meilleure qualité, moins chère) OU synthétisée
-//                  (coupée, plus de doses, plus chère) : la faction choisit à chaque fabrication
+//   Cocaïne        cocaïne pure (haut de gamme, peu de doses), synthétisée (coupée,
+//                  plus de doses, gamme intermédiaire) ou crack : au choix à chaque fabrication
+//   Synthèse       ecstasy et purple drank
+// Chaque drogue reçoit un nom au lancement de sa fabrication (src/illegal/drugs.js).
 // TOUTES les armes du catalogue sont fabricables (sans numéro de série).
 // Les pièces viennent de src/weapons/parts.js (partagé avec l'armurerie).
 // Chaque recette : ce qu'il faut, ce que ça donne, le lieu à posséder, les membres en jeu.
@@ -57,12 +59,24 @@ const BUSINESSES = [
         id: "cocaine",
         name: "Cocaïne",
         icon: "drop",
-        summary: "Extraire la cocaïne pure, puis choisir : la garder pure (meilleure qualité, se vend moins cher) ou la synthétiser (coupée, se vend plus cher).",
+        summary: "Extraire la cocaïne pure, puis choisir : la garder pure (haut de gamme), la synthétiser ou en faire du crack (plus de doses).",
         recipes: [
             { id: "coke_pure", group: "Extraction", name: "Cocaïne pure", inputs: [["feuilles_coca", 5], ["solvant", 1]], outputs: [["cocaine_pure", 5]], place: PLACES.lab, members: 2,
-                note: "Meilleure qualité, se vend moins cher." },
+                note: "La meilleure qualité, mais peu de doses." },
             { id: "coke_cut", group: "Synthèse", name: "Cocaïne synthétisée", inputs: [["cocaine_pure", 2], ["produit_coupe", 1], ["sachets_vides", 1]], outputs: [["cocaine_coupee", 6]], place: PLACES.lab, members: 2,
-                note: "Coupée : plus de doses, se vend plus cher." }
+                note: "Coupée : plus de doses, moins haut de gamme." },
+            { id: "crack", group: "Crack", name: "Crack", inputs: [["cocaine_pure", 2], ["produit_coupe", 1], ["sachets_vides", 1]], outputs: [["crack", 10]], place: PLACES.lab, members: 1,
+                note: "Beaucoup de doses pour peu de matière." }
+        ]
+    },
+    {
+        id: "synth",
+        name: "Drogues de synthèse",
+        icon: "drop",
+        summary: "Presser des comprimés d'ecstasy et préparer le Purple Drank en bouteilles.",
+        recipes: [
+            { id: "ecstasy", group: "Comprimés", name: "Ecstasy", inputs: [["poudre_synthese", 2], ["produit_coupe", 1], ["sachets_vides", 1]], outputs: [["ecstasy", 10]], place: PLACES.lab, members: 1 },
+            { id: "purple_drank", group: "Boisson", name: "Purple Drank", inputs: [["sirop_violet", 2], ["soda", 4]], outputs: [["purple_drank", 8]], place: PLACES.lab, members: 1 }
         ]
     }
 ];
@@ -82,6 +96,8 @@ function businessOut(business) {
         summary: business.summary,
         recipes: business.recipes.map((r) => ({
             id: r.id, group: r.group, name: r.name, place: r.place, members: r.members, note: r.note || "",
+            // Drogue : le joueur lui donne un nom avant de lancer la fabrication
+            named: r.outputs.some(([id]) => getItem(id)?.drug),
             inputs: r.inputs.map(itemLine), outputs: r.outputs.map(itemLine)
         }))
     };

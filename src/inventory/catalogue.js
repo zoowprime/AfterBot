@@ -15,6 +15,8 @@
 //                { kind: "show" } : montrer le document à un joueur
 //   document   : true = papiers créés par /personnage (ne se donnent pas, ne se jettent pas)
 //   serial     : true = n'existe qu'avec un numéro (« cle_vehicule:12 ») : le staff ne peut pas le donner
+//   drug       : petit nom d'une drogue : elle porte le nom choisi par ses producteurs
+//                (src/illegal/drugs.js) et se vend dans la rue (src/illegal/street.js)
 //   description : phrase affichée sur la fiche de l'objet (facultatif)
 //   wear       : se porte sur la silhouette de l'inventaire (voir src/inventory/equipment.js)
 //                { slot: "sac" | "gilet" | "parachute" | "accessoire" }
@@ -314,9 +316,14 @@ const ITEMS = [
     { id: "feuilles_coca", category: "illegal", name: "Feuilles de coca", emoji: "🍃", weight: 100, stackable: true },
     { id: "solvant", category: "illegal", name: "Solvant", emoji: "🧪", weight: 500, stackable: true },
     { id: "produit_coupe", category: "illegal", name: "Produit de coupe", emoji: "🧂", weight: 100, stackable: true },
-    { id: "pochon_weed", category: "illegal", name: "Pochon de weed", emoji: "🌿", weight: 10, stackable: true },
-    { id: "cocaine_pure", category: "illegal", name: "Cocaïne pure", emoji: "❄️", weight: 50, stackable: true },
-    { id: "cocaine_coupee", category: "illegal", name: "Cocaïne synthétisée", emoji: "❄️", weight: 20, stackable: true }
+    { id: "pochon_weed", category: "illegal", name: "Pochon de weed", emoji: "🌿", weight: 10, stackable: true, drug: "weed" },
+    { id: "cocaine_pure", category: "illegal", name: "Cocaïne pure", emoji: "❄️", weight: 50, stackable: true, drug: "cocaïne pure" },
+    { id: "cocaine_coupee", category: "illegal", name: "Cocaïne synthétisée", emoji: "❄️", weight: 20, stackable: true, drug: "cocaïne synth." },
+    { id: "crack", category: "illegal", name: "Crack", emoji: "🪨", weight: 15, stackable: true, drug: "crack" },
+    { id: "ecstasy", category: "illegal", name: "Ecstasy", emoji: "💊", weight: 5, stackable: true, drug: "ecstasy" },
+    { id: "purple_drank", category: "illegal", name: "Purple Drank", emoji: "🍇", weight: 350, stackable: true, drug: "purple drank" },
+    { id: "poudre_synthese", category: "illegal", name: "Poudre de synthèse", emoji: "🧪", weight: 100, stackable: true },
+    { id: "sirop_violet", category: "illegal", name: "Sirop violet", emoji: "🍇", weight: 250, stackable: true }
 ];
 
 const BY_ID = new Map(ITEMS.map((item) => [item.id, item]));

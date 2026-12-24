@@ -484,7 +484,8 @@ const LOG_LABELS = {
     test_on: "Mode test activé", test_off: "Mode test arrêté", test_tablet: "Tablette de test", test_kit: "Matières de test", craft: "Fabrication",
     supply_request: "Commande de faction", supply_quote: "Devis du gérant", supply_refuse: "Commande refusée", supply_cancel: "Commande annulée",
     supply_pay: "Commande payée", supply_ship: "Import lancé", supply_collect: "Commande récupérée",
-    wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés"
+    wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés",
+    street_prices: "Prix de rue modifiés", street_event: "Événement dans un secteur", street_event_end: "Fin d'événement"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {

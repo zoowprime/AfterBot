@@ -26,6 +26,9 @@
 //   POST /api/panel/staff/illegal/settings                { values: { tablet_price, … } }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/factions/:id/dissolve   { motif }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/prices                  { values: { itemId: prix } }  prix d'import des pièces et matières (Resp. staff+)
+//   GET  /api/panel/staff/street                          ventes de drogue en cours et récentes ; prix et demande par secteur (Resp. staff+)
+//   POST /api/panel/staff/street/cells                    { sector, cells: [{ itemId, price, demand }] }  (Resp. staff+)
+//   POST /api/panel/staff/street/event                    { sector, kind: police|event, label, pricePct, demand, minutes } ou { sector, end: true }  (Resp. staff+)
 //   POST /api/panel/staff/illegal/test                    { on }     mode test de la tablette pour moi (Resp. staff+)
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
@@ -62,6 +65,7 @@ const licences = require("../hospital/licences");
 const illegal = require("../illegal/illegal");
 const factions = require("../illegal/factions");
 const supply = require("../illegal/supply");
+const street = require("../illegal/street");
 const { ITEMS, GROUPS, getItem, baseId, categoryOf } = require("../inventory/catalogue");
 const staffGive = require("../inventory/staffGive");
 const panelStaff = require("../staff/panelStaff");
@@ -640,6 +644,30 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: supply.supplyItems() });
+    }));
+
+    // Vente de drogue par secteur : les ventes pour tout le staff, l'économie pour les responsables
+    app.get("/api/panel/staff/street", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ sales: street.recentSales(), ...(can(req.grade, "company") ? street.staffView() : {}) });
+    }));
+
+    app.post("/api/panel/staff/street/cells", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = street.setCells({ sector: req.body?.sector, cells: req.body?.cells, staffId: req.discordId });
+        if (changed.length) {
+            await done(req, { action: "street_prices", title: "💊 Prix de rue modifiés", details: changed.join(" · ").slice(0, 1000),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Secteur enregistré." : "Rien n'a changé.", ...street.staffView() });
+    }));
+
+    app.post("/api/panel/staff/street/event", panelAuth, need("company"), handle(async (req, res) => {
+        const { sector, end, kind, label, pricePct, demand, minutes } = req.body || {};
+        const note = end
+            ? street.endEvent({ sector, staffId: req.discordId })
+            : street.setEvent({ sector, kind, label, pricePct, demand, minutes, staffId: req.discordId });
+        await done(req, { action: end ? "street_event_end" : "street_event", title: end ? "💊 Fin d'événement dans un secteur" : "💊 Événement dans un secteur", details: note,
+            fields: [{ name: "Secteur", value: note, inline: false }] });
+        res.json({ ok: true, message: end ? "Événement terminé." : "Événement lancé.", ...street.staffView() });
     }));
 
     // Mode test : le staff teste la tablette (gérant ou joueur) sans attente ni paiement
