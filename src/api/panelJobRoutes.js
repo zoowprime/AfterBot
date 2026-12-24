@@ -29,6 +29,7 @@ const { getItem, baseId } = require("../inventory/catalogue");
 const market = require("../trade/market");
 const sales = require("../trade/sales");
 const trade = require("../trade/trade");
+const vitrine = require("../vitrine/vitrine");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm, sendLog } = require("./panelLog");
 
@@ -45,7 +46,7 @@ const LOG_LABELS = {
     rename: "Nouveau nom", boss: "Nouveau patron", open: "Service ouvert", close_service: "Service fermé", role: "Poste attribué",
     produce: "Production", assemble: "Assemblage", prices: "Prix modifiés",
     invoice: "Facture", invoice_paid: "Facture payée", invoice_cancel: "Facture annulée",
-    order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente",
+    order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente", client_order: "Commande d'un client", client_order_cancel: "Commande annulée par le client", client_order_refused: "Commande client refusée",
     catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu"
 };
 
@@ -108,7 +109,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
-            requests: trade.pendingRequests(c.id),          // commandes à préparer (tablette)
+            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id),   // commandes à préparer (tablette)
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at })),

@@ -52,7 +52,9 @@ function plateUsed(plate) {
         .some((s) => vehicles.plateKey(s.plate) === vehicles.plateKey(plate) && company.getCompany(s.company_id));
 }
 
-function sell({ actorId, companyId, modelId, buyerId, plate, color, price }) {
+// onSold : vente née d'une commande (src/vitrine/vitrine.js). Le prix est déjà promis au client,
+// et onSold(facture) est appelé dans la même transaction.
+function sell({ actorId, companyId, modelId, buyerId, plate, color, price, onSold = null }) {
     const a = dealership.requireWorker(actorId, companyId);
     const model = dealership.entryOf(a.company.id, modelId);
     if (!model) throw new CompanyError("Choisis un véhicule.");
@@ -63,7 +65,7 @@ function sell({ actorId, companyId, modelId, buyerId, plate, color, price }) {
     const paint = String(color || "").trim().replace(/\s+/g, " ").slice(0, COLOR_MAX);
     if (!paint) throw new CompanyError("Indique la couleur du véhicule.");
     const amount = price === undefined || price === null || price === "" ? model.price : dealership.checkPrice(price, model.label);
-    if (!a.isLead && amount !== model.price) throw new CompanyError("Seule la direction peut changer le prix : vends au prix du catalogue.");
+    if (!a.isLead && !onSold && amount !== model.price) throw new CompanyError("Seule la direction peut changer le prix : vends au prix du catalogue.");
     dealership.receive(a.company.id);
     return transaction(() => {
         if (plateUsed(p)) throw new CompanyError(`La plaque ${p} est déjà prise.`);
@@ -75,6 +77,7 @@ function sell({ actorId, companyId, modelId, buyerId, plate, color, price }) {
         db.prepare(`INSERT INTO dealer_sales (company_id, invoice_id, seller_id, buyer_id, model_id, model_name, category, plate, color, price, created_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(a.company.id, invoice.id, String(actorId), buyer, model.id, model.label, model.category, p, paint, amount, Date.now());
+        onSold?.(invoice);
         return { invoice, plate: p, label: model.label };
     });
 }

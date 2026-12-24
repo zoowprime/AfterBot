@@ -37,7 +37,7 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_trade_sales ON trade_sales(company_id, invoice_id);
 `);
 
-function cleanLines(lines, a, buyer) {
+function cleanLines(lines, a, buyer, agreed) {
     const list = Array.isArray(lines) ? lines : [];
     if (!list.length) throw new CompanyError("Choisis au moins un produit.");
     if (list.length > MAX_LINES) throw new CompanyError(`${MAX_LINES} produits au plus par vente.`);
@@ -53,17 +53,19 @@ function cleanLines(lines, a, buyer) {
         if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) throw new CompanyError(`${e.name} : quantité entre 1 et ${MAX_QUANTITY}.`);
         const price = l.price === undefined || l.price === null || l.price === "" ? e.price : Number(l.price);
         if (!Number.isInteger(price) || price < 1 || price > MAX_PRICE) throw new CompanyError(`${e.name} : prix entre 1 et ${MAX_PRICE.toLocaleString("fr-FR")} $.`);
-        if (!a.isLead && price !== e.price) throw new CompanyError("Seule la direction peut changer le prix : vends au prix du catalogue.");
+        if (!a.isLead && !agreed && price !== e.price) throw new CompanyError("Seule la direction peut changer le prix : vends au prix du catalogue.");
         return { itemId: e.id, name: e.name, quantity, price };
     });
 }
 
-function sell({ actorId, companyId, buyerId, lines }) {
+// onSold : vente née d'une commande (src/vitrine/vitrine.js). Le prix est déjà promis au client,
+// et onSold(facture) est appelé dans la même transaction.
+function sell({ actorId, companyId, buyerId, lines, onSold = null }) {
     const a = trade.requireWorker(actorId, companyId);
     const buyer = String(buyerId || "");
     if (!buyer || buyer === String(actorId)) throw new CompanyError("Choisis l'acheteur (pas toi-même).");
     if (!inv.getCharacter(buyer)) throw new CompanyError("Cet acheteur n'a pas de personnage.");
-    const clean = cleanLines(lines, a, buyer);
+    const clean = cleanLines(lines, a, buyer, Boolean(onSold));
     const total = clean.reduce((s, l) => s + l.quantity * l.price, 0);
     if (total > 1_000_000) throw new CompanyError("Une vente ne peut pas dépasser 1 000 000 $.");
     return transaction(() => {
@@ -75,6 +77,7 @@ function sell({ actorId, companyId, buyerId, lines }) {
         const invoice = invoices.issue({ company: a.company, actorId, buyer, lines: clean, totalDollars: total });
         db.prepare("INSERT INTO trade_sales (invoice_id, company_id, seller_id, buyer_id, lines, total, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(invoice.id, a.company.id, String(actorId), buyer, JSON.stringify(clean), total, Date.now());
+        onSold?.(invoice);
         return { invoice, total };
     });
 }
