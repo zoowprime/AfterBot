@@ -30,7 +30,7 @@ const supply = require("../illegal/supply");
 const craft = require("../illegal/craft");
 const { formatMoney } = require("../economy/bank");
 const { sendDm, sendLog } = require("./panelLog");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("reseau");
 
 const dollars = (n) => formatMoney(Number(n) * 100);
 const DARK = 0x2b2d42;

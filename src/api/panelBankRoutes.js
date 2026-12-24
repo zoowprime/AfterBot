@@ -24,7 +24,6 @@
 // Les codes (Impérial, Pro, banquier) partent en MP ; montrés au banquier seulement si les MP sont fermés.
 // =========================================
 
-const { EmbedBuilder } = require("discord.js");
 const bank = require("../economy/bank");
 const plans = require("../economy/bankPlans");
 const office = require("../economy/bankOffice");
@@ -36,7 +35,7 @@ const business = require("../economy/bankBusiness");
 const officeBusiness = require("../economy/bankOfficeBusiness");
 const pilot = require("../economy/bankPilot");
 const inv = require("../inventory/inventory");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("banque");
 const live = require("./live");
 const { sendDm, userOf } = require("./panelLog");
 
@@ -127,13 +126,11 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
 
     // Code d'accès envoyé en MP. Renvoie true si le MP est parti.
     function sendCode(discordId, { title, app: appName, fields = [], code }) {
-        const embed = new EmbedBuilder()
-            .setColor(GOLD)
-            .setTitle(title)
-            .setDescription(`Ouvre **${appName}** sur ton téléphone et tape ce code. Ne le partage avec personne.`)
-            .addFields(...fields, { name: "🔑 Code d'accès", value: `||${code}||`, inline: false })
-            .setFooter({ text: "After Story • Banque Winchester" })
-            .setTimestamp();
+        const embed = ui.card({
+            title,
+            description: `Ouvre **${appName}** sur ton téléphone et tape ce code. Ne le partage avec personne.`,
+            fields: [...fields, { name: "🔑 Code d'accès", value: `||${code}||`, inline: true }]
+        });
         return sendDm(client, discordId, { embeds: [embed] });
     }
 
@@ -394,13 +391,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
     const date = (ms) => new Date(ms).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long" });
 
     function loanDm(loan, { title, description, fields = [], color = GOLD }) {
-        const embed = new EmbedBuilder()
-            .setColor(color)
-            .setTitle(title)
-            .setDescription(description)
-            .addFields(...fields)
-            .setFooter({ text: "After Story • Banque Winchester" })
-            .setTimestamp();
+        const embed = ui.card({ title, description, fields, color });
         return sendDm(client, loan.clientId, { embeds: [embed] });
     }
 
@@ -542,16 +533,15 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         const lines = st.accounts.map((a) => `**${a.label}** : ${money(a.balance)}
 ↙ entrées ${money(a.inflow)} · ↗ sorties ${money(a.outflow)} (${a.count} opération(s))`);
         const loanLines = st.loans.map((l) => `• n°${l.id} ${l.title} : reste **${money(l.remaining)}**${l.next ? ` · prochaine échéance ${date(l.next.dueAt)} (${money(l.next.left)})` : ""}${l.health === "late" ? " · ⚠️ en retard" : ""}`);
-        return new EmbedBuilder()
-            .setColor(GOLD)
-            .setTitle("🧾 Ton relevé de la semaine — Banque Winchester")
-            .setDescription([`Bonjour ${st.name}, voici le point sur tes comptes.`, "", ...lines].join(NL).slice(0, 4000))
-            .addFields(
+        return ui.card({
+            title: "🧾 Ton relevé de la semaine",
+            description: [`Bonjour ${st.name}, voici le point sur tes comptes.`, "", ...lines].join(NL),
+            fields: [
                 { name: "💼 Total de tes comptes", value: money(st.total), inline: true },
-                ...(loanLines.length ? [{ name: "🤝 Crédits en cours", value: loanLines.join(NL).slice(0, 1000) }] : [])
-            )
-            .setFooter({ text: "After Story • Banque Winchester · relevé des 7 derniers jours" })
-            .setTimestamp();
+                loanLines.length ? { name: "🤝 Crédits en cours", value: loanLines.join(NL).slice(0, 1000) } : null
+            ],
+            footer: "After Story • Banque Winchester · relevé des 7 derniers jours"
+        });
     }
 
     async function sendStatement(id) {
@@ -613,10 +603,11 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
             const channelId = client.config?.channels?.bankLogs || client.config?.channels?.logs;
             const channel = channelId && client.channels?.fetch ? await client.channels.fetch(channelId).catch(() => null) : null;
             const p = ritual.preview();
-            await channel?.send({ embeds: [new EmbedBuilder().setColor(GOLD).setTitle("🗓️ Le rituel du dimanche est prêt")
-                .setDescription(`Panel › Banque › Dimanche : ${p.lines.length} ligne(s) à valider.
-Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · échéances ${money(p.totals.loan)}.`)
-                .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => {});
+            await channel?.send(await ui.toMessage(ui.card({
+                title: "🗓️ Le rituel du dimanche est prêt",
+                description: `Panel › Banque › Dimanche : ${p.lines.length} ligne(s) à valider.
+Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · échéances ${money(p.totals.loan)}.`
+            }), { banner: true, panel: client.config?.api?.phoneUrl })).catch(() => {});
         } catch (error) {
             console.error("Rappel du rituel :", error);
         }
@@ -659,9 +650,10 @@ Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · 
                 out = officeBusiness.payroll(actor, body);
                 if (out.run) {
                     for (const id of out.run.employees) {
-                        await sendDm(client, id, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle("💼 Ton salaire est arrivé")
-                            .setDescription(`${b.name} t'a versé ton salaire de la semaine via la paie groupée de la Banque Winchester.`)
-                            .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+                        await sendDm(client, id, { embeds: [ui.card({
+                            title: "💼 Ton salaire est arrivé",
+                            description: `${b.name} t'a versé ton salaire de la semaine via la paie groupée de la Banque Winchester.`
+                        })] }).catch(() => false);
                     }
                     refreshPhone([b.ownerId, ...out.run.employees]);
                 }
@@ -669,10 +661,11 @@ Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · 
             case "invoice":
                 out = officeBusiness.invoice(actor, body);
                 if (body.op === "create" && out.invoice.payerId) {
-                    await sendDm(client, out.invoice.payerId, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle("🧾 Nouvelle facture")
-                        .setDescription(`**${b.name}** t'envoie une facture de **${money(out.invoice.amount)}**${out.invoice.motif ? ` (« ${out.invoice.motif} »)` : ""}, à payer avant le ${date(out.invoice.dueAt)}.
-Tu peux la payer en un clic dans l'app Buckme.`)
-                        .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+                    await sendDm(client, out.invoice.payerId, { embeds: [ui.card({
+                        title: "🧾 Nouvelle facture",
+                        description: `**${b.name}** t'envoie une facture de **${money(out.invoice.amount)}**${out.invoice.motif ? ` (« ${out.invoice.motif} »)` : ""}, à payer avant le ${date(out.invoice.dueAt)}.
+Tu peux la payer en un clic dans l'app Buckme.`
+                    })] }).catch(() => false);
                     refreshPhone(out.invoice.payerId);
                 }
                 refreshPhone(b.ownerId);
@@ -694,11 +687,12 @@ Tu peux la payer en un clic dans l'app Buckme.`)
         const out = officeBusiness.escrow(await actorOf(req), { ...b, op: "create" });
         const e = out.escrow;
         for (const id of [e.buyerId, e.sellerId].filter(Boolean)) {
-            await sendDm(client, id, { embeds: [new EmbedBuilder().setColor(GOLD).setTitle(`🔐 Séquestre n°${e.id} ouvert`)
-                .setDescription(`Vente : **${e.object}** · ${money(e.amount)} bloqués par la Banque Winchester.
+            await sendDm(client, id, { embeds: [ui.card({
+                title: `🔐 Séquestre n°${e.id} ouvert`,
+                description: `Vente : **${e.object}** · ${money(e.amount)} bloqués par la Banque Winchester.
 Acheteur : ${e.buyerName} · Vendeur : ${e.sellerName}.
-Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct} %).`)
-                .setFooter({ text: "After Story • Banque Winchester" })] }).catch(() => false);
+Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct} %).`
+            })] }).catch(() => false);
         }
         await bankLog(req, { title: "🔐 Séquestre ouvert", targetId: e.buyerId, fields: [{ name: "📦 Objet", value: e.object, inline: true }, { name: "💰 Montant", value: money(e.amount), inline: true }, { name: "🤝 Vendeur", value: e.sellerName, inline: true }] });
         refreshPhone([e.buyerId, e.sellerId]);

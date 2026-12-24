@@ -47,7 +47,7 @@ const { formatMoney } = require("../economy/bank");
 const { db } = require("../database/db");
 const inv = require("../inventory/inventory");
 const { sendDm, sendLog } = require("./panelLog");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("hopital");
 
 function registerPanelHospitalRoutes(app, { panelAuth, client }) {
     const handle = (fn) => async (req, res) => {

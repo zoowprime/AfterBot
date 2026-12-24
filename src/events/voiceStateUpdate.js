@@ -1,5 +1,8 @@
 
-const { EmbedBuilder } = require("discord.js");
+const ui = require("../utils/embeds");
+
+const VOICE = 0x4CC9F0;
+const ORAL = 0xF5A524;
 
 module.exports = {
     name: "voiceStateUpdate",
@@ -10,7 +13,6 @@ module.exports = {
         const entretienChannels = config.voiceChannels.entretien;
         const arrivantRole = config.roles.arrivant;
         const oralRole = config.roles.oralEnCours;
-        const logChannelId = config.channels.logs;
 
         const member = newState.member || oldState.member;
 
@@ -22,25 +24,9 @@ module.exports = {
         const wasInEntretien = entretienChannels.includes(oldState.channelId);
         const isInEntretien = entretienChannels.includes(newState.channelId);
 
-        // Récupération du salon de logs
-        let logChannel = null;
-
-        if (logChannelId) {
-            logChannel = await newState.guild.channels.fetch(logChannelId).catch(() => null);
-        }
-
-        // Fonction de création des logs
-        async function sendLog(title, description) {
-            if (!logChannel) return;
-
-            const embed = new EmbedBuilder()
-                .setColor(0x8B0000)
-                .setTitle(title)
-                .setDescription(description)
-                .setTimestamp();
-
-            await logChannel.send({ embeds: [embed] }).catch(console.error);
-        }
+        const sendLog = (title, fields, color = VOICE) =>
+            ui.sendLog(client, ui.logEmbed({ title, color, member: member.user, fields }));
+        const field = (name, value) => ({ name, value: `${value}`, inline: true });
 
         // ================================
         // LOGS VOCAUX
@@ -48,26 +34,17 @@ module.exports = {
 
         // Entrée dans un salon vocal
         if (!oldChannel && newChannel) {
-            await sendLog(
-                "🔊 Entrée en vocal",
-                `**Membre :** ${member}\n**Salon :** ${newChannel}\n**ID :** \`${member.id}\``
-            );
+            await sendLog("🔊 Entrée en vocal", [field("🔊 Salon", newChannel)]);
         }
 
         // Sortie d'un salon vocal
         else if (oldChannel && !newChannel) {
-            await sendLog(
-                "🔇 Sortie du vocal",
-                `**Membre :** ${member}\n**Salon quitté :** ${oldChannel}\n**ID :** \`${member.id}\``
-            );
+            await sendLog("🔇 Sortie du vocal", [field("🔇 Salon quitté", oldChannel)]);
         }
 
         // Déplacement entre salons
         else if (oldChannel && newChannel && oldChannel.id !== newChannel.id) {
-            await sendLog(
-                "🔀 Déplacement vocal",
-                `**Membre :** ${member}\n**Départ :** ${oldChannel}\n**Arrivée :** ${newChannel}\n**ID :** \`${member.id}\``
-            );
+            await sendLog("🔀 Déplacement vocal", [field("↩️ Départ", oldChannel), field("➡️ Arrivée", newChannel)]);
         }
 
         // ================================
@@ -80,10 +57,7 @@ module.exports = {
                 try {
                     await member.roles.remove(arrivantRole, "Entrée dans un salon d'entretien");
 
-                    await sendLog(
-                        "📋 Rôle retiré",
-                        `**Membre :** ${member}\n**Rôle retiré :** <@&${arrivantRole}>\n**Motif :** Entrée en entretien`
-                    );
+                    await sendLog("📋 Rôle retiré", [field("➖ Rôle retiré", `<@&${arrivantRole}>`), field("📝 Motif", "Entrée en entretien")], ORAL);
                 } catch (error) {
                     console.error("Erreur lors du retrait du rôle Arrivant :", error);
                 }
@@ -93,10 +67,7 @@ module.exports = {
                 try {
                     await member.roles.add(oralRole, "Début de l'entretien");
 
-                    await sendLog(
-                        "🎙️ Oral commencé",
-                        `**Membre :** ${member}\n**Rôle ajouté :** <@&${oralRole}>\n**Salon :** ${newChannel}`
-                    );
+                    await sendLog("🎙️ Oral commencé", [field("➕ Rôle ajouté", `<@&${oralRole}>`), field("🎙️ Salon", newChannel)], ORAL);
                 } catch (error) {
                     console.error("Erreur lors de l'ajout du rôle Oral en cours :", error);
                 }
@@ -109,10 +80,7 @@ module.exports = {
                 try {
                     await member.roles.remove(oralRole, "Fin de l'entretien");
 
-                    await sendLog(
-                        "🎙️ Oral terminé",
-                        `**Membre :** ${member}\n**Rôle retiré :** <@&${oralRole}>\n**Salon quitté :** ${oldChannel}`
-                    );
+                    await sendLog("🎙️ Oral terminé", [field("➖ Rôle retiré", `<@&${oralRole}>`), field("🎙️ Salon quitté", oldChannel)], ORAL);
                 } catch (error) {
                     console.error("Erreur lors du retrait du rôle Oral en cours :", error);
                 }
@@ -122,10 +90,7 @@ module.exports = {
                 try {
                     await member.roles.add(arrivantRole, "Retour après l'entretien");
 
-                    await sendLog(
-                        "📋 Rôle restauré",
-                        `**Membre :** ${member}\n**Rôle ajouté :** <@&${arrivantRole}>\n**Motif :** Fin de l'entretien`
-                    );
+                    await sendLog("📋 Rôle restauré", [field("➕ Rôle ajouté", `<@&${arrivantRole}>`), field("📝 Motif", "Fin de l'entretien")], ORAL);
                 } catch (error) {
                     console.error("Erreur lors de la restauration du rôle Arrivant :", error);
                 }

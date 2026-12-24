@@ -19,7 +19,6 @@
 
 const fs = require("fs");
 const path = require("path");
-const { EmbedBuilder } = require("discord.js");
 const bank = require("../economy/bank");
 const bankOffice = require("../economy/bankOffice");
 const company = require("../company/company");
@@ -30,7 +29,7 @@ const { getItem, baseId } = require("../inventory/catalogue");
 const market = require("../trade/market");
 const sales = require("../trade/sales");
 const trade = require("../trade/trade");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("metiers");
 const { sendDm, sendLog } = require("./panelLog");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
@@ -247,10 +246,11 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         });
         let codeSent = true;
         if (accept && a.target === jobs.BANK) {
-            const embed = new EmbedBuilder().setColor(GOLD).setTitle("🏦 Tu rejoins la Banque Winchester")
-                .setDescription("Ta candidature est acceptée : tu es Conseiller. Ouvre **Buck Me Imperial (Espace banquier)** sur ton téléphone et tape ce code. Ne le partage avec personne.")
-                .addFields({ name: "🔑 Code d'accès", value: `||${bankerCode}||`, inline: false })
-                .setFooter({ text: "After Story • Banque Winchester" }).setTimestamp();
+            const embed = ui.themed("banque").card({
+                title: "🏦 Tu rejoins la Banque Winchester",
+                description: "Ta candidature est acceptée : tu es Conseiller. Ouvre **Buck Me Imperial (Espace banquier)** sur ton téléphone et tape ce code. Ne le partage avec personne.",
+                fields: [{ name: "🔑 Code d'accès", value: `||${bankerCode}||`, inline: true }]
+            });
             codeSent = await sendDm(client, a.applicantId, { embeds: [embed] }).catch(() => false);
         } else {
             await dm(a.applicantId, accept ? "✅ Candidature acceptée" : "📄 Réponse à ta candidature",

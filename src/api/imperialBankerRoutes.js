@@ -7,7 +7,6 @@
 // dans le journal d'audit. Un banquier ne touche jamais à son propre dossier.
 // =========================================
 
-const { EmbedBuilder } = require("discord.js");
 const { db } = require("../database/db");
 const bank = require("../economy/bank");
 const imperial = require("../economy/imperial");
@@ -18,7 +17,8 @@ const messages = require("../economy/imperialMessages");
 const { contractOut, messageOut } = require("./imperialOut");
 const { registerImperialCompanyBankerRoutes, bankerCompaniesOut, companyConversations } = require("./imperialCompanyRoutes");
 const live = require("./live");
-const ui = require("../utils/embeds");
+const ui = require("../utils/embeds").themed("banque");
+const { sendDm } = require("./panelLog");
 
 const GOLD = 0xC9A45C;
 
@@ -147,21 +147,12 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
     }
 
     // Code d'accès client : en MP sur Discord ; sinon le banquier le remet lui-même
-    async function sendCode(discordId, code, title) {
-        try {
-            const user = await client.users.fetch(String(discordId));
-            const embed = new EmbedBuilder()
-                .setColor(GOLD)
-                .setTitle(title)
-                .setDescription("Ouvre **Buck Me Imperial** sur ton téléphone et tape ce code. Ne le partage avec personne.")
-                .addFields({ name: "🔑 Code d'accès", value: `||${code}||` })
-                .setFooter({ text: "Winchester Bank • Buck Me Imperial" })
-                .setTimestamp();
-            await user.send({ embeds: [embed] });
-            return true;
-        } catch {
-            return false;
-        }
+    function sendCode(discordId, code, title) {
+        return sendDm(client, discordId, { embeds: [ui.card({
+            title,
+            description: "Ouvre **Buck Me Imperial** sur ton téléphone et tape ce code. Ne le partage avec personne.",
+            fields: [{ name: "🔑 Code d'accès", value: `||${code}||`, inline: true }]
+        })] });
     }
 
     const clientField = (player) => ({ name: "🪪 Client", value: bank.fullName(player), inline: true });
