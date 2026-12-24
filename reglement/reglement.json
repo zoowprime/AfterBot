@@ -1,0 +1,71 @@
+{
+  "accueil": {
+    "titre": "Le règlement de la ville",
+    "phrase": "Quelques règles, et des histoires qui durent.",
+    "texte": "After Story, c'est une ville qu'on écrit **ensemble**. Prends cinq minutes pour lire ces règles : elles protègent ton RP autant que celui des autres.",
+    "note": "Jouer sur After Story, c'est accepter ce règlement. Il peut évoluer : la version affichée ici est toujours la bonne."
+  },
+  "chapitres": [
+    {
+      "id": "respect", "titre": "Vivre ensemble", "emoji": "🤝", "phrase": "Le respect passe avant le jeu.", "fond": 4, "couleur": "#4CC9F0",
+      "regles": [
+        { "titre": "Respect", "texte": "Insultes, harcèlement, menaces et provocations **hors RP** sont interdits, en public comme en message privé." },
+        { "titre": "Zéro discrimination", "texte": "Racisme, sexisme, homophobie ou toute autre haine : **aucune tolérance**, même « pour le RP »." },
+        { "titre": "Vie privée", "texte": "Ne partage jamais les informations réelles de quelqu'un : nom, photo, adresse, réseaux." },
+        { "titre": "Salons", "texte": "Chaque salon a son sujet. Pas de spam, de contenu choquant ni de publicité, y compris en message privé." },
+        { "titre": "Vocal", "texte": "Un micro correct, pas de cris ni de sons parasites. On laisse les autres parler." }
+      ]
+    },
+    {
+      "id": "personnage", "titre": "Ton personnage", "emoji": "🎭", "phrase": "Une identité, un passé, des choix.", "fond": 2, "couleur": "#A45CFF",
+      "regles": [
+        { "titre": "Whitelist", "texte": "L'accès au RP passe par un **entretien vocal** avec l'équipe." },
+        { "titre": "Une identité crédible", "texte": "Un prénom et un nom réalistes. Pas de célébrité, de personnage connu ni de jeu de mots." },
+        { "titre": "Je suis en jeu", "texte": "Pointe sur le panel **quand tu arrives en ville**, et dépointe quand tu pars. Rester pointé sans jouer est interdit." },
+        { "titre": "Un personnage, un joueur", "texte": "Ton compte est à toi seul. Pas de prêt, pas de double compte." },
+        { "titre": "Mort RP et wipe", "texte": "Une Mort RP ou un nouveau départ se demande **par ticket**, avant la scène." }
+      ]
+    },
+    {
+      "id": "scene", "titre": "Jouer sa scène", "emoji": "🎬", "phrase": "Ici, tout ce que tu fais a du sens.", "fond": 6, "couleur": "#FF5FA2",
+      "regles": [
+        { "titre": "Reste dans ton rôle", "texte": "On ne sort pas du RP en pleine scène. Un problème ? Termine la scène, puis ouvre un ticket." },
+        { "titre": "Tiens à ta vie (Fear RP)", "texte": "Ton personnage a peur, a mal et veut vivre. Face à une arme pointée sur toi, tu ne joues pas les héros." },
+        { "titre": "Pas de Meta Gaming", "texte": "Ce que tu apprends **hors RP** (Discord, stream, amis) n'existe pas pour ton personnage." },
+        { "titre": "Pas de Power Gaming", "texte": "N'impose jamais une action à l'autre et ne fais rien d'irréaliste. Laisse-lui toujours une chance de réagir." },
+        { "titre": "/me et /do", "texte": "**/me** montre ce que ton personnage **pense**, **/do** ce qu'il **fait**. Jamais pour mentir ni pour forcer un résultat." },
+        { "titre": "Blessures", "texte": "Une blessure se joue jusqu'au bout : douleur, secours, hôpital, repos." }
+      ]
+    },
+    {
+      "id": "conflits", "titre": "Conflits et illégal", "emoji": "🔥", "phrase": "La tension, oui. Le chaos, non.", "fond": 3, "couleur": "#FF8A5C",
+      "regles": [
+        { "titre": "Pas de violence gratuite (Freekill)", "texte": "Agresser ou tuer demande une **vraie raison RP** et un échange avant de passer à l'acte." },
+        { "titre": "Le véhicule n'est pas une arme (Carkill)", "texte": "Écraser volontairement quelqu'un est interdit." },
+        { "titre": "Pas de vengeance (Revenge Kill)", "texte": "Après un coma, tu oublies la scène qui t'y a conduit. Tu n'y retournes pas pour te venger." },
+        { "titre": "Braquages, otages et vols", "texte": "L'objectif est une belle scène, pas de dépouiller quelqu'un. Pas de vol en boucle sur la même personne." },
+        { "titre": "Lieux protégés", "texte": "Pas d'agression à l'hôpital ni sur un joueur qui vient d'arriver en ville." },
+        { "titre": "Scènes interdites", "texte": "Violences sexuelles, scènes impliquant des mineurs et torture extrême : **interdites, sans exception**." }
+      ]
+    },
+    {
+      "id": "argent", "titre": "Argent et entreprises", "emoji": "💼", "phrase": "Ta réussite se gagne en jeu.", "fond": 5, "couleur": "#4C8DFF",
+      "regles": [
+        { "titre": "Tout se gagne en RP", "texte": "Argent, objets et véhicules s'obtiennent en jouant. Aucun échange contre de l'**argent réel**." },
+        { "titre": "Bugs et triche", "texte": "Exploiter un bug est une triche. Signale-le par ticket : tu ne seras jamais puni pour l'avoir dit." },
+        { "titre": "Entreprises", "texte": "Un projet se présente d'abord **en RP à un banquier**, puis par ticket." },
+        { "titre": "Patrons et employés", "texte": "Une entreprise doit vivre : horaires, clients, salaires. Pas d'embauche ni de facture fictive." }
+      ]
+    },
+    {
+      "id": "sanctions", "titre": "Staff et sanctions", "emoji": "⚖️", "phrase": "Les mêmes règles pour tout le monde.", "fond": 1, "couleur": "#F5A524",
+      "regles": [
+        { "titre": "Signaler un problème", "texte": "Ouvre un ticket **Plainte** avec le contexte et tes preuves. Pas de règlement de comptes en public." },
+        { "titre": "Décisions du staff", "texte": "Pendant une scène, on applique la décision. On en parle ensuite, calmement, en ticket." },
+        { "titre": "Avertissements", "texte": "🟥⬛⬛ **Warn 1** : premier rappel\n🟥🟥⬛ **Warn 2** : dernière chance\n🟥🟥🟥 **Warn 3** : expulsion du serveur" },
+        { "titre": "Fautes graves", "texte": "Triche, haine, harcèlement ou menaces réelles peuvent mener **directement au bannissement**." },
+        { "titre": "Le bon sens", "texte": "Tout ne peut pas être écrit. Chercher la faille d'une règle, c'est déjà ne pas la respecter." }
+      ]
+    }
+  ]
+}
