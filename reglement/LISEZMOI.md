@@ -17,8 +17,8 @@ Une ligne `***` trace un trait de séparation. 3 800 caractères au plus par fic
 - `titre` : écrit en grand sur le bandeau (ou description de l'image).
 - `image` : une image du dossier `images/`. **Ou bien** `fond` (1 à 6, les fonds du panel) et `etiquette` : le bot dessine le bandeau.
 - `bouton` (facultatif) : un emoji, un espace, puis le texte du bouton dans le sommaire (34 caractères au plus).
-- `sommaire: oui` : ce message porte les boutons du sommaire.
-- `retour: oui` : ce message porte les boutons « Retour au sommaire » et « Une question ? ».
+- `sommaire: oui` : ce message porte les boutons vers les messages qui le suivent, jusqu'au sommaire suivant (15 au plus).
+- `retour: oui` : ce message porte les boutons « Retour au sommaire » (le dernier au-dessus) et « Une question ? ».
 
 `npm test` vérifie tous les fichiers. L'image animée de la vision se refabrique avec
 `node scripts/bannieres-animees.js reglement`. Le salon se change avec `CHANNEL_RULES_ID`.

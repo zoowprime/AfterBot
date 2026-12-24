@@ -55,8 +55,12 @@ function problems(pages) {
         if (p.blocks.join("").length > MAX_TEXT) wrong(`plus de ${MAX_TEXT} caractères`);
         if (p.button && (!p.button.label || p.button.label.length > 34)) wrong("« bouton » : un emoji, un espace, puis 34 caractères au plus");
     }
-    if (pages.filter((p) => p.summary).length > 1) errors.push("un seul fichier peut porter le sommaire");
-    if (pages.filter((p) => p.button).length > MAX_BUTTONS) errors.push(`${MAX_BUTTONS} boutons au plus dans le sommaire`);
+    let buttons = 0;
+    for (const p of pages) {
+        if (p.button) buttons += 1;
+        if (buttons > MAX_BUTTONS) errors.push(`${p.name} : ${MAX_BUTTONS} boutons au plus par sommaire`);
+        if (p.summary) buttons = 0;
+    }
     return errors;
 }
 
