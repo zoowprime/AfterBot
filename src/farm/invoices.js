@@ -299,6 +299,15 @@ function cancel({ actorId, companyId, invoiceId }) {
     });
 }
 
+// Annulée d'office : bien repris, client disparu… (src/realestate/). À appeler dans une transaction.
+function cancelRaw(invoiceId) {
+    const r = db.prepare("SELECT * FROM farm_invoices WHERE id = ? AND status = 'unpaid'").get(Number(invoiceId));
+    if (!r) return;
+    db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
+    tell("cancelled", r);
+    company.log(r.company_id, "invoice_cancel", { targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
+}
+
 /* ---------- Côté acheteur ---------- */
 
 // Comptes avec lesquels l'acheteur peut payer
@@ -376,4 +385,4 @@ function companyView(actorId, companyId) {
     };
 }
 
-module.exports = { registerSeller, onInvoice, moveFunds, addFunds, issue, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };
+module.exports = { registerSeller, onInvoice, moveFunds, addFunds, charge, issue, cancelRaw, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };

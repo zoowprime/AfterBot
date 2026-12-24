@@ -51,6 +51,8 @@ const { registerVitrineRoutes } = require("./vitrineRoutes");
 const trade = require("../trade/trade");
 const { registerPanelVehicleRoutes } = require("./panelVehicleRoutes");
 const { registerPanelGarageRoutes } = require("./panelGarageRoutes");
+const { registerPanelRealestateRoutes } = require("./panelRealestateRoutes");
+const realestate = require("../realestate/realestate");
 const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
 const handsets = require("../phone/handsets");
@@ -747,6 +749,7 @@ function createApiServer(client) {
     registerVitrineRoutes(app, { auth, panelAuth, client });
     registerPanelVehicleRoutes(app, { panelAuth });
     registerPanelGarageRoutes(app, { panelAuth });
+    registerPanelRealestateRoutes(app, { panelAuth, client });
     registerPanelSessionRoutes(app, { panelAuth, client });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
@@ -769,6 +772,7 @@ function startApiServer(client) {
     const { port } = client.config.api;
     startPresenceSweep(client);
     trade.startClock();   // livraisons entre entreprises
+    realestate.startClock();   // loyers du vendredi, fins de bail
     return app.listen(port, () => {
         console.log(`🌐 Serveur du téléphone prêt sur le port ${port}`);
     });

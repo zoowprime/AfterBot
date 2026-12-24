@@ -198,6 +198,7 @@ function deleteCompanyRaw({ companyId, staffId, reason }) {
     if (!company) throw new CompanyError("Cette entreprise n'existe pas.");
     const stock = getStock(company.id);
     const employees = getEmployees(company.id);
+    if (company.sector === "realestate") require("../realestate/realestate").agencyClosedRaw(company.id);
     log(company.id, "delete", { actorId: staffId, note: reason || "" });
     db.prepare("DELETE FROM rp_companies WHERE id = ?").run(company.id);
     // (les employés et le stock partent avec ON DELETE CASCADE ; on le fait aussi à la main au cas où)
@@ -219,6 +220,8 @@ function resetCharacter({ discordId, staffId, reason = "" }) {
         const character = inv.resetCharacterRaw({ discordId, staffId });
         // Il quitte aussi sa faction illégale (chargé ici pour éviter une boucle de require)
         require("../illegal/factions").removeCharacterRaw(discordId, staffId);
+        // Ses biens vont au gouvernement, ses locations s'arrêtent
+        require("../realestate/realestate").removeCharacterRaw(discordId);
         const m = membershipOf(discordId);
         if (!m) return { character, company: null };
         const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;
@@ -259,6 +262,8 @@ function setSector({ companyId, sector = "", staffId }) {
             const other = db.prepare("SELECT name FROM rp_companies WHERE sector = ? AND id != ?").get(info.id, company.id);
             if (other) throw new CompanyError(uniqueMessage(info, other.name));
         }
+        // Une agence qui change de métier rend ses biens au gouvernement
+        if (company.sector === "realestate") require("../realestate/realestate").agencyClosedRaw(company.id);
         db.prepare("UPDATE rp_companies SET sector = ?, activity = ? WHERE id = ?").run(sectorId, info?.activity || "", company.id);
         log(company.id, "sector", { actorId: staffId, note: `${getSector(company.sector)?.name || "Classique"} → ${info?.name || "Classique"}` });
         return { old: company.sector || "", company: getCompany(company.id) };

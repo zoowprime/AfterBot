@@ -201,7 +201,7 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     const item = requireItem(itemId);
     checkQuantity(quantity);
     if (itemId === "afterphone") throw new InventoryError("Un téléphone appartient toujours à un joueur.");
-    if (item.serial && !itemId.includes(":")) throw new InventoryError("Cet objet va avec un véhicule : il est remis à la vente.");
+    if (item.serial && !itemId.includes(":")) throw new InventoryError("Cet objet va avec un véhicule ou un logement : il est remis à la vente.");
     phoneMoved(itemId);
     const slots = getSlots(discordId);
     const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;

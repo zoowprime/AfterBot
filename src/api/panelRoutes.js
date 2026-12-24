@@ -40,6 +40,7 @@ const { ensurePhone } = require("../phone/ensurePhone");
 const licences = require("../hospital/licences");
 const { renderLicence } = require("../hospital/render");
 const vehicles = require("../dealership/vehicles");
+const realestate = require("../realestate/realestate");
 const { renderRegistration } = require("../dealership/render");
 const presence = require("../session/presence");
 const handsets = require("../phone/handsets");
@@ -163,6 +164,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             bag: s.item.wear?.bag || null,
             // Clé ou carte grise : { id, plate, label } du véhicule
             vehicle: vehicles.describeItem(s.item_id),
+            // Clé d'un logement : { id, label } du bien
+            property: realestate.describeItem(s.item_id),
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
             image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),

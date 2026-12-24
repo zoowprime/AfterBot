@@ -10,6 +10,8 @@
 //     PRÉPARER  = une vente normale (stock réservé, facture remise) au prix vu à la commande ;
 //     REFUSER   = commande close, avec une réponse.
 //   Facture payée : les produits sont à l'acheteur. Facture annulée : la commande l'est aussi.
+// - Agence immobilière : un bien se demande seul (acheter ou louer). La demande vit dans
+//   src/realestate/deals.js ; ici elle s'affiche avec les autres commandes, sous le n° « p12 ».
 // - Commande d'une entreprise : la même que sur la tablette (trade.order), depuis le téléphone.
 // =========================================
 
@@ -23,6 +25,8 @@ const dealership = require("../dealership/dealership");
 const dealerSales = require("../dealership/sales");
 const trade = require("../trade/trade");
 const tradeSales = require("../trade/sales");
+const realestate = require("../realestate/realestate");
+const deals = require("../realestate/deals");
 
 const { CompanyError } = company;
 const MAX_WAITING = 5;              // commandes en attente par joueur
@@ -52,13 +56,21 @@ db.exec(`
 `);
 
 const isDealer = (c) => c.sector === dealership.SECTOR;
+const kindOf = (c) => (isDealer(c) ? "vehicle" : realestate.isAgency(c) ? "property" : "items");
 const cleanText = (text, max) => String(text || "").trim().replace(/\s+/g, " ").slice(0, max);
 
 /* ---------- Catalogues ---------- */
 
+// Un bien libre : une offre à l'achat, une à la semaine
+const HOME_OFFERS = { buy: { name: "À vendre", price: "sale" }, rent: { name: "À louer, par semaine", price: "rent" } };
+const homeOffers = (p) => Object.entries(HOME_OFFERS).filter(([, o]) => p[o.price] !== null).map(([kind, o]) => ({
+    ...p, id: `${kind}:${p.id}`, category: kind, categoryName: o.name, price: p[o.price], weekly: kind === "rent"
+}));
+
 // Ce que CE joueur peut voir et commander dans cette entreprise
 function offers(c, discordId) {
     if (isDealer(c)) return dealership.entries(c.id).filter((e) => !e.hidden).map(({ hidden, advised, ownPrice, ...shown }) => shown);
+    if (realestate.isAgency(c)) return realestate.listings(c).flatMap(homeOffers);
     return trade.entries(c).filter((e) => e.clients && !e.hidden && trade.mayBuy(e, discordId))
         .map(({ hidden, advised, ownPrice, clients, pro, ...shown }) => shown);
 }
@@ -91,7 +103,7 @@ function catalogue(discordId, companyId) {
     const { c, mine, items } = openCompany(discordId, companyId);
     const categories = [...new Map(items.map((i) => [i.category, { id: i.category, name: i.categoryName }])).values()];
     return {
-        company: companyOut(c, mine), kind: isDealer(c) ? "vehicle" : "items", categories, items,
+        company: companyOut(c, mine), kind: kindOf(c), categories, items,
         maxLines: tradeSales.MAX_LINES, maxQuantity: MAX_QUANTITY, noteMax: NOTE_MAX, colorMax: dealerSales.COLOR_MAX
     };
 }
@@ -123,7 +135,13 @@ function order({ customerId, companyId, lines, total, note, color }) {
     const { c, mine, items } = openCompany(id, companyId);
     if (mine) throw new CompanyError("Tu travailles ici : demande à un collègue de te faire une vente.");
     const clean = cleanLines(lines, items);
-    const kind = isDealer(c) ? "vehicle" : "items";
+    const kind = kindOf(c);
+    if (kind === "property") {
+        const [deal, propertyId] = clean[0].itemId.split(":");
+        const out = deals.ask({ clientId: id, companyId: c.id, kind: deal, propertyId, price: total, note });
+        // L'agence est déjà prévenue par deals.ask
+        return { id: `p${out.id}`, company: c.name, customer: company.nameOf(id) || "", bossId: null, teamIds: teamOf(c), text: out.text, total: clean[0].price };
+    }
     if (kind === "vehicle" && (clean.length > 1 || clean[0].quantity > 1)) throw new CompanyError("Un véhicule par commande.");
     const paint = kind === "vehicle" ? cleanText(color, dealerSales.COLOR_MAX) : "";
     if (kind === "vehicle" && !paint) throw new CompanyError("Indique la couleur souhaitée.");
@@ -161,13 +179,23 @@ function mine(discordId) {
     const id = String(discordId);
     const since = inv.getCharacter(id)?.created_at ?? Infinity;
     if (since === Infinity) return [];
-    return db.prepare(`SELECT * FROM vitrine_orders WHERE customer_id = ? AND created_at >= ?
+    const orders = db.prepare(`SELECT * FROM vitrine_orders WHERE customer_id = ? AND created_at >= ?
         ORDER BY CASE status WHEN 'billed' THEN 0 WHEN 'pending' THEN 1 ELSE 2 END, id DESC LIMIT 40`).all(id, since).map((o) => {
         const c = company.getCompany(o.company_id);
         // Facture d'une entreprise disparue : elle ne peut plus être payée
         return { ...rowOut(o), status: o.status === "billed" && !c ? "cancelled" : o.status, company: c?.name || "Entreprise fermée", sector: c?.sector || "" };
     });
+    const rank = { billed: 0, pending: 1 };
+    return [...orders, ...deals.ofClient(id).map(dealOrder)].sort((a, b) => (rank[a.status] ?? 2) - (rank[b.status] ?? 2) || b.createdAt - a.createdAt).slice(0, 40);
 }
+
+// Une demande à une agence, présentée comme une commande
+const dealOrder = (d) => ({
+    id: `p${d.id}`, kind: "property", lines: [{ itemId: `property:${d.property.id}`, name: `${d.kindName} : ${d.property.name}`, category: d.kind, quantity: d.quantity, price: d.price }],
+    total: d.amount, color: "", note: d.note, answer: d.answer, status: d.status === "asked" ? "pending" : d.status, invoiceId: d.invoiceId,
+    createdAt: d.createdAt, closedAt: d.closedAt, company: d.company, sector: realestate.SECTOR
+});
+const dealId = (orderId) => (/^p\d+$/.test(String(orderId)) ? Number(String(orderId).slice(1)) : null);
 
 function ownOrder(discordId, orderId) {
     const o = db.prepare("SELECT * FROM vitrine_orders WHERE id = ? AND customer_id = ?").get(Number(orderId), String(discordId));
@@ -176,6 +204,7 @@ function ownOrder(discordId, orderId) {
 }
 
 function cancel({ customerId, orderId }) {
+    if (dealId(orderId)) return deals.cancelAsk({ clientId: customerId, dealId: dealId(orderId) });
     return transaction(() => {
         const o = ownOrder(customerId, orderId);
         if (o.status !== "pending") throw new CompanyError(o.status === "billed" ? "Ta commande est prête : vois avec le vendeur pour l'annuler." : "Cette commande est déjà close.");
@@ -192,9 +221,10 @@ function wallet(discordId) {
 }
 
 function pay({ customerId, orderId }) {
-    const o = ownOrder(customerId, orderId);
+    const o = dealId(orderId) ? mine(customerId).find((x) => x.id === orderId) : ownOrder(customerId, orderId);
+    if (!o) throw new CompanyError("Commande introuvable.");
     if (o.status !== "billed") throw new CompanyError(o.status === "paid" ? "Cette commande est déjà payée." : "Cette commande n'est pas à payer.");
-    return invoices.pay({ discordId: customerId, invoiceId: o.invoice_id, method: "buckme" });
+    return invoices.pay({ discordId: customerId, invoiceId: o.invoiceId || o.invoice_id, method: "buckme" });
 }
 
 /* ---------- Côté entreprise (tablettes) ---------- */

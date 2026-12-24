@@ -513,7 +513,7 @@ function setPrices({ sector, values }) {
 }
 
 module.exports = {
-    SETTINGS, WHOLESALER, WHOLESALER_NAME, settings, setSettings, getSetting, pricedSectors, setPrices,
+    SETTINGS, MAX_MANAGERS, WHOLESALER, WHOLESALER_NAME, settings, setSettings, getSetting, pricedSectors, setPrices,
     requireCompany, requireWorker, requireLead, managers, setManager, balanceOf, cashView,
     entries, mayBuy, customerCatalogue, editEntry, suppliers, order, cancelOrder, ship, refuse, receive, startClock, pendingRequests, workView, nameOfItem
 };
