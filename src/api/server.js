@@ -45,6 +45,8 @@ const { registerPanelActionRoutes } = require("./panelActionRoutes");
 const { registerPanelMetalRoutes } = require("./panelMetalRoutes");
 const { registerPanelFastfoodRoutes } = require("./panelFastfoodRoutes");
 const { registerPanelDealershipRoutes } = require("./panelDealershipRoutes");
+const { registerPanelTradeRoutes } = require("./panelTradeRoutes");
+const trade = require("../trade/trade");
 const { registerPanelVehicleRoutes } = require("./panelVehicleRoutes");
 const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
@@ -737,6 +739,7 @@ function createApiServer(client) {
     registerPanelMetalRoutes(app, { panelAuth });
     registerPanelFastfoodRoutes(app, { panelAuth });
     registerPanelDealershipRoutes(app, { panelAuth });
+    registerPanelTradeRoutes(app, { panelAuth, client });
     registerPanelVehicleRoutes(app, { panelAuth });
     registerPanelSessionRoutes(app, { panelAuth, client });
 
@@ -759,6 +762,7 @@ function startApiServer(client) {
     const app = createApiServer(client);
     const { port } = client.config.api;
     startPresenceSweep(client);
+    trade.startClock();   // livraisons entre entreprises
     return app.listen(port, () => {
         console.log(`🌐 Serveur du téléphone prêt sur le port ${port}`);
     });

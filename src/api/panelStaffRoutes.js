@@ -30,6 +30,7 @@
 //   POST /api/panel/staff/illegal/test/tablet             me donner une tablette de test
 //   POST /api/panel/staff/illegal/test/kit                { business }  me donner les matières d'un business (test)
 //   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
+//   GET  /api/panel/staff/trade                           commerce entre entreprises ; POST …/settings { values } et …/prices { sector, values }
 //   GET  /api/panel/staff/metal                           réglages des métallurgies ; POST …/settings et …/prices comme les fermes
 //   GET  /api/panel/staff/fastfood                        réglages des fast-foods ; POST …/settings { values }
 //   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
@@ -78,6 +79,7 @@ const metal = require("../metal/metal");
 const fastfood = require("../fastfood/fastfood");
 const dealership = require("../dealership/dealership");
 const vehicles = require("../dealership/vehicles");
+const trade = require("../trade/trade");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -608,6 +610,25 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: dealership.advisedList() });
+    }));
+
+    // Commerce entre entreprises : livraisons, grossiste, prix conseillés par secteur
+    const tradeStaff = () => ({ settings: trade.settings(), sectors: trade.pricedSectors() });
+
+    app.get("/api/panel/staff/trade", panelAuth, need("players"), handle(async (req, res) => {
+        res.json(tradeStaff());
+    }));
+
+    app.post("/api/panel/staff/trade/:op", panelAuth, need("company"), handle(async (req, res) => {
+        const { sector, values } = req.body || {};
+        const prices = req.params.op === "prices";
+        if (!prices && req.params.op !== "settings") return res.status(404).json({ error: "Action inconnue." });
+        const changed = prices ? trade.setPrices({ sector: String(sector || ""), values }) : trade.setSettings({ values });
+        if (changed.length) {
+            await done(req, { action: prices ? "trade_prices" : "trade_settings", title: prices ? "🛒 Prix conseillés des entreprises modifiés" : "🚚 Réglages des commandes entre entreprises modifiés",
+                details: changed.join(" · ").slice(0, 1000), fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "C'est enregistré." : "Rien n'a changé.", ...tradeStaff() });
     }));
 
     app.post("/api/panel/staff/illegal/prices", panelAuth, need("company"), handle(async (req, res) => {

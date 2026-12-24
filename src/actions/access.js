@@ -25,7 +25,10 @@ const SECTOR_ACTIONS = {
     },
     farm: { fields: always, livestock: always, compost: always },
     metallurgy: { metal: always },
-    fastfood: { kitchen: always }
+    fastfood: { kitchen: always },
+    // Fabrications de src/trade/market.js (makes), jouées dans src/trade/workshop.js
+    gunshop: { workshop: always },
+    liquor: { workshop: always }
 };
 
 function workOf(discordId) {
