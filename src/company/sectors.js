@@ -112,7 +112,7 @@ const SECTORS = [
         name: "Concessionnaire",
         emoji: "🚗",
         icon: "car",
-        description: "Vente de véhicules neufs et d'occasion.",
+        description: "Vente de véhicules : catalogue public, parc, commandes et cartes grises. Outils dans l'onglet « Concession ».",
         activity: "Vente de véhicules."
     },
     {

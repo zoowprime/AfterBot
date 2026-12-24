@@ -39,6 +39,8 @@ const panelShows = require("./panelShows");
 const { ensurePhone } = require("../phone/ensurePhone");
 const licences = require("../hospital/licences");
 const { renderLicence } = require("../hospital/render");
+const vehicles = require("../dealership/vehicles");
+const { renderRegistration } = require("../dealership/render");
 const presence = require("../session/presence");
 const handsets = require("../phone/handsets");
 const { memojiUrl } = require("../phone/pictures");
@@ -157,6 +159,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             wearSlot: equipment.isWearable(s.item) ? s.item.wear.slot : null,
             wearSlotName: equipment.isWearable(s.item) ? equipment.slotName(s.item.wear.slot) : null,
             bag: s.item.wear?.bag || null,
+            // Clé ou carte grise : { id, plate, label } du véhicule
+            vehicle: vehicles.describeItem(s.item_id),
             // Papiers : l'image dessinée par le bot (version = date de création du personnage)
             image: s.item.document && character ? `/api/panel/documents/${s.item_id}?v=${documentVersion(discordId, s.item_id, character)}` : null
         })),
@@ -265,10 +269,11 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
     async function documentImage(discordId, kind, character) {
         const lic = licences.licenceForItem(discordId, kind);
         if (lic && !lic.licence) throw new inv.InventoryError("Cette licence n'existe plus.");
+        const vehicle = vehicles.ofPaper(kind);
         const key = `${discordId}:${kind}:${documentVersion(discordId, kind, character)}`;
         if (!documentCache.has(key)) {
             if (documentCache.size >= 200) documentCache.delete(documentCache.keys().next().value);
-            documentCache.set(key, lic ? renderLicence(lic.kind, lic.licence, character) : renderDocument(kind, character));
+            documentCache.set(key, vehicle ? renderRegistration(vehicle, character) : lic ? renderLicence(lic.kind, lic.licence, character) : renderDocument(kind, character));
         }
         try {
             return await documentCache.get(key);
@@ -311,7 +316,9 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
     app.get("/api/panel/documents/:kind", panelAuth, handle(async (req, res) => {
         const kind = String(req.params.kind).replace(/\.webp$/, "");
         const character = inv.getCharacter(req.discordId);
-        if (!DOCUMENTS.includes(kind) || !character) return res.status(404).json({ error: "Document introuvable." });
+        // Papiers du personnage, ou carte grise qu'il a sur lui
+        const known = DOCUMENTS.includes(kind) || (vehicles.ofPaper(kind) && inv.countOf(req.discordId, kind));
+        if (!known || !character) return res.status(404).json({ error: "Document introuvable." });
         const image = await documentImage(req.discordId, kind, character);
         res.setHeader("Cache-Control", "private, max-age=3600");
         res.type("image/webp").send(image);
@@ -593,15 +600,18 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
 
     const DOC_TITLES = {
         carte_identite: "Carte d'identité", permis: "Permis de conduire",
-        licence_medecin: "Licence d'exercer la médecine", autorisation_infirmier: "Autorisation d'exercer (infirmier)"
+        licence_medecin: "Licence d'exercer la médecine", autorisation_infirmier: "Autorisation d'exercer (infirmier)",
+        carte_grise: "Carte grise"
     };
     const DOC_NAMES = {
         carte_identite: "sa carte d'identité", permis: "son permis de conduire",
-        licence_medecin: "sa licence d'exercer la médecine", autorisation_infirmier: "son autorisation d'exercer"
+        licence_medecin: "sa licence d'exercer la médecine", autorisation_infirmier: "son autorisation d'exercer",
+        carte_grise: "la carte grise de son véhicule"
     };
     const MY_DOC_NAMES = {
         carte_identite: "ta carte d'identité", permis: "ton permis de conduire",
-        licence_medecin: "ta licence d'exercer la médecine", autorisation_infirmier: "ton autorisation d'exercer"
+        licence_medecin: "ta licence d'exercer la médecine", autorisation_infirmier: "ton autorisation d'exercer",
+        carte_grise: "la carte grise de ton véhicule"
     };
 
     app.post("/api/panel/inventory/show", panelAuth, handle(async (req, res) => {
@@ -618,7 +628,7 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         panelShows.add({ targetId: toId, docId: slot.item_id, ownerId: req.discordId, ownerName: inv.fullName(owner) });
         sendDm(client, toId, { embeds: [ui.info(
             `${slot.item.emoji} Document montré`,
-            `**${inv.fullName(owner)}** te montre ${DOC_NAMES[slot.item_id] || slot.item.name}. Ouvre le panel After Story pour le voir (10 minutes).`
+            `**${inv.fullName(owner)}** te montre ${DOC_NAMES[baseId(slot.item_id)] || slot.item.name}. Ouvre le panel After Story pour le voir (10 minutes).`
         )] });
         sendLog(client, {
             title: "🪪 Papiers montrés", memberId: req.discordId,
@@ -628,7 +638,7 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
                 { name: "👀 À", value: `<@${toId}> (${inv.fullName(target)})`, inline: true }
             ]
         });
-        res.json({ ok: true, message: `Tu montres ${MY_DOC_NAMES[slot.item_id] || slot.item.name} à ${inv.fullName(target)}. Le document s'affiche sur son panel.` });
+        res.json({ ok: true, message: `Tu montres ${MY_DOC_NAMES[baseId(slot.item_id)] || slot.item.name} à ${inv.fullName(target)}. Le document s'affiche sur son panel.` });
     }));
 
     // Documents qu'on me montre (le panel vérifie toutes les quelques secondes)
@@ -637,7 +647,7 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
             shown: panelShows.pending(req.discordId).map((s) => ({
                 id: s.id,
                 docId: s.docId,
-                title: `${DOC_TITLES[s.docId] || "Document"} de ${s.ownerName}`,
+                title: `${DOC_TITLES[baseId(s.docId)] || "Document"} de ${s.ownerName}`,
                 ownerName: s.ownerName,
                 at: s.at,
                 image: `/api/panel/shown/${s.id}/image`

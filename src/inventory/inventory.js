@@ -201,6 +201,7 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     const item = requireItem(itemId);
     checkQuantity(quantity);
     if (itemId === "afterphone") throw new InventoryError("Un téléphone appartient toujours à un joueur.");
+    if (item.serial && !itemId.includes(":")) throw new InventoryError("Cet objet va avec un véhicule : il est remis à la vente.");
     phoneMoved(itemId);
     const slots = getSlots(discordId);
     const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
@@ -234,6 +235,13 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
         const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)");
         for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now, cells.freeCell("inventory_items", discordId, cell, maxSlots));
     }
+}
+
+// Remis d'office, même si l'inventaire est plein (papiers et clés d'un véhicule). Sans transaction.
+function grantRaw(discordId, itemId, quantity = 1) {
+    requireItem(itemId);
+    db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, ?, ?, ?)")
+        .run(String(discordId), itemId, quantity, Date.now(), cells.freeCell("inventory_items", discordId));
 }
 
 // Retire une quantité d'une case précise
@@ -542,6 +550,7 @@ module.exports = {
     limitsOf,
     countOf,
     addRaw,
+    grantRaw,
     removeFromSlot,
     removeByItem,
     phoneMoved,

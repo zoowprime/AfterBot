@@ -13,6 +13,8 @@
 // provisoires (économie en cours), affichés au vendeur.
 // La métallurgie (src/metal/) utilise les mêmes factures et la même caisse ; en plus,
 // sa direction fixe SES prix (articles et caisses), pré-remplis dans ses factures.
+// Le concessionnaire (src/dealership/sales.js) s'y ajoute avec registerSeller : une facture payée
+// remet le véhicule, une facture annulée le remet sur le parc.
 // (Les tables gardent leur nom « farm_ » d'origine.)
 // =========================================
 
@@ -38,11 +40,14 @@ const PRODUCTS = {
     fumier: 10, oeuf: 1, lait: 3, laine: 12, cuir: 40, viande_volaille: 8, viande_porc: 10, viande_boeuf: 12, viande_mouton: 10
 };
 
-// Selon le secteur : qui peut vendre, quels produits, et ce qui s'affiche
+// Selon le secteur : qui peut vendre, quels produits, et ce qui s'affiche.
+// paid / cancelled (facultatif) : appelés dans la transaction pour TOUTE facture (l'entreprise a pu
+// changer de secteur entre-temps) : chacun reconnaît les siennes à leur numéro
 const SELLERS = {
     [farm.SECTOR]: { products: PRODUCTS, trade: "Exploitation agricole", access: farm.requireFarmer },
     [metal.SECTOR]: { products: metalRecipes.PRICES, trade: "Métallurgie", access: metal.requireWorker }
 };
+const registerSeller = (sector, seller) => { SELLERS[sector] = { products: {}, ...seller }; };
 
 db.exec(`
     -- Prix fixés par la direction d'une entreprise (sinon : prix conseillé du staff)
@@ -164,7 +169,7 @@ function balanceOf(companyId) {
     return db.prepare("SELECT balance FROM farm_funds WHERE company_id = ?").get(Number(companyId))?.balance || 0;
 }
 
-function moveRaw(companyId, delta, kind, label, actorId) {
+function moveFunds(companyId, delta, kind, label, actorId) {
     const now = balanceOf(companyId) + delta;
     if (now < 0) throw new CompanyError(`La caisse n'a que ${formatMoney(balanceOf(companyId))}.`);
     db.prepare(`INSERT INTO farm_funds (company_id, balance) VALUES (?, ?)
@@ -190,9 +195,22 @@ function payout({ actorId, companyId, amount }) {
         const target = { kind: "player", row };
         const problem = bank.ceilingError(target, n);
         if (problem) throw new CompanyError(problem);
-        moveRaw(a.company.id, -n, "payout", "Versé au patron (Buckme)", actorId);
+        moveFunds(a.company.id, -n, "payout", "Versé au patron (Buckme)", actorId);
         bank.applyMovement(target, n, { type: "farm", label: `Caisse de ${a.company.name}`, counterpartName: a.company.name, note: "Reprise de la caisse", byId: actorId });
         return { balance: balanceOf(a.company.id), amount: n };
+    });
+}
+
+// Le patron met de l'argent dans la caisse (liquide sur lui, ou un de ses comptes)
+function addFunds({ actorId, companyId, amount, method }) {
+    const a = requireSeller(actorId, companyId);
+    if (!a.isBoss) throw new CompanyError("Seul le patron peut remplir la caisse.");
+    const dollars = Number(amount);
+    if (!Number.isInteger(dollars) || dollars < 1 || dollars > MAX_TOTAL) throw new CompanyError(`Montant invalide (entre 1 $ et ${formatMoney(MAX_TOTAL * 100)}).`);
+    return transaction(() => {
+        charge(actorId, method, dollars * 100, { label: `Caisse de ${a.company.name}`, counterpartName: a.company.name, note: "Apport du patron", history: "company_funds", companyId: a.company.id });
+        moveFunds(a.company.id, dollars * 100, "funding", `Apport du patron (${METHOD_LABELS[method]})`, actorId);
+        return { balance: balanceOf(a.company.id), amount: dollars * 100 };
     });
 }
 
@@ -235,23 +253,26 @@ function create({ actorId, companyId, buyerId, lines, note = "" }) {
     const clean = cleanLines(lines, a.seller.products);
     const totalDollars = clean.reduce((s, l) => s + l.quantity * l.price, 0);
     if (totalDollars > MAX_TOTAL) throw new CompanyError(`Une facture ne peut pas dépasser ${formatMoney(MAX_TOTAL * 100)}.`);
-    return transaction(() => {
-        const info = db.prepare(`INSERT INTO farm_invoices (company_id, seller_id, buyer_id, lines, total, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(a.company.id, String(actorId), buyer, JSON.stringify(clean), totalDollars * 100, String(note || "").trim().slice(0, 200), Date.now());
-        const id = Number(info.lastInsertRowid);
-        // Le papier dans l'inventaire de l'acheteur (si son inventaire est plein, la facture existe quand même)
-        let paper = true;
-        try {
-            inv.addRaw(buyer, PAPER, 1, "l'acheteur");
-            inv.logHistory(buyer, "invoice_received", PAPER, 1, String(a.company.id));
-        } catch (e) {
-            if (!(e instanceof inv.InventoryError)) throw e;
-            paper = false;
-            db.prepare("UPDATE farm_invoices SET paper = 0 WHERE id = ?").run(id);
-        }
-        company.log(a.company.id, "invoice", { actorId, targetId: buyer, note: `Facture n° ${id} : ${formatMoney(totalDollars * 100)}` });
-        return { ...invoiceView(db.prepare("SELECT * FROM farm_invoices WHERE id = ?").get(id)), paper };
-    });
+    return transaction(() => issue({ company: a.company, actorId, buyer, lines: clean, totalDollars, note }));
+}
+
+// Enregistre la facture et remet le papier (à appeler dans une transaction, tout est déjà vérifié)
+function issue({ company: c, actorId, buyer, lines, totalDollars, note = "" }) {
+    const info = db.prepare(`INSERT INTO farm_invoices (company_id, seller_id, buyer_id, lines, total, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`).run(c.id, String(actorId), buyer, JSON.stringify(lines), totalDollars * 100, String(note || "").trim().slice(0, 200), Date.now());
+    const id = Number(info.lastInsertRowid);
+    // Le papier dans l'inventaire de l'acheteur (si son inventaire est plein, la facture existe quand même)
+    let paper = true;
+    try {
+        inv.addRaw(buyer, PAPER, 1, "l'acheteur");
+        inv.logHistory(buyer, "invoice_received", PAPER, 1, String(c.id));
+    } catch (e) {
+        if (!(e instanceof inv.InventoryError)) throw e;
+        paper = false;
+        db.prepare("UPDATE farm_invoices SET paper = 0 WHERE id = ?").run(id);
+    }
+    company.log(c.id, "invoice", { actorId, targetId: buyer, note: `Facture n° ${id} : ${formatMoney(totalDollars * 100)}` });
+    return { ...invoiceView(db.prepare("SELECT * FROM farm_invoices WHERE id = ?").get(id)), paper };
 }
 
 function cancel({ actorId, companyId, invoiceId }) {
@@ -260,9 +281,12 @@ function cancel({ actorId, companyId, invoiceId }) {
     if (!r) throw new CompanyError("Facture introuvable.");
     if (r.status !== "unpaid") throw new CompanyError("Cette facture n'est plus à payer.");
     if (!a.isBoss && !a.isLead && r.seller_id !== String(actorId)) throw new CompanyError("Seuls le vendeur et la direction peuvent annuler cette facture.");
-    db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
-    company.log(a.company.id, "invoice_cancel", { actorId, targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
-    return invoiceView({ ...r, status: "cancelled" });
+    return transaction(() => {
+        db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
+        for (const s of Object.values(SELLERS)) s.cancelled?.(r);
+        company.log(a.company.id, "invoice_cancel", { actorId, targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
+        return invoiceView({ ...r, status: "cancelled" });
+    });
 }
 
 /* ---------- Côté acheteur ---------- */
@@ -293,6 +317,23 @@ function dismiss({ discordId, invoiceId }) {
     return { ok: true };
 }
 
+// Prend l'argent d'un joueur : liquide sur lui ou un de ses comptes (dans une transaction ; cents = dollars entiers)
+function charge(discordId, method, cents, { label, counterpartName, note, history, companyId }) {
+    if (method === "cash") {
+        const have = inv.countOf(discordId, "argent");
+        inv.removeByItem(discordId, "argent", cents / 100, `Tu n'as que ${formatMoney(have * 100)} en liquide sur toi.`);
+        inv.logHistory(discordId, history, "argent", cents / 100, String(companyId));
+        return;
+    }
+    const target = bank.atmAccounts(discordId).find((a) => a.key === method);
+    if (!target) throw new CompanyError("Choisis un compte avec lequel payer.");
+    const frozen = bank.frozenError(target);
+    if (frozen) throw new CompanyError(frozen);
+    const balance = bank.balanceOf(target);
+    if (balance < cents) throw new CompanyError(`Solde insuffisant : ${formatMoney(balance)} sur ce compte.`);
+    bank.applyMovement(target, -cents, { type: "farm", label, counterpartName, note, byId: discordId });
+}
+
 function pay({ discordId, invoiceId, method }) {
     return transaction(() => {
         const r = db.prepare("SELECT * FROM farm_invoices WHERE id = ? AND buyer_id = ?").get(Number(invoiceId), String(discordId));
@@ -301,21 +342,10 @@ function pay({ discordId, invoiceId, method }) {
         const c = company.getCompany(r.company_id);
         if (!c) throw new CompanyError("Cette entreprise n'existe plus : la facture ne peut plus être payée.");
         const m = String(method || "");
-        if (m === "cash") {
-            const have = inv.countOf(discordId, "argent");
-            inv.removeByItem(discordId, "argent", r.total / 100, `Tu n'as que ${formatMoney(have * 100)} en liquide sur toi.`);
-            inv.logHistory(discordId, "invoice_cash", "argent", r.total / 100, String(r.company_id));
-        } else {
-            const target = bank.atmAccounts(discordId).find((a) => a.key === m);
-            if (!target) throw new CompanyError("Choisis un compte avec lequel payer.");
-            const frozen = bank.frozenError(target);
-            if (frozen) throw new CompanyError(frozen);
-            const balance = bank.balanceOf(target);
-            if (balance < r.total) throw new CompanyError(`Solde insuffisant : ${formatMoney(balance)} sur ce compte.`);
-            bank.applyMovement(target, -r.total, { type: "farm", label: `Facture ${c.name}`, counterpartName: c.name, note: `Facture n° ${r.id}`, byId: discordId });
-        }
-        moveRaw(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
+        charge(discordId, m, r.total, { label: `Facture ${c.name}`, counterpartName: c.name, note: `Facture n° ${r.id}`, history: "invoice_cash", companyId: r.company_id });
+        moveFunds(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
         db.prepare("UPDATE farm_invoices SET status = 'paid', method = ?, paid_at = ?, seen = 1 WHERE id = ?").run(m, Date.now(), r.id);
+        for (const s of Object.values(SELLERS)) s.paid?.(r);
         company.log(r.company_id, "invoice_paid", { actorId: discordId, note: `Facture n° ${r.id} payée : ${formatMoney(r.total)} (${METHOD_LABELS[m] || m})` });
         return invoiceView({ ...r, status: "paid", method: m, paid_at: Date.now() });
     });
@@ -336,4 +366,4 @@ function companyView(actorId, companyId) {
     };
 }
 
-module.exports = { PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };
+module.exports = { registerSeller, moveFunds, addFunds, issue, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };

@@ -74,6 +74,8 @@ const farm = require("../farm/farm");
 const farmInvoices = require("../farm/invoices");
 const livestock = require("../farm/livestock");
 const metal = require("../metal/metal");
+const dealership = require("../dealership/dealership");
+const vehicles = require("../dealership/vehicles");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
@@ -292,7 +294,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 name: g.name,
                 categories: staffGive.categories().filter((c) => c.group === g.id).map((c) => ({ id: c.id, name: c.name, count: c.count }))
             })),
-            items: ITEMS.filter((i) => !i.document).map((i) => ({
+            items: ITEMS.filter((i) => !i.document && !i.serial).map((i) => ({
                 id: i.id,
                 name: i.name,
                 category: categoryOf(i).name,
@@ -564,6 +566,33 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: farmInvoices.prices(metal.SECTOR) });
+    }));
+
+    // Concessionnaires : réglages, prix conseillés, registre des véhicules vendus
+    app.get("/api/panel/staff/dealership", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ settings: dealership.settings(), prices: dealership.advisedList() });
+    }));
+
+    app.get("/api/panel/staff/dealership/registry", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ vehicles: vehicles.registry({ query: req.query.q }) });
+    }));
+
+    app.post("/api/panel/staff/dealership/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = dealership.setSettings({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "dealer_settings", title: "🚗 Réglages des concessionnaires modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: dealership.settings() });
+    }));
+
+    app.post("/api/panel/staff/dealership/prices", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = dealership.setAdvisedPrices({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "dealer_prices", title: "🚗 Prix conseillés des véhicules modifiés", details: changed.join(" · ").slice(0, 1000),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: dealership.advisedList() });
     }));
 
     app.post("/api/panel/staff/illegal/prices", panelAuth, need("company"), handle(async (req, res) => {

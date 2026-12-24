@@ -14,6 +14,7 @@
 //                { kind: "pack", content: [[id, quantité], …] } : caisse qui s'ouvre et rend son contenu
 //                { kind: "show" } : montrer le document à un joueur
 //   document   : true = papiers créés par /personnage (ne se donnent pas, ne se jettent pas)
+//   serial     : true = n'existe qu'avec un numéro (« cle_vehicule:12 ») : le staff ne peut pas le donner
 //   description : phrase affichée sur la fiche de l'objet (facultatif)
 //   wear       : se porte sur la silhouette de l'inventaire (voir src/inventory/equipment.js)
 //                { slot: "sac" | "gilet" | "parachute" | "accessoire" }
@@ -72,6 +73,9 @@ const ITEMS = [
     // Licences médicales : délivrées par le staff (au nom du gouvernement), voir src/hospital/licences.js
     { id: "licence_medecin", category: "papiers", name: "Licence médicale", emoji: "🩺", weight: 5, stackable: false, document: true, use: { kind: "show" } },
     { id: "autorisation_infirmier", category: "papiers", name: "Autorisation IDE", emoji: "💉", weight: 5, stackable: false, document: true, use: { kind: "show" } },
+    // Véhicules (src/dealership/vehicles.js) : remis à la vente, un par véhicule
+    { id: "carte_grise", category: "papiers", name: "Carte grise", emoji: "📄", weight: 5, stackable: false, document: true, serial: true, use: { kind: "show" } },
+    { id: "cle_vehicule", category: "papiers", name: "Clé de véhicule", emoji: "🔑", weight: 40, stackable: true, serial: true },
     // Facture papier d'une ferme (src/farm/invoices.js) : se lit et se paie dans le panel
     { id: "facture", category: "papiers", name: "Facture", emoji: "🧾", weight: 2, stackable: true },
 
