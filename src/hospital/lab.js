@@ -26,8 +26,8 @@ const ABANDON_MS = 15 * 60_000;
 
 // Durées des phases (ms) : identiques côté panel
 const PHASES = {
-    grind: { beats: 8, lead: 1400, tolerance: 260 },
-    dose: { duration: 9000, step: 20, up: 0.5, down: 0.5, width: 0.18 },
+    grind: { beats: 8, lead: 1800, tolerance: 350 },
+    dose: { duration: 11000, step: 20, up: 0.4, down: 0.4, width: 0.24 },
     mix: { duration: 8000, window: 500, minSamples: 60 }
 };
 
@@ -54,10 +54,10 @@ const STATUS_LABELS = { playing: "En cours", brewing: "Au repos", collected: "Ra
 /* ---------- Paramètres d'une partie ---------- */
 
 function makeParams(random = Math.random) {
-    const interval = Math.round(620 + random() * 240);       // tempo du broyage
-    const period = Math.round(3600 + random() * 1600);       // vitesse de la zone verte
+    const interval = Math.round(950 + random() * 250);       // tempo du broyage
+    const period = Math.round(5600 + random() * 2000);       // vitesse de la zone verte
     const phase = Math.round(random() * 628) / 100;
-    const turn = Math.round(1000 + random() * 500);          // ms par tour de pilon visé
+    const turn = Math.round(1500 + random() * 600);          // ms par tour de pilon visé
     const clockwise = random() < 0.5;
     return {
         grind: { ...PHASES.grind, interval },

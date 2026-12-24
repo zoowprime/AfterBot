@@ -10,8 +10,8 @@
 //             est doré (1,0). Brûlé à 1,4. Gestes : [t, n° du pain].
 // =========================================
 
-const HARVEST = { duration: 20000, items: 26, ripeShare: 0.68, lifeMin: 1700, lifeMax: 2600, lanes: 3, unripePenalty: 0.7 };
-const BAKE = { loaves: 4, perfect: 0.04, tolerance: 0.14, burn: 1.4, lead: 600 };
+const HARVEST = { duration: 25000, items: 21, ripeShare: 0.68, lifeMin: 2700, lifeMax: 3700, lanes: 3, unripePenalty: 0.7 };
+const BAKE = { loaves: 4, perfect: 0.05, tolerance: 0.18, burn: 1.4, lead: 600 };
 
 function clamp(n, a = 0, b = 100) {
     return Math.max(a, Math.min(b, n));
@@ -70,7 +70,7 @@ function harvestMinDuration(p) {
 /* ---------- Fournil ---------- */
 
 function makeBake(random = Math.random) {
-    const rates = Array.from({ length: BAKE.loaves }, () => Math.round((0.08 + random() * 0.07) * 1000) / 1000);
+    const rates = Array.from({ length: BAKE.loaves }, () => Math.round((0.06 + random() * 0.04) * 1000) / 1000);
     return { ...BAKE, rates };
 }
 

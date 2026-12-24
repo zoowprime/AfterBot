@@ -17,9 +17,9 @@
 
 const { makeHarvest, scoreHarvest, harvestMinDuration } = require("./fieldRules");
 
-const MILK = { beats: 24, interval: 640, jitter: 70, lead: 1500, perfect: 70, tolerance: 210, extraPenalty: 0.25 };
-const SHEAR = { strips: 6, lead: 1000, gap: 850, perfect: 70, tolerance: 320 };
-const CUT = { cuts: 5, lead: 900, gap: 800, timeout: 6000, amp: 0.42, perfect: 0.035, tolerance: 0.17 };
+const MILK = { beats: 20, interval: 920, jitter: 70, lead: 2000, perfect: 100, tolerance: 300, extraPenalty: 0.25 };
+const SHEAR = { strips: 6, lead: 1300, gap: 1100, perfect: 110, tolerance: 480 };
+const CUT = { cuts: 5, lead: 900, gap: 800, timeout: 10000, amp: 0.42, perfect: 0.045, tolerance: 0.2 };
 
 function clamp(n, a = 0, b = 100) {
     return Math.max(a, Math.min(b, n));
@@ -90,7 +90,7 @@ function makeShear(random = Math.random) {
     const list = [];
     let start = SHEAR.lead;
     for (let i = 0; i < SHEAR.strips; i++) {
-        const dur = Math.round(1500 + random() * 900);
+        const dur = Math.round(2300 + random() * 1000);
         // Toison arrondie : les bandes du milieu sont les plus longues
         const v = ((i + 0.5) / SHEAR.strips) * 2 - 1;
         const hw = 0.4 * Math.sqrt(1 - 0.8 * v * v);
@@ -143,7 +143,7 @@ function shearMinDuration(p) {
 
 function makeCut(random = Math.random) {
     const list = Array.from({ length: CUT.cuts }, () => ({
-        speed: r3(2.1 + random() * 1.6), // rad/s
+        speed: r3(1.3 + random() * 0.8), // rad/s
         phase: r3(random() * Math.PI * 2),
         target: r3(0.25 + random() * 0.5)
     }));
