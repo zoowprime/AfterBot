@@ -47,7 +47,7 @@ const LOG_LABELS = {
     produce: "Production", assemble: "Assemblage", prices: "Prix modifiés",
     invoice: "Facture", invoice_paid: "Facture payée", invoice_cancel: "Facture annulée",
     order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente", client_order: "Commande d'un client", client_order_cancel: "Commande annulée par le client", client_order_refused: "Commande client refusée",
-    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu"
+    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu", custom: "Custom posée"
 };
 
 function registerPanelJobRoutes(app, { panelAuth, client }) {
