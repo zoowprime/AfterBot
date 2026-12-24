@@ -4,8 +4,9 @@
 // themeBanner  : bandeau fin des messages privés, un par thème
 // ticketBanner : en haut de chaque ticket, un par motif
 // avatarBanner : arrivée, départ et whitelist, avec l'avatar du joueur
-// Le bandeau animé du panneau des tickets est déjà prêt dans assets/tickets/
-// (fabriqué par scripts/banniere-tickets.js).
+// ruleBanner   : en haut de chaque règle du règlement
+// Les bandeaux animés des tickets et du règlement sont déjà prêts dans assets/
+// (fabriqués par scripts/bannieres-animees.js).
 // =========================================
 
 const { createCanvas, loadImage } = require("@napi-rs/canvas");
@@ -86,6 +87,13 @@ function ticketBanner(type) {
     });
 }
 
+async function ruleBanner({ scene, color, kicker, title }) {
+    const { canvas } = await draw({
+        height: 270, imageWidth: 980, scene, accent: color, kicker, title, from: 64, maxWidth: 660
+    });
+    return canvas.encode("jpeg", 88);
+}
+
 // Pseudo affichable : la police n'a ni emojis ni lettres décorées (𝓛𝓮𝓷𝔃𝓸 devient Lenzo)
 function readableName(...names) {
     for (const name of names) {
@@ -129,4 +137,4 @@ async function avatarBanner({ scene, color, kicker, title, subtitle, avatarUrl }
     return canvas.encode("jpeg", 90);
 }
 
-module.exports = { W, drawText, themeBanner, ticketBanner, avatarBanner, readableName };
+module.exports = { W, drawText, themeBanner, ticketBanner, ruleBanner, avatarBanner, readableName };
