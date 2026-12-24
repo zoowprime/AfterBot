@@ -29,7 +29,7 @@ const BANNERS = {
     },
     reglement: {
         out: path.join(ROOT, "reglement", "images", "vision.webp"),
-        text: { kicker: "BIENVENUE", title: "Notre vision du Roleplay", subtitle: "Écrivez votre histoire, laissez les autres écrire la leur." }
+        text: { kicker: "BIENVENUE", title: "La mentalité After Story", subtitle: "EVERY STORY LEAVES A TRACE." }
     }
 };
 const NAME = process.argv[2];

@@ -37,8 +37,10 @@ const config = {
         patchNotes: process.env.CHANNEL_PATCH_NOTES_ID || "1585520708367290408",
         // Salon des arrivées et des départs
         welcome: process.env.CHANNEL_WELCOME_ID || "1570252867632111628",
-        // Salon du règlement (voir reglement/LISEZMOI.md)
-        rules: process.env.CHANNEL_RULES_ID || "1574853473869234297"
+        // Forum du règlement (voir reglement/LISEZMOI.md)
+        rules: process.env.CHANNEL_RULES_ID || "1585706801024733306",
+        // Premier salon du règlement : le bot en retire ses anciens messages
+        oldRules: "1574853473869234297"
     },
 
     ticketCategories: {
