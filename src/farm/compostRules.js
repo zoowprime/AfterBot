@@ -16,9 +16,9 @@
 // =========================================
 
 const PHASES = {
-    mix: { duration: 10000, step: 20, up: 0.42, down: 0.42, width: 0.2, warmup: 1200 },
+    mix: { duration: 12000, step: 20, up: 0.32, down: 0.32, width: 0.25, warmup: 1500 },
     turn: { duration: 12000, step: 50, start: 60, low: 55, high: 65, min: 30, max: 85, cool: 7, window: 300, warmup: 1000 },
-    bag: { sacks: 6, lead: 900, gap: 700, overflow: 1.35, perfect: 0.02, tolerance: 0.15 }
+    bag: { sacks: 6, lead: 900, gap: 900, overflow: 1.35, perfect: 0.03, tolerance: 0.18 }
 };
 const WEIGHTS = { mix: 0.35, turn: 0.35, bag: 0.3 };
 
@@ -27,9 +27,9 @@ const WEIGHTS = { mix: 0.35, turn: 0.35, bag: 0.3 };
 function makeParams(random = Math.random) {
     const r = (a, b) => Math.round((a + random() * (b - a)) * 1000) / 1000;
     return {
-        mix: { ...PHASES.mix, centre: r(0.42, 0.52), swing: r(0.1, 0.16), period: Math.round(4200 + random() * 1800), phase: r(0, 6.28) },
-        turn: { ...PHASES.turn, heat: r(3.4, 4.6), heatSwing: r(0.45, 0.7), heatPeriod: Math.round(3000 + random() * 2000), heatPhase: r(0, 6.28), target: r(4.6, 5.8) },
-        bag: { ...PHASES.bag, rates: Array.from({ length: PHASES.bag.sacks }, () => r(0.32, 0.62)) }
+        mix: { ...PHASES.mix, centre: r(0.42, 0.52), swing: r(0.1, 0.16), period: Math.round(6000 + random() * 2000), phase: r(0, 6.28) },
+        turn: { ...PHASES.turn, heat: r(3.4, 4.6), heatSwing: r(0.45, 0.7), heatPeriod: Math.round(3000 + random() * 2000), heatPhase: r(0, 6.28), target: r(3.4, 4.3) },
+        bag: { ...PHASES.bag, rates: Array.from({ length: PHASES.bag.sacks }, () => r(0.22, 0.38)) }
     };
 }
 
