@@ -1,0 +1,9 @@
+{
+  "titre": "Dis si tu viens en session",
+  "intro": "Les sessions s'annoncent maintenant avec une carte où chacun donne sa réponse.",
+  "ajouts": [
+    "**Annonce de session** : la date, l'heure et le temps qu'il reste avant le début, sur une seule carte.",
+    "**Présent ou absent** : un clic suffit, et ton nom s'ajoute à la liste visible par tous.",
+    "**Changement d'avis** : tu peux modifier ton vote jusqu'au début de la session."
+  ]
+}

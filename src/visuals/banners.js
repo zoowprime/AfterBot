@@ -4,6 +4,7 @@
 // themeBanner  : bandeau fin des messages privés, un par thème
 // ticketBanner : en haut de chaque ticket, un par motif
 // avatarBanner : arrivée, départ et whitelist, avec l'avatar du joueur
+// sessionBanner : annonce de /session, avec la date et l'heure
 // ruleBanner   : en haut de chaque règle du règlement
 // Les bandeaux animés des tickets et du règlement sont déjà prêts dans assets/
 // (fabriqués par scripts/bannieres-animees.js).
@@ -87,6 +88,16 @@ function ticketBanner(type) {
     });
 }
 
+// Annonce d'une session : la date en grand, l'heure dessous
+function sessionBanner({ color, kicker, title, subtitle }) {
+    return once(`session:${kicker}:${title}:${subtitle}`, async () => {
+        const { canvas } = await draw({
+            height: 360, imageWidth: 1100, scene: 5, accent: hex(color), kicker, title, subtitle
+        });
+        return canvas.encode("jpeg", 88);
+    });
+}
+
 async function ruleBanner({ scene, color, kicker, title }) {
     const { canvas } = await draw({
         height: 270, imageWidth: 980, scene, accent: color, kicker, title, from: 64, maxWidth: 660
@@ -137,4 +148,4 @@ async function avatarBanner({ scene, color, kicker, title, subtitle, avatarUrl }
     return canvas.encode("jpeg", 90);
 }
 
-module.exports = { W, drawText, themeBanner, ticketBanner, ruleBanner, avatarBanner, readableName };
+module.exports = { W, drawText, themeBanner, ticketBanner, sessionBanner, ruleBanner, avatarBanner, readableName };

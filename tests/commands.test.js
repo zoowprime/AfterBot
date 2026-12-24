@@ -26,10 +26,10 @@ test("toutes les commandes sont valides pour Discord", () => {
     }
 });
 
-// Plus aucune commande RP : tout se passe sur le panel
-test("seules les commandes de modération restent sur Discord", () => {
+// Plus aucune commande RP : tout se passe sur le panel. /session annonce les sessions sur Discord.
+test("seules les commandes de modération et /session restent sur Discord", () => {
     const names = fs.readdirSync(dir).filter(f => f.endsWith(".js")).map(f => require(path.join(dir, f)).data.name).sort();
-    assert.deepEqual(names, ["ban", "kick", "mute", "warn", "wl"]);
+    assert.deepEqual(names, ["ban", "kick", "mute", "session", "warn", "wl"]);
 });
 
 test("personnage créé => téléphone attribué automatiquement (ex-/telephone)", () => {
