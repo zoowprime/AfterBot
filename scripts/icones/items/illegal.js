@@ -101,6 +101,72 @@ module.exports = {
         ]
     },
 
+    // Crack : petits cailloux jaunâtres dans un sachet, quelques-uns à côté
+    crack: {
+        parts: (() => {
+            const rockAt = (x, y, r, k = 0) => ({
+                d: P.poly([[0, -1], [0.75, -0.7], [1, 0.1], [0.55, 0.85], [-0.35, 0.95], [-1, 0.35], [-0.8, -0.55]].map(([a, b], i) => [x + a * r * (i % 2 ? 1 : 0.88 + k), y + b * r * 0.82])),
+                mat: couleur(k ? "#efe0b4" : "#f7eed2", { clair: 0.5, fonce: -0.38, hi: 0.5, spec: 0.35 }), bevel: 1, rimWidth: 0.9
+            });
+            return [
+                bigBag.back,
+                rockAt(98, 178, 23), rockAt(142, 184, 25, 0.08), rockAt(170, 164, 19), rockAt(118, 152, 21, 0.08), rockAt(150, 146, 18), rockAt(90, 142, 15, 0.08),
+                ...bigBag.front,
+                rockAt(206, 204, 17, 0.08), rockAt(48, 206, 14), rockAt(66, 216, 9, 0.08)
+            ];
+        })()
+    },
+
+    // Ecstasy : comprimés de couleur, marqués d'une étoile
+    ecstasy: {
+        parts: [[84, 92, "#ff6fae"], [168, 84, "#5cc8f2"], [122, 142, "#ffd34d"], [74, 184, "#7ddc7a"], [178, 178, "#b98cf5"]].flatMap(([x, y, color]) => [
+            { d: P.ellipse(x, y + 11, 42, 33), mat: couleur(color, { clair: 0, fonce: -0.55, spec: 0.1 }) },
+            { d: P.ellipse(x, y, 42, 33), mat: couleur(color, { clair: 0.45, fonce: -0.12, hi: 0.5, spec: 0.3 }), bevel: 1 },
+            (ctx) => label(ctx, "★", x, y + 1, 34, "rgba(40,20,60,0.38)")
+        ])
+    },
+
+    // Purple Drank : bouteille transparente remplie de liquide violet
+    purple_drank: {
+        parts: [
+            { d: P.rrect(108, 22, 40, 26, 6), mat: couleur("#f2f2f5", { spec: 0.4 }), cyl: true },
+            { d: "M112 48 H144 V70 Q144 82 160 94 Q174 105 174 122 V216 Q174 234 156 234 H100 Q82 234 82 216 V122 Q82 105 96 94 Q112 82 112 70 Z", mat: couleur("#8a2be2", { clair: 0.35, fonce: -0.45, hi: 0.6, spec: 0.8 }), cyl: true },
+            { d: "M112 48 H144 V70 Q144 78 153 87 H103 Q112 78 112 70 Z", mat: "plastique_transp", rimWidth: 0.8 },
+            { d: P.rect(83, 134, 90, 56), mat: couleur("#1c1030", { clair: 0.2, spec: 0.2 }), cyl: true, rimWidth: 0.6 },
+            (ctx) => {
+                label(ctx, "PURPLE", 128, 154, 18, "#e3b8ff");
+                label(ctx, "DRANK", 128, 174, 18, "#ff7ad6");
+            },
+            { line: [[95, 120], [95, 214]], color: "rgba(255,255,255,0.5)", width: 4 }
+        ]
+    },
+
+    // Poudre de synthèse : bocal de laboratoire plein de poudre rosée
+    poudre_synthese: {
+        parts: [
+            { d: P.rrect(76, 78, 104, 150, 16), mat: couleur("#f3c6dc", { clair: 0.5, fonce: -0.3, hi: 0.5, spec: 0.6 }), cyl: true },
+            { d: P.rrect(78, 74, 100, 30, 10), mat: "plastique_transp", rimWidth: 0.8 },
+            { d: P.rrect(70, 40, 116, 38, 8), mat: couleur("#2b2f36", { spec: 0.3 }), cyl: true },
+            { d: P.rect(77, 126, 102, 62), mat: couleur("#f6f7f9", { spec: 0.1 }), cyl: true, rimWidth: 0.6 },
+            (ctx) => {
+                label(ctx, "SYNTHÈSE", 128, 148, 16, "#1b1b1b");
+                label(ctx, "LOT 86", 128, 170, 12, "#c2185b");
+            }
+        ]
+    },
+
+    // Sirop violet : flacon de verre brun, étiquette violette
+    sirop_violet: {
+        parts: [
+            { d: P.rrect(104, 28, 48, 34, 5), mat: couleur("#f0f0f2", { spec: 0.3 }), cyl: true },
+            { d: "M110 62 H146 V82 Q146 90 160 98 Q172 106 172 120 V216 Q172 230 158 230 H98 Q84 230 84 216 V120 Q84 106 96 98 Q110 90 110 82 Z", mat: couleur("#5a2a12", { clair: 0.4, fonce: -0.5, hi: 0.6, spec: 0.8 }), cyl: true },
+            { d: P.rect(85, 126, 86, 74), mat: couleur("#7b3fd1", { spec: 0.2 }), cyl: true, rimWidth: 0.6 },
+            { d: P.rect(85, 144, 86, 34), mat: couleur("#faf6ff", { spec: 0.1 }), cyl: true, noRim: true },
+            (ctx) => label(ctx, "SIROP", 128, 162, 20, "#4a1d8f"),
+            { line: [[97, 114], [97, 216]], color: "rgba(255,255,255,0.4)", width: 4 }
+        ]
+    },
+
     // Tablette du réseau : tablette noire, écran sombre avec une carte et un point rouge
     tablette_illegale: {
         parts: [

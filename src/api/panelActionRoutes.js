@@ -2,7 +2,7 @@
 // PANEL — ONGLET ACTIONS
 // -----------------------------------------
 //   GET  /api/panel/actions                    ce que j'ai le droit de voir (mon entreprise, ma faction)
-//   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc (attend un changement, 25 s max)
+//   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc + alertes du VCPD (attend un changement, 25 s max)
 //   GET  /api/panel/rp/people                  joueurs en jeu qu'on peut mentionner
 //   POST /api/panel/rp/messages                { kind: me|do, text, targetId? }
 //   POST /api/panel/frisk                      { targetId }  demander à fouiller un joueur
@@ -23,6 +23,7 @@ const roleplay = require("../actions/roleplay");
 const theatre = require("../actions/theatre");
 const frisk = require("../actions/frisk");
 const bus = require("../actions/panelBus");
+const street = require("../illegal/street");
 const inv = require("../inventory/inventory");
 const { categoryOf } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
@@ -70,7 +71,7 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
         if (res.destroyed) return;
         const invites = theatre.invitesOf(id);
         const current = frisk.stateOf(id);
-        res.json({ cursor: cursorOf(id), now: Date.now(), me: id, lifeMs: roleplay.LIFE_MS, messages: roleplay.active(), invites, frisk: current });
+        res.json({ cursor: cursorOf(id), now: Date.now(), me: id, lifeMs: roleplay.LIFE_MS, messages: roleplay.active(), invites, frisk: current, alerts: street.alertsFor(id) });
     }));
 
     app.get("/api/panel/rp/people", panelAuth, handle(async (req, res) => {
