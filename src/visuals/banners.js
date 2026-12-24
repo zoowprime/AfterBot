@@ -3,7 +3,7 @@
 // -----------------------------------------
 // themeBanner  : bandeau fin des messages privés, un par thème
 // ticketBanner : en haut de chaque ticket, un par motif
-// welcomeBanner: whitelist accordée, avec l'avatar du joueur
+// avatarBanner : arrivée, départ et whitelist, avec l'avatar du joueur
 // Le bandeau animé du panneau des tickets est déjà prêt dans assets/tickets/
 // (fabriqué par scripts/banniere-tickets.js).
 // =========================================
@@ -86,12 +86,22 @@ function ticketBanner(type) {
     });
 }
 
-async function welcomeBanner({ name, avatarUrl }) {
+// Pseudo affichable : la police n'a ni emojis ni lettres décorées (𝓛𝓮𝓷𝔃𝓸 devient Lenzo)
+function readableName(...names) {
+    for (const name of names) {
+        const clean = String(name || "").normalize("NFKC")
+            .replace(/[^\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}0-9 ._'’-]/gu, " ")
+            .replace(/\s+/g, " ").trim();
+        if (/[\p{L}0-9]/u.test(clean)) return clean;
+    }
+    return "Joueur";
+}
+
+async function avatarBanner({ scene, color, kicker, title, subtitle, avatarUrl }) {
     const height = 400;
     const size = 200;
     const { canvas, ctx } = await draw({
-        height, imageWidth: 1150, scene: THEMES.whitelist.scene, accent: hex(THEMES.whitelist.color),
-        kicker: "WHITELIST", title: `Bienvenue ${name}`, subtitle: "Ton histoire commence maintenant.",
+        height, imageWidth: 1150, scene, accent: hex(color), kicker, title, subtitle,
         left: LEFT + size + 44, maxWidth: 440, from: 64
     });
     const cx = LEFT + size / 2;
@@ -110,7 +120,7 @@ async function welcomeBanner({ name, avatarUrl }) {
     ctx.restore();
     const ring = ctx.createLinearGradient(cx - size / 2, cy - size / 2, cx + size / 2, cy + size / 2);
     ring.addColorStop(0, "#FF5FA2");
-    ring.addColorStop(1, hex(THEMES.whitelist.color));
+    ring.addColorStop(1, hex(color));
     ctx.beginPath();
     ctx.arc(cx, cy, size / 2 + 5, 0, Math.PI * 2);
     ctx.lineWidth = 7;
@@ -119,4 +129,4 @@ async function welcomeBanner({ name, avatarUrl }) {
     return canvas.encode("jpeg", 90);
 }
 
-module.exports = { W, drawText, themeBanner, ticketBanner, welcomeBanner };
+module.exports = { W, drawText, themeBanner, ticketBanner, avatarBanner, readableName };

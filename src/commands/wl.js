@@ -8,7 +8,7 @@ const {
 const ui = require("../utils/embeds");
 const { sendDm } = require("../api/panelLog");
 const { THEMES } = require("../visuals/themes");
-const { welcomeBanner } = require("../visuals/banners");
+const { avatarBanner, readableName } = require("../visuals/banners");
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -94,8 +94,11 @@ module.exports = {
             ]));
 
             // Annonce visible de tous, avec l'avatar du joueur
-            const banner = await welcomeBanner({
-                name: joueur.displayName,
+            const banner = await avatarBanner({
+                ...THEMES.whitelist,
+                kicker: "WHITELIST",
+                title: `Bienvenue ${readableName(joueur.displayName, joueur.user.username)}`,
+                subtitle: "Ton histoire commence maintenant.",
                 avatarUrl: joueur.user.displayAvatarURL({ extension: "png", size: 256 })
             });
             const box = new ContainerBuilder()

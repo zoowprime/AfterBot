@@ -34,7 +34,9 @@ const config = {
         bankLogs: process.env.CHANNEL_BANK_LOGS_ID,
         tickets: process.env.CHANNEL_TICKETS_ID,
         // Salon des patch notes automatiques (voir patchnotes/LISEZMOI.md)
-        patchNotes: process.env.CHANNEL_PATCH_NOTES_ID || "1585520708367290408"
+        patchNotes: process.env.CHANNEL_PATCH_NOTES_ID || "1585520708367290408",
+        // Salon des arrivées et des départs
+        welcome: process.env.CHANNEL_WELCOME_ID || "1570252867632111628"
     },
 
     ticketCategories: {

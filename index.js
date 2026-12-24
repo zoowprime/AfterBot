@@ -5,6 +5,7 @@ const {
     Client,
     GatewayIntentBits,
     IntentsBitField,
+    Partials,
     Collection,
     REST,
     Routes
@@ -19,11 +20,13 @@ if (!config.discord.token || !config.discord.clientId || !config.discord.guildId
     process.exit(1);
 }
 
-// GuildMembers : nécessaire pour l'arrivée des membres (rôle arrivant).
+// GuildMembers : nécessaire pour les arrivées (rôle arrivant, carte) et les départs.
 // C'est un intent « privilégié » : il doit être activé dans le Developer Portal.
 const BASE_INTENTS = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates];
 const client = new Client({
-    intents: [...BASE_INTENTS, GatewayIntentBits.GuildMembers]
+    intents: [...BASE_INTENTS, GatewayIntentBits.GuildMembers],
+    // Sans ça, le départ d'un membre arrivé avant le démarrage du bot passerait inaperçu
+    partials: [Partials.GuildMember]
 });
 
 client.config = config;
@@ -168,7 +171,7 @@ let membersIntentDropped = false;
 async function loginWithoutMembersIntent() {
     if (membersIntentDropped) return;
     membersIntentDropped = true;
-    console.error("⚠️ Intent « Server Members » non activé (Developer Portal > Bot > Privileged Gateway Intents) : connexion sans lui, le rôle arrivant ne sera pas donné automatiquement.");
+    console.error("⚠️ Intent « Server Members » non activé (Developer Portal > Bot > Privileged Gateway Intents) : connexion sans lui, pas de rôle arrivant automatique ni de cartes d'arrivée et de départ.");
     await client.destroy().catch(() => {});
     client.options.intents = new IntentsBitField(BASE_INTENTS);
     await client.login(config.discord.token);
