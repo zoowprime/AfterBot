@@ -2,7 +2,7 @@
 // PANEL — MES VÉHICULES (onglet Actions) : coffre à ouvrir, fermer, remplir
 // -----------------------------------------
 //   GET  /api/panel/vehicles              mes véhicules et ceux dont j'ai une clé
-//   GET  /api/panel/vehicles/:id          coffre (null s'il est fermé), mon inventaire, stockage de mon entreprise
+//   GET  /api/panel/vehicles/:id          customs montées, coffre (null s'il est fermé), mon inventaire, stockage de mon entreprise
 //   POST /api/panel/vehicles/:id/open     { open }
 //   POST /api/panel/vehicles/:id/move     { from, to, slotId, quantity }   (me | trunk | company)
 // Les règles sont dans src/dealership/vehicles.js. Fermé hors session (rpGate).
@@ -11,6 +11,7 @@
 const company = require("../company/company");
 const inv = require("../inventory/inventory");
 const vehicles = require("../dealership/vehicles");
+const garage = require("../garage/garage");
 const { baseId, getItem } = require("../inventory/catalogue");
 
 function registerPanelVehicleRoutes(app, { panelAuth }) {
@@ -36,6 +37,7 @@ function registerPanelVehicleRoutes(app, { panelAuth }) {
         const me = inv.summary(who.discordId);
         return {
             vehicle: v.vehicle,
+            customs: garage.mounted(v.vehicle.id),
             trunk: v.trunk ? { ...v.trunk, rows: undefined, slots: v.trunk.rows.map((r) => slotOut({ ...r, item: getItem(r.item_id) })) } : null,
             // Les papiers restent sur soi : on ne les propose pas
             me: { weight: me.weight, maxWeight: me.maxWeight, maxSlots: me.maxSlots, used: me.slots.length, slots: me.slots.filter((s) => !s.item.document).map(slotOut) },

@@ -215,7 +215,7 @@ const ITEMS = [
     { id: "milkshake", category: "boissons", name: "Milkshake", emoji: "🥤", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 30, hunger: 10 } },
 
     // ---- Outils ----
-    { id: "kit_reparation", category: "outils", name: "Kit de réparation", emoji: "🧰", weight: 1500, stackable: false },
+    { id: "kit_reparation", category: "outils", name: "Kit de réparation", emoji: "🧰", weight: 1500, stackable: false, description: "Pour remettre ton véhicule en état toi-même, une seule fois. En vente chez les garages.", use: { kind: "consume", text: "répares ton véhicule avec" } },
     { id: "tournevis", category: "outils", name: "Tournevis", emoji: "🪛", weight: 200, stackable: false },
     { id: "crochet", category: "outils", name: "Crochet de serrure", emoji: "🗝️", weight: 50, stackable: true },
 
