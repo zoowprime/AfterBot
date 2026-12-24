@@ -504,6 +504,7 @@ module.exports = {
     setWithdrawOpen,
     deposit,
     depositMany,
+    takeFromStock,
     withdraw,
     destroy
 };

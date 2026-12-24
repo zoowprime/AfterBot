@@ -51,7 +51,7 @@ const endSession = (id) => sessions.delete(id);
 // ---------- Outils ----------
 
 // Objets qu'on peut donner (pas les papiers), rangés par catégorie
-const giveable = () => ITEMS.filter((i) => !i.document);
+const giveable = () => ITEMS.filter((i) => !i.document && !i.serial);
 const itemsOf = (categoryId) => giveable().filter((i) => categoryOf(i).id === categoryId);
 function categories() {
     const list = [...CATEGORIES, { group: "quotidien", id: "autres", name: "Autres", emoji: "📦" }];

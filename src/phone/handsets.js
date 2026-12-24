@@ -204,7 +204,7 @@ function moved(itemId) {
 // Téléphone remis à zéro par le staff : appareils, objets et données effacés. Sans transaction.
 function forget(discordId) {
     const id = String(discordId);
-    const tables = ["inventory_items", "bag_items", "dropped_items", "rp_company_stock"]
+    const tables = ["inventory_items", "bag_items", "dropped_items", "rp_company_stock", "vehicle_trunk"]
         .filter((t) => db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t));
     for (const { id: handsetId } of db.prepare("SELECT id FROM phone_handsets WHERE owner_id = ?").all(id)) {
         for (const table of tables) db.prepare(`DELETE FROM ${table} WHERE item_id = ?`).run(itemIdOf(handsetId));

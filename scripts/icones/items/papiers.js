@@ -205,6 +205,44 @@ Object.assign(module.exports, {
         ]
     },
 
+    // Carte grise : certificat saumon, plaque en grand, tampon
+    carte_grise: {
+        parts: [
+            ...carte(28, 60, 200, 138, "#ecd0ba", { seed: 11, guilloche: "rgba(170,80,50,0.22)" }),
+            { d: P.rect(28, 60, 200, 22), mat: couleur("#24467a", { spec: 0.3 }), noRim: true, noShadow: true },
+            (ctx) => label(ctx, "CARTE GRISE", 128, 71, 11, "#ffffff"),
+            { d: P.rrect(42, 94, 104, 34, 5), mat: couleur("#ffffff", { spec: 0 }), flat: true, rimWidth: 1.4, rim: "#24467a", noShadow: true },
+            (ctx) => label(ctx, "VC 6219", 94, 111, 18, "#24467a"),
+            fauxTexte(160, 96, [54, 40, 50, 34], 9, "rgba(90,50,30,0.5)"),
+            fauxTexte(42, 142, [96, 74, 88, 60], 10, "rgba(90,50,30,0.45)"),
+            tampon(190, 164, 20, "#c4472a", "LEONIDA")
+        ]
+    },
+
+    // Clé de voiture : boîtier télécommande noir, panneton métallique, anneau et étiquette
+    cle_vehicule: {
+        parts: [{ rotate: 0.62, at: [128, 128], group: [
+            { d: "M116 124 H140 V214 L133 224 H123 L116 214 Z", mat: "inox", spec: 0.7 },
+            { line: [[128, 134], [128, 212]], color: "rgba(40,46,54,0.55)", width: 3 },
+            (ctx) => {
+                ctx.fillStyle = "rgba(30,36,44,0.75)";
+                [[140, 150], [140, 168], [140, 186]].forEach(([x, y]) => { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 7, y + 5); ctx.lineTo(x, y + 10); ctx.fill(); });
+            },
+            { d: P.circle(128, 26, 17), mat: "inox", spec: 0.6 },
+            { d: P.circle(128, 26, 11), mat: couleur("#3a4048", { spec: 0 }), flat: true, noShadow: true },
+            { d: P.rrect(94, 36, 68, 100, 24), mat: couleur("#23272e", { clair: 0.35, fonce: -0.4, spec: 0.7 }) },
+            { d: P.rrect(106, 52, 44, 20, 8), mat: couleur("#3f4650", { spec: 0.4 }), rimWidth: 0.8, noShadow: true },
+            { d: P.rrect(106, 77, 44, 20, 8), mat: couleur("#3f4650", { spec: 0.4 }), rimWidth: 0.8, noShadow: true },
+            { d: P.rrect(106, 102, 44, 18, 8), mat: couleur("#b3261e", { spec: 0.4 }), rimWidth: 0.8, noShadow: true },
+            (ctx) => {
+                ctx.strokeStyle = "#eef2f6"; ctx.lineWidth = 2; ctx.lineCap = "round";
+                // cadenas fermé, cadenas ouvert
+                ctx.strokeRect(123.5, 61, 9, 6.5); ctx.beginPath(); ctx.arc(128, 61, 3, Math.PI, 0); ctx.stroke();
+                ctx.strokeRect(123.5, 86, 9, 6.5); ctx.beginPath(); ctx.arc(131, 85, 3, Math.PI, 0); ctx.stroke();
+            }
+        ] }]
+    },
+
     // Facture : ticket papier avec en-tête, lignes, total et bord déchiré
     facture: {
         parts: [
