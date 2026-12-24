@@ -30,6 +30,8 @@ const SETTINGS = {
     salade_yield: { label: "Salades : récolte de base (unités)", value: 12, min: 1, max: 500 },
     oignon_minutes: { label: "Oignons : temps de pousse (minutes)", value: 150, min: 1, max: 10080 },
     oignon_yield: { label: "Oignons : récolte de base (unités)", value: 16, min: 1, max: 500 },
+    pomme_de_terre_minutes: { label: "Pommes de terre : temps de pousse (minutes)", value: 150, min: 1, max: 10080 },
+    pomme_de_terre_yield: { label: "Pommes de terre : récolte de base (unités)", value: 24, min: 1, max: 500 },
     ble_minutes: { label: "Blé : temps de pousse (minutes)", value: 240, min: 1, max: 10080 },
     ble_yield: { label: "Blé : récolte de base (bottes)", value: 10, min: 1, max: 500 },
     chanvre_minutes: { label: "Chanvre : temps de pousse (minutes)", value: 300, min: 1, max: 10080 },

@@ -32,6 +32,7 @@
 //   GET  /api/panel/staff/farm                            réglages des fermes (provisoires, économie en cours)
 //   GET  /api/panel/staff/trade                           commerce entre entreprises ; POST …/settings { values } et …/prices { sector, values }
 //   GET  /api/panel/staff/metal                           réglages des métallurgies ; POST …/settings et …/prices comme les fermes
+//   GET  /api/panel/staff/fastfood                        réglages des fast-foods ; POST …/settings { values }
 //   POST /api/panel/staff/farm/settings                   { values: { compost_cooldown, … } }  (Resp. staff+)
 //   POST /api/panel/staff/farm/animals                    { companyId, species, count, adult }  donner (ou retirer, count < 0) des bêtes
 //   POST /api/panel/staff/farm/prices                     { values: { engrais: 40, … } }  prix conseillés des factures
@@ -75,6 +76,7 @@ const farm = require("../farm/farm");
 const farmInvoices = require("../farm/invoices");
 const livestock = require("../farm/livestock");
 const metal = require("../metal/metal");
+const fastfood = require("../fastfood/fastfood");
 const dealership = require("../dealership/dealership");
 const vehicles = require("../dealership/vehicles");
 const trade = require("../trade/trade");
@@ -568,6 +570,19 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
                 fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
         }
         res.json({ ok: true, message: changed.length ? "Prix enregistrés." : "Rien n'a changé.", prices: farmInvoices.prices(metal.SECTOR) });
+    }));
+
+    app.get("/api/panel/staff/fastfood", panelAuth, need("players"), handle(async (req, res) => {
+        res.json({ settings: fastfood.settings() });
+    }));
+
+    app.post("/api/panel/staff/fastfood/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const changed = fastfood.setSettings({ values: req.body?.values });
+        if (changed.length) {
+            await done(req, { action: "fastfood_settings", title: "🍔 Réglages des fast-foods modifiés", details: changed.join(" · "),
+                fields: [{ name: "Changements", value: changed.join("\n").slice(0, 1000), inline: false }] });
+        }
+        res.json({ ok: true, message: changed.length ? "Réglages enregistrés." : "Rien n'a changé.", settings: fastfood.settings() });
     }));
 
     // Concessionnaires : réglages, prix conseillés, registre des véhicules vendus

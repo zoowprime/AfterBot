@@ -59,6 +59,7 @@ const CATEGORIES = [
     { group: "metiers", id: "medicaments", name: "Médicaments", emoji: "💊" },
     { group: "metiers", id: "ingredients_med", name: "Ingrédients médicaux", emoji: "🌿" },
     { group: "metiers", id: "agricole", name: "Agricole", emoji: "🌾" },
+    { group: "metiers", id: "cuisine", name: "Cuisine de fast-food", emoji: "🍳" },
     { group: "metiers", id: "metallurgie", name: "Métallurgie", emoji: "🏭" },
     { group: "metiers", id: "illegal", name: "Illégal", emoji: "🕶️" }
 ];
@@ -192,17 +193,37 @@ const ITEMS = [
     { id: "sandwich", category: "nourriture", name: "Sandwich", emoji: "🥪", weight: 250, stackable: true, use: { kind: "consume", text: "manges", hunger: 35 } },
     { id: "chips", category: "nourriture", name: "Chips", emoji: "🥔", weight: 100, stackable: true, use: { kind: "consume", text: "manges", hunger: 10 } },
     { id: "donut", category: "nourriture", name: "Donut", emoji: "🍩", weight: 80, stackable: true, use: { kind: "consume", text: "manges", hunger: 15 } },
+    // Fast-foods (src/fastfood/) : burgers, accompagnements, et menus qui s'ouvrent comme une caisse
+    { id: "cheeseburger", category: "nourriture", name: "Cheeseburger", emoji: "🍔", weight: 320, stackable: true, use: { kind: "consume", text: "manges", hunger: 50 } },
+    { id: "burger_bacon", category: "nourriture", name: "Double bacon", emoji: "🥓", weight: 480, stackable: true, description: "Deux steaks, double cheddar et bacon grillé.", use: { kind: "consume", text: "manges", hunger: 75 } },
+    { id: "burger_poulet", category: "nourriture", name: "Burger poulet", emoji: "🍗", weight: 320, stackable: true, description: "Poulet croustillant, salade et tomate.", use: { kind: "consume", text: "manges", hunger: 50 } },
+    { id: "burger_oeuf", category: "nourriture", name: "Burger œuf bacon", emoji: "🍳", weight: 380, stackable: true, description: "Steak, bacon grillé et œuf au plat.", use: { kind: "consume", text: "manges", hunger: 60 } },
+    { id: "frites", category: "nourriture", name: "Frites", emoji: "🍟", weight: 150, stackable: true, use: { kind: "consume", text: "manges", hunger: 25 } },
+    { id: "nuggets", category: "nourriture", name: "Nuggets", emoji: "🍗", weight: 180, stackable: true, use: { kind: "consume", text: "manges", hunger: 35 } },
+    { id: "menu_classique", category: "nourriture", name: "Menu classique", emoji: "🛍️", weight: 800, stackable: false, description: "Un burger, des frites et un milkshake.", use: { kind: "pack", content: [["burger", 1], ["frites", 1], ["milkshake", 1]] } },
+    { id: "menu_cheese", category: "nourriture", name: "Menu cheese", emoji: "🛍️", weight: 820, stackable: false, description: "Un cheeseburger, des frites et un milkshake.", use: { kind: "pack", content: [["cheeseburger", 1], ["frites", 1], ["milkshake", 1]] } },
+    { id: "menu_bacon", category: "nourriture", name: "Menu double bacon", emoji: "🛍️", weight: 980, stackable: false, description: "Un double bacon, des frites et un milkshake.", use: { kind: "pack", content: [["burger_bacon", 1], ["frites", 1], ["milkshake", 1]] } },
+    { id: "menu_poulet", category: "nourriture", name: "Menu poulet", emoji: "🛍️", weight: 850, stackable: false, description: "Un burger poulet, des nuggets et un milkshake.", use: { kind: "pack", content: [["burger_poulet", 1], ["nuggets", 1], ["milkshake", 1]] } },
 
     // ---- Boissons ----
     { id: "eau", category: "boissons", name: "Bouteille d'eau", emoji: "💧", weight: 500, stackable: true, use: { kind: "consume", text: "bois", thirst: 40 } },
     { id: "soda", category: "boissons", name: "Soda", emoji: "🥤", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 25, hunger: 3 } },
     { id: "cafe", category: "boissons", name: "Café", emoji: "☕", weight: 250, stackable: true, use: { kind: "consume", text: "bois", thirst: 15 } },
     { id: "biere", category: "boissons", name: "Bière", emoji: "🍺", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 20 } },
+    { id: "milkshake", category: "boissons", name: "Milkshake", emoji: "🥤", weight: 350, stackable: true, use: { kind: "consume", text: "bois", thirst: 30, hunger: 10 } },
 
     // ---- Outils ----
     { id: "kit_reparation", category: "outils", name: "Kit de réparation", emoji: "🧰", weight: 1500, stackable: false },
     { id: "tournevis", category: "outils", name: "Tournevis", emoji: "🪛", weight: 200, stackable: false },
     { id: "crochet", category: "outils", name: "Crochet de serrure", emoji: "🗝️", weight: 50, stackable: true },
+
+    // ---- Cuisine des fast-foods (src/fastfood/) : ce qui est cuit ou préparé avant l'assemblage ----
+    { id: "steak_grille", category: "cuisine", name: "Steak grillé", emoji: "🥩", weight: 150, stackable: true },
+    { id: "bacon_grille", category: "cuisine", name: "Bacon grillé", emoji: "🥓", weight: 40, stackable: true },
+    { id: "poulet_croustillant", category: "cuisine", name: "Poulet croustillant", emoji: "🍗", weight: 180, stackable: true },
+    { id: "crudites", category: "cuisine", name: "Crudités", emoji: "🥗", weight: 80, stackable: true, description: "Salade, tomate et oignon tranchés." },
+    { id: "cheddar", category: "cuisine", name: "Cheddar", emoji: "🧀", weight: 25, stackable: true },
+    { id: "sauce_burger", category: "cuisine", name: "Sauce burger", emoji: "🥫", weight: 30, stackable: true },
 
     // ---- Métallurgie (src/metal/) : minerai, métal traité, outils de garage, caisses ----
     { id: "minerai_fer", category: "metallurgie", name: "Minerai de fer", emoji: "🪨", weight: 800, stackable: true },
@@ -277,6 +298,7 @@ const ITEMS = [
     { id: "tomate", category: "agricole", name: "Tomate", emoji: "🍅", weight: 150, stackable: true },
     { id: "salade", category: "agricole", name: "Salade", emoji: "🥬", weight: 300, stackable: true },
     { id: "oignon", category: "agricole", name: "Oignon", emoji: "🧅", weight: 120, stackable: true },
+    { id: "pomme_de_terre", category: "agricole", name: "Pomme de terre", emoji: "🥔", weight: 200, stackable: true },
     { id: "ble", category: "agricole", name: "Botte de blé", emoji: "🌾", weight: 2000, stackable: true },
     // Élevage (src/farm/livestock.js) : produits bruts, à transformer par les fast-foods et restaurants
     { id: "oeuf", category: "agricole", name: "Œuf", emoji: "🥚", weight: 60, stackable: true },
