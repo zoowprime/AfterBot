@@ -454,6 +454,8 @@ function ordersOf(companyId, side, now) {
     }));
 }
 
+const pendingRequests = (companyId) => db.prepare("SELECT COUNT(*) AS n FROM trade_orders WHERE supplier_id = ? AND status = 'pending'").get(Number(companyId)).n;
+
 /* ---------- Ce que la tablette affiche ---------- */
 
 function workView(actorId, companyId) {
@@ -513,5 +515,5 @@ function setPrices({ sector, values }) {
 module.exports = {
     SETTINGS, WHOLESALER, WHOLESALER_NAME, settings, setSettings, getSetting, pricedSectors, setPrices,
     requireCompany, requireWorker, requireLead, managers, setManager, balanceOf, cashView,
-    entries, mayBuy, customerCatalogue, editEntry, suppliers, order, cancelOrder, ship, refuse, receive, startClock, workView, nameOfItem
+    entries, mayBuy, customerCatalogue, editEntry, suppliers, order, cancelOrder, ship, refuse, receive, startClock, pendingRequests, workView, nameOfItem
 };

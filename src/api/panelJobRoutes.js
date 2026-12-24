@@ -27,6 +27,9 @@ const jobs = require("../company/jobs");
 const licences = require("../hospital/licences");
 const inv = require("../inventory/inventory");
 const { getItem, baseId } = require("../inventory/catalogue");
+const market = require("../trade/market");
+const sales = require("../trade/sales");
+const trade = require("../trade/trade");
 const ui = require("../utils/embeds");
 const { sendDm, sendLog } = require("./panelLog");
 
@@ -93,7 +96,8 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             open: Boolean(c.is_open),
             openChangedAt: c.open_changed_at || 0,
             staff: employees.length + 1,
-            role
+            role,
+            catalogue: sales.sellsToPlayers(c.sector)      // « Voir le catalogue » pour les joueurs
         };
         if (!role) {
             const mine = jobs.applicationsOf(viewerId).find((a) => a.target === base.key && a.status === "pending");
@@ -105,6 +109,8 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
+            requests: trade.pendingRequests(c.id),          // commandes à préparer (tablette)
+            makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at })),
             stock: {
