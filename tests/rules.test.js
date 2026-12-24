@@ -91,7 +91,7 @@ test("règlement : les fichiers sont valides, les erreurs sont repérées", () =
 test("règlement : « !! » met les phrases en rouge, regroupées", () => {
     const { pages } = parsePost("1-test.md", "---\npost: T\n---\nAvant.\n\n!! Un.\n!! Deux.\nAprès.");
     assert.deepStrictEqual(pages[0].blocks, ["Avant.\n\n```diff\n- Un.\n- Deux.\n```\nAprès."]);
-    for (const post of posts) for (const p of post.pages) assert.ok(!p.blocks.join("\n").includes("!! "), `${post.name} : ${p.title}`);
+    for (const post of posts) for (const p of post.pages) assert.ok(!/!! |^- - /m.test(p.blocks.join("\n")), `${post.name} : ${p.title}`);
 });
 
 test("règlement : un post par fichier, boutons complets, et rien au redémarrage", async () => {
