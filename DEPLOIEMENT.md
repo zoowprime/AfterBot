@@ -64,3 +64,10 @@ Tout passe par le même serveur, rien à configurer en plus :
   Six comptes PNJ (`src/phone/npc.js`) aiment, commentent (selon le sujet de la légende) et suivent les joueurs.
   Pour ajouter des phrases ou un PNJ : compléter les listes de `npc.js`.
 - `/reset-telephone` efface aussi les messages, appels, AirDrop et le compte Snapmatic du joueur.
+
+## Patch notes automatiques
+
+Le bot publie les fiches de `patchnotes/` (AfterBot et AfterPhone) dans le salon des patch notes,
+au démarrage puis toutes les 5 minutes. Mode d'emploi : `patchnotes/LISEZMOI.md`.
+Dans ce salon, le bot a besoin de : voir le salon, lire l'historique, envoyer des messages,
+intégrer des liens et joindre des fichiers.
