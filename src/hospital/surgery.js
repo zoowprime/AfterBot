@@ -72,7 +72,7 @@ function makeParams(op, random = Math.random) {
     const targets = [];
     let guard = 0;
     while (targets.length < 7 && guard++ < 500) {
-        const t = { x: Math.round(190 + random() * 340), y: Math.round(115 + random() * 180), r: 20, at: 900 + targets.length * 1450, life: 1750 };
+        const t = { x: Math.round(190 + random() * 340), y: Math.round(115 + random() * 180), r: 22, at: 1300 + targets.length * 2100, life: 2700 };
         if (hazards.every((h) => Math.hypot(h.x - t.x, h.y - t.y) > h.r + t.r + 18)) targets.push(t);
     }
     const sequence = Array.from({ length: 8 }, () => KEYS[Math.floor(random() * KEYS.length)]);
@@ -80,9 +80,9 @@ function makeParams(op, random = Math.random) {
         operation: op.id,
         target: op.target,
         goal: op.goal,
-        incision: { line, tolerance: 14, minTime: 1200 },
-        intervention: { duration: 12000, hazards, targets },
-        suture: { sequence, slot: 1300 }
+        incision: { line, tolerance: 18, minTime: 1200 },
+        intervention: { duration: 17000, hazards, targets },
+        suture: { sequence, slot: 2100 }
     };
 }
 

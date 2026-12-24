@@ -15,10 +15,10 @@
 //     strike frapper quand l'anneau touche la pièce. Gestes : t de chaque coup
 // =========================================
 
-const LOAD = { sparks: 6, life: 2300 };
-const HEAT = { duration: 9000, step: 50, start: 0.3, up: 0.44, down: 0.32, width: 0.2, grace: 1800, goal: 0.8 };
-const POUR = { moulds: 3, limit: 14000, perfect: 0.05, tolerance: 0.3, max: 1.2 };
-const STRIKE = { beats: 6, lead: 1300, perfect: 70, tolerance: 260 };
+const LOAD = { sparks: 6, life: 3300 };
+const HEAT = { duration: 11000, step: 50, start: 0.3, up: 0.34, down: 0.26, width: 0.25, grace: 2200, goal: 0.8 };
+const POUR = { moulds: 3, limit: 20000, perfect: 0.05, tolerance: 0.3, max: 1.2 };
+const STRIKE = { beats: 6, lead: 1700, perfect: 100, tolerance: 350 };
 const WEIGHTS = { heat: 0.35, pour: 0.35, strike: 0.3 };
 
 function clamp(n, a = 0, b = 100) {
@@ -80,10 +80,10 @@ function loadMinDuration(p) {
 /* ---------- Fonte ---------- */
 
 function makeSmelt(random = Math.random) {
-    const interval = Math.round(780 + random() * 220);
+    const interval = Math.round(1100 + random() * 250);
     return {
-        heat: { ...HEAT, period: Math.round(5200 + random() * 2200), phase: Math.round(random() * 628) / 100 },
-        pour: { ...POUR, rates: Array.from({ length: POUR.moulds }, () => Math.round((0.42 + random() * 0.26) * 100) / 100) },
+        heat: { ...HEAT, period: Math.round(7200 + random() * 2400), phase: Math.round(random() * 628) / 100 },
+        pour: { ...POUR, rates: Array.from({ length: POUR.moulds }, () => Math.round((0.3 + random() * 0.14) * 100) / 100) },
         strike: { ...STRIKE, interval }
     };
 }
