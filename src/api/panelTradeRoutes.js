@@ -26,6 +26,7 @@ const trade = require("../trade/trade");
 const sales = require("../trade/sales");
 const workshop = require("../trade/workshop");
 const vitrine = require("../vitrine/vitrine");
+const taxi = require("../taxi/taxi");
 const ui = require("../utils/embeds").themed("commerce");
 const { sendDm } = require("./panelLog");
 
@@ -45,7 +46,7 @@ function registerPanelTradeRoutes(app, { panelAuth, client }) {
     const unknown = (res) => res.status(404).json({ error: "Action inconnue." });
     const view = (who) => {
         const a = trade.requireWorker(who.actorId, who.companyId);
-        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id) };
+        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id), taxi: taxi.summary(a) };
     };
     const dm = (id, title, text) => (id ? sendDm(client, id, { embeds: [ui.info(title, text)] }).catch(() => false) : false);
 

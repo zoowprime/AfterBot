@@ -18,7 +18,7 @@
 //   ferme → fast-food, supérette, liquor (nourriture, blé), armurerie (cuir, laine)
 //   métallurgie → armurerie (pièces, munitions, métal), garage (outils, kits)
 //   métallurgie → agence immobilière (clés vierges, serrures)   ·   gouvernement → agence (les biens)
-//   garage → ferme, police, hôpital, concessionnaire… (kits pour leurs véhicules)
+//   garage → ferme, police, hôpital, concessionnaire, Rydeme… (kits pour leurs véhicules)
 //   armurerie → police, joueurs   ·   hôpital → supérette, police (médicaments courants)
 //   fast-food, supérette, liquor → joueurs et repas de toutes les équipes
 // Pour brancher un nouveau secteur : une entrée ici, rien d'autre.
@@ -62,7 +62,7 @@ const MARKET = {
     garage: {
         sells: [
             { to: EVERYONE, clients: true, items: { kit_reparation: 390 } },
-            { to: ["dealership", "police", "government"], clients: true, items: { kit_custom: 820, cric: 340 } },
+            { to: ["dealership", "police", "government", "taxi"], clients: true, items: { kit_custom: 820, cric: 340 } },
             { to: [], clients: true, items: { jeu_cles: 200, tournevis: 85, boulonnerie: 70 } }
         ]
     },
@@ -98,6 +98,7 @@ const MARKET = {
     government: {},
     bank: {},
     realestate: {},
+    taxi: {},                           // vend des courses : src/taxi/
     "": {}
 };
 
