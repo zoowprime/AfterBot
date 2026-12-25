@@ -26,13 +26,13 @@ const PHOTO_MAX = 3 * 1024 * 1024;
 const CATEGORIES = [
     "company", "government", "police", "fire", "hospital", "bank", "atm", "clothes", "shoes", "hair", "tattoo", "gym",
     "jewelry", "pawn", "electronics", "guns", "grocery", "liquor", "gas", "food", "bar", "hotel", "cars", "garage",
-    "transport", "leisure", "landmark", "farm", "metal", "estate"
+    "transport", "leisure", "landmark", "farm", "metal", "estate", "taxi"
 ];
 // Institutions : un patron ne les choisit que si c'est vraiment son secteur
 const OFFICIAL = ["government", "police", "fire", "hospital", "bank"];
 const OF_SECTOR = {
     hospital: "hospital", government: "government", police: "police", bank: "bank", farm: "farm", metallurgy: "metal", liquor: "liquor",
-    store247: "grocery", fastfood: "food", gunshop: "guns", garage: "garage", dealership: "cars", realestate: "estate"
+    store247: "grocery", fastfood: "food", gunshop: "guns", garage: "garage", dealership: "cars", realestate: "estate", taxi: "taxi"
 };
 const STATES = ["", "open", "closed"];
 

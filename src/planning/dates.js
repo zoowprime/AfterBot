@@ -86,6 +86,13 @@ function timeLabel(ms) {
     return `${pad(p.hour)}h${pad(p.minute)}`;
 }
 
+// Minuit, heure de Paris : lundi de cette semaine, et le 1er de ce mois (classements : src/taxi/)
+function weekStart(now = Date.now()) {
+    const today = inParis(now);
+    return fromParis(addDays(today, -((weekdayOf(today) + 6) % 7)), { hour: 0, minute: 0 });
+}
+const monthStart = (now = Date.now()) => fromParis({ ...inParis(now), day: 1 }, { hour: 0, minute: 0 });
+
 // ---------- Propositions pendant la saisie ----------
 
 function suggestDates(typed, now = Date.now()) {
@@ -109,4 +116,4 @@ function suggestTimes(typed) {
     return all.filter((t) => t.startsWith(text)).map((t) => ({ name: t, value: t }));
 }
 
-module.exports = { parseDate, parseTime, fromParis, dayLabel, timeLabel, suggestDates, suggestTimes };
+module.exports = { weekStart, monthStart, parseDate, parseTime, fromParis, dayLabel, timeLabel, suggestDates, suggestTimes };

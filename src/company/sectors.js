@@ -8,9 +8,10 @@
 //   "farm"     : Ferme (compostage → engrais, cultures, élevage) : voir src/farm/
 //   "metallurgy" : Métallurgie (récolte, traitement, fonte, caisses) : voir src/metal/
 //   "fastfood" : Fast Food (cuissons, comptoir, burgers, menus) : voir src/fastfood/
+//   "taxi"     : Rydeme (courses à la distance, chauffeurs, classement) : voir src/taxi/
 //   les autres : pour l'instant comme une entreprise classique (nom du
 //                secteur affiché partout) ; leurs outils viendront plus tard.
-// unique : une seule entreprise de ce secteur en ville (institutions).
+// unique : une seule entreprise de ce secteur en ville (institutions, Rydeme).
 // icon   : nom de l'icône du panel (src/panel/icons.jsx côté AfterPhone).
 // Pour ajouter un secteur : une ligne ici, puis son module.
 // =========================================
@@ -123,6 +124,15 @@ const SECTORS = [
         icon: "key",
         description: "Vente et location de biens, clés et serrures. Les biens s'achètent au gouvernement. Outils dans l'onglet « Agence ».",
         activity: "Vente et location de biens immobiliers."
+    },
+    {
+        id: "taxi",
+        name: "Rydeme",
+        emoji: "🚕",
+        icon: "taxi",
+        unique: true,
+        description: "La compagnie de taxi de Leonida : courses commandées sur l'app Rydeme, prix selon les kilomètres, classement des chauffeurs. Outils dans la tablette.",
+        activity: "Courses en voiture dans tout Leonida, à commander sur l'app Rydeme."
     }
 ];
 

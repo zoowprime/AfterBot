@@ -32,6 +32,7 @@ const trade = require("../trade/trade");
 const vitrine = require("../vitrine/vitrine");
 const realestate = require("../realestate/realestate");
 const deals = require("../realestate/deals");
+const taxi = require("../taxi/taxi");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm, sendLog } = require("./panelLog");
 
@@ -111,7 +112,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
-            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id),   // commandes à préparer (tablette)
+            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id),   // commandes à préparer, courses à prendre (tablette)
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at })),
