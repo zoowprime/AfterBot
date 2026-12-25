@@ -95,6 +95,31 @@ test("messages à deux et en groupe", async () => {
     assert.equal(r.body.conversation.messages.at(-1).event.action, "remove");
 });
 
+test("point GPS dans une discussion", async () => {
+    const ca = login("A");
+    const cb = login("B");
+    const nextB = await listen(cb);
+    const { id } = (await call(ca, "POST", "/api/messages/direct", { number: B.phone_number })).body.conversation;
+    const waiting = nextB();
+    let r = await call(ca, "POST", `/api/messages/${id}/send`, { text: "ignoré", spot: { x: 478.123, y: 498, name: "  Parking \n du port " } });
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.conversation.messages.at(-1).spot, { x: 478.12, y: 498, name: "Parking du port" });
+    assert.equal((await waiting)[0].data.text, "📍 Parking du port");
+
+    // L'autre joueur reçoit le même point ; un message normal n'en a pas
+    r = await call(cb, "GET", `/api/messages/${id}`);
+    assert.deepEqual(r.body.conversation.messages.at(-1).spot, { x: 478.12, y: 498, name: "Parking du port" });
+    r = await call(cb, "POST", `/api/messages/${id}/send`, { text: "J'arrive" });
+    assert.equal(r.body.conversation.messages.at(-1).spot, undefined);
+
+    // Sans nom, ou hors de la carte
+    r = await call(ca, "POST", `/api/messages/${id}/send`, { spot: { x: 0, y: 1024 } });
+    assert.equal(r.body.conversation.messages.at(-1).text, "📍 Point GPS");
+    for (const spot of [{ x: -1, y: 5 }, { x: 5, y: 1025 }, { x: "5", y: 5 }, {}]) {
+        assert.equal((await call(ca, "POST", `/api/messages/${id}/send`, { spot })).status, 400);
+    }
+});
+
 test("appel : sonnerie, décroché, signal, fin", async () => {
     const ca = login("A"), cb = login("B");
     // C n'a pas le téléphone ouvert : injoignable

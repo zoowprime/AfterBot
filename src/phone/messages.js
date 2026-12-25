@@ -14,6 +14,8 @@ const TEXT_MAX = 2000;
 const NAME_MAX = 40;
 const GROUP_MAX = 30;
 const HISTORY = 300;
+const SPOT_NAME_MAX = 60;
+const MAP_SIZE = 1024; // carte de Leonida : x et y de 0 à 1024 (voir citymap.js)
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS chats (
@@ -39,11 +41,17 @@ db.exec(`
         sender_id   TEXT REFERENCES players(discord_id) ON DELETE CASCADE,
         body        TEXT NOT NULL DEFAULT '',
         event       TEXT,                       -- message système (JSON)
+        spot        TEXT,                       -- point GPS (JSON { x, y, name })
         at          INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_chat_messages ON chat_messages(chat_id, id);
     CREATE INDEX IF NOT EXISTS idx_chat_members_player ON chat_members(discord_id);
 `);
+
+// Base créée avant les points GPS
+if (!db.prepare("PRAGMA table_info(chat_messages)").all().some((c) => c.name === "spot")) {
+    db.exec("ALTER TABLE chat_messages ADD COLUMN spot TEXT");
+}
 
 const q = {
     chat: db.prepare("SELECT * FROM chats WHERE id = ?"),
@@ -67,7 +75,7 @@ const q = {
     directByKey: db.prepare("SELECT * FROM chats WHERE direct_key = ?"),
     insertChat: db.prepare("INSERT INTO chats (type, name, direct_key, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"),
     insertMember: db.prepare("INSERT OR IGNORE INTO chat_members (chat_id, discord_id, joined_at) VALUES (?, ?, ?)"),
-    insertMessage: db.prepare("INSERT INTO chat_messages (chat_id, sender_id, body, event, at) VALUES (?, ?, ?, ?, ?)"),
+    insertMessage: db.prepare("INSERT INTO chat_messages (chat_id, sender_id, body, event, spot, at) VALUES (?, ?, ?, ?, ?, ?)"),
     touch: db.prepare("UPDATE chats SET updated_at = ? WHERE id = ?"),
     unhide: db.prepare("UPDATE chat_members SET hidden = 0 WHERE chat_id = ?"),
     read: db.prepare("UPDATE chat_members SET last_read = MAX(last_read, ?) WHERE chat_id = ? AND discord_id = ?"),
@@ -104,6 +112,7 @@ function chatOut(chat, me) {
             from: m.event ? "system" : m.sender_number,
             text: m.body,
             event: m.event ? JSON.parse(m.event) : undefined,
+            spot: m.spot ? JSON.parse(m.spot) : undefined,
             at: m.at,
             status: m.sender_id === me.discord_id ? (othersRead >= m.id ? "read" : "delivered") : undefined
         })),
@@ -137,7 +146,7 @@ function broadcast(chatId, notify) {
 
 function addSystem(chatId, event) {
     const now = Date.now();
-    q.insertMessage.run(chatId, null, "", JSON.stringify(event), now);
+    q.insertMessage.run(chatId, null, "", JSON.stringify(event), null, now);
     q.touch.run(now, chatId);
 }
 
@@ -186,13 +195,24 @@ function createGroup(me, name, numbers) {
     return chat;
 }
 
-function send(me, chatId, text) {
+// Point GPS choisi sur la carte de Leonida
+function cleanSpot(spot) {
+    const place = (value) => {
+        if (typeof value !== "number" || !(value >= 0 && value <= MAP_SIZE)) throw new PhoneError("Choisissez un endroit sur la carte.");
+        return Math.round(value * 100) / 100;
+    };
+    return { x: place(spot.x), y: place(spot.y), name: cleanText(String(spot.name || "").replace(/\s+/g, " "), SPOT_NAME_MAX) || "Point GPS" };
+}
+
+// spot : point GPS. Son nom sert aussi de texte (notification, liste, recherche).
+function send(me, chatId, text, spot) {
     const chat = requireMember(chatId, me);
-    const body = cleanText(text, TEXT_MAX);
+    const point = spot && typeof spot === "object" ? cleanSpot(spot) : null;
+    const body = point ? `📍 ${point.name}` : cleanText(text, TEXT_MAX);
     if (!body) throw new PhoneError("Message vide.");
     const now = Date.now();
     transaction(() => {
-        const id = q.insertMessage.run(chat.id, me.discord_id, body, null, now).lastInsertRowid;
+        const id = q.insertMessage.run(chat.id, me.discord_id, body, null, point ? JSON.stringify(point) : null, now).lastInsertRowid;
         q.touch.run(now, chat.id);
         q.unhide.run(chat.id);
         q.read.run(Number(id), chat.id, me.discord_id);
@@ -301,7 +321,7 @@ function registerMessagesRoutes(app, { auth, handle }) {
         res.json(out(req, createGroup(req.player, req.body?.name, req.body?.numbers)));
     }));
     app.post("/api/messages/:id/send", auth, handle((req, res) => {
-        res.json(out(req, send(req.player, req.params.id, req.body?.text)));
+        res.json(out(req, send(req.player, req.params.id, req.body?.text, req.body?.spot)));
     }));
     app.post("/api/messages/:id/read", auth, handle((req, res) => {
         res.json(out(req, markRead(req.player, req.params.id)));
