@@ -196,11 +196,12 @@ function policeOnDuty() {
     return [vcpd.boss_id, ...company.getEmployees(vcpd.id).map((e) => e.discord_id)].filter((id) => id && presence.isActive(id));
 }
 
-// Alertes en cours, pour un policier seulement
+// Alertes en cours (ventes et braquages), pour un policier seulement
 function alertsFor(discordId, now = Date.now()) {
     if (!isPolice(discordId)) return [];
-    return db.prepare("SELECT * FROM street_alerts WHERE opened_at > ? ORDER BY last_at DESC").all(now - ALERT_MS)
+    const sales = db.prepare("SELECT * FROM street_alerts WHERE opened_at > ? ORDER BY last_at DESC").all(now - ALERT_MS)
         .map((a) => ({ sector: a.sector, sectorName: BY_ID.get(a.sector)?.name || a.sector, count: a.count, at: a.last_at, expiresAt: a.opened_at + ALERT_MS }));
+    return [...require("../heist/heist").alarms(now), ...sales];
 }
 
 /* ---------- Vente ---------- */

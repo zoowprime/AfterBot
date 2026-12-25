@@ -46,6 +46,7 @@ const RECIPES = [
     { id: "cric", group: "Outils de garage", cost: [fe(5), coal(1)] },
     { id: "cle_choc", group: "Outils de garage", cost: [fe(3), cu(2), coal(1)] },
     { id: "pistolet_peinture", group: "Outils de garage", cost: [fe(2), cu(1), coal(1)] },
+    { id: "perceuse", group: "Outils de garage", cost: [fe(4), cu(2), coal(1)] },
     { id: "cle_vierge", group: "Serrurerie", cost: [cu(1), coal(1)] },
     { id: "serrure", group: "Serrurerie", cost: [fe(2), cu(1), coal(1)] }
 ];
@@ -69,7 +70,7 @@ const PACKS = [
 const PRICES = {
     kit_reparation: 280, kit_custom: 600, caisse_garage: 1100,
     caisse_pistolet: 3500, caisse_smg: 4100, caisse_pompe: 4500, caisse_fusil: 6500, caisse_precision: 3700, caisse_munitions: 380, poudre: 55,
-    jeu_cles: 150, tournevis: 60, boulonnerie: 50, cric: 250, cle_choc: 300, pistolet_peinture: 220,
+    jeu_cles: 150, tournevis: 60, boulonnerie: 50, cric: 250, cle_choc: 300, pistolet_peinture: 220, perceuse: 450,
     cle_vierge: 60, serrure: 150,
     carcasse_pistolet: 550, carcasse_smg: 1100, carcasse_pompe: 1400, carcasse_fusil: 1850,
     canon_court: 280, canon_lisse: 550, canon_long: 750, mecanisme_arme: 370, lunette: 850, douilles: 75,

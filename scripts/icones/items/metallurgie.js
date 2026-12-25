@@ -128,6 +128,22 @@ module.exports = {
         { d: P.rect(178, 226, 18, 14), mat: "laiton" }
     ] },
 
+    // Perceuse à coffre : corps orange, mandrin, foret au carbure, batterie
+    perceuse: { parts: [
+        { d: P.poly([[14, 86], [30, 79], [84, 79], [84, 93], [30, 93]]), mat: "inox", spec: 0.7 },
+        ...[36, 50, 64].map((x) => ({ line: [[x, 93], [x + 10, 79]], color: "rgba(20,25,30,0.6)", width: 2.4 })),
+        { d: P.poly([[78, 66], [106, 58], [106, 114], [78, 106]]), mat: "acier_noir", spec: 0.5 },
+        { d: P.rrect(102, 44, 128, 84, 20), mat: couleur("#f0741a", { spec: 0.6 }) },
+        { d: P.rrect(196, 44, 36, 84, 16), mat: "polymere", noShadow: true },
+        ...[60, 74, 88, 102].map((y) => ({ d: P.rrect(204, y, 20, 6, 3), mat: "acier_noir", noShadow: true, noRim: true })),
+        { d: "M140 122 H196 L208 200 H150 Z", mat: couleur("#d85f0e", { spec: 0.4 }) },
+        { d: "M152 134 H186 L196 192 H160 Z", mat: "caoutchouc", noShadow: true },
+        { d: P.rrect(126, 126, 18, 32, 7), mat: "acier_noir" },
+        { d: P.rrect(126, 194, 106, 44, 9), mat: "polymere", spec: 0.3 },
+        { d: P.rect(126, 206, 106, 6), mat: couleur("#f0741a"), noShadow: true, noRim: true },
+        (ctx) => label(ctx, "36V", 160, 86, 22, "#ffffff")
+    ] },
+
     // Kit de custom : mallette violette
     kit_custom: { parts: [
         { stroke: "M92 82 V60 Q92 50 102 50 H154 Q164 50 164 60 V82", color: "#101114", width: 14 }, { stroke: "M92 82 V60 Q92 50 102 50 H154 Q164 50 164 60 V82", color: "#4a4d53", width: 7 },

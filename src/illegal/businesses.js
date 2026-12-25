@@ -28,6 +28,10 @@ function weaponRecipes(weight) {
         place: PLACES.workshop, members: weight === "heavy" ? 2 : 1
     }));
     list.push({ id: "ammo", group: "Munitions", name: "Chargeurs", inputs: parts.AMMO.inputs, outputs: parts.AMMO.outputs, place: PLACES.workshop, members: 1 });
+    // Outils de braquage (src/heist/)
+    list.push(weight === "heavy"
+        ? { id: "boitier_piratage", group: "Outils de braquage", name: "Boîtier de piratage", inputs: [["cuivre_traite", 4], ["mecanisme_arme", 1]], outputs: [["boitier_piratage", 1]], place: PLACES.workshop, members: 1 }
+        : { id: "crochet", group: "Outils de braquage", name: "Crochets de serrure", inputs: [["fer_traite", 1]], outputs: [["crochet", 3]], place: PLACES.workshop, members: 1 });
     return list;
 }
 

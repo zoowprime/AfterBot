@@ -37,7 +37,14 @@ const SETTINGS = {
     // Commandes des factions (src/illegal/supply.js)
     supply_delay: { label: "Délai d'import des pièces et matières (minutes)", value: 30, min: 0, max: 7 * 24 * 60 },
     supply_max_units: { label: "Unités maximum par commande de faction", value: 200, min: 1, max: 10000 },
-    supply_max_open: { label: "Commandes en cours maximum par faction", value: 3, min: 1, max: 50 }
+    supply_max_open: { label: "Commandes en cours maximum par faction", value: 3, min: 1, max: 50 },
+    // Braquages (src/heist/heist.js)
+    heist_money: { label: "Butin des braquages (% du montant de base)", value: 100, min: 1, max: 1000 },
+    heist_police_min: { label: "Policiers en jeu minimum pour braquer une banque ou une bijouterie", value: 0, min: 0, max: 20 },
+    heist_wait_player: { label: "Délai entre deux braquages d'un même joueur (minutes)", value: 30, min: 0, max: 7 * 24 * 60 },
+    heist_wait_shop: { label: "Fermeture d'une épicerie après un braquage (minutes)", value: 60, min: 0, max: 7 * 24 * 60 },
+    heist_wait_jewelry: { label: "Fermeture d'une bijouterie après un braquage (minutes)", value: 180, min: 0, max: 7 * 24 * 60 },
+    heist_wait_bank: { label: "Fermeture d'une banque après un braquage (minutes)", value: 360, min: 0, max: 7 * 24 * 60 }
 };
 
 db.exec(`
@@ -485,7 +492,8 @@ const LOG_LABELS = {
     supply_request: "Commande de faction", supply_quote: "Devis du gérant", supply_refuse: "Commande refusée", supply_cancel: "Commande annulée",
     supply_pay: "Commande payée", supply_ship: "Import lancé", supply_collect: "Commande récupérée",
     wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés",
-    street_prices: "Prix de rue modifiés", street_event: "Événement dans un secteur", street_event_end: "Fin d'événement"
+    street_prices: "Prix de rue modifiés", street_event: "Événement dans un secteur", street_event_end: "Fin d'événement",
+    heist_start: "Braquage lancé", heist_pawn: "Bijoux revendus", heist_stop: "Braquage arrêté par le staff", heist_reopen: "Lieu de braquage rouvert"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {
