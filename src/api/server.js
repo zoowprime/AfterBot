@@ -53,6 +53,7 @@ const trade = require("../trade/trade");
 const { registerPanelVehicleRoutes } = require("./panelVehicleRoutes");
 const { registerPanelGarageRoutes } = require("./panelGarageRoutes");
 const { registerPanelRealestateRoutes } = require("./panelRealestateRoutes");
+const { registerPanelMapRoutes } = require("./panelMapRoutes");
 const realestate = require("../realestate/realestate");
 const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
@@ -753,6 +754,7 @@ function createApiServer(client) {
     registerPanelGarageRoutes(app, { panelAuth });
     registerPanelRealestateRoutes(app, { panelAuth, client });
     registerPanelSessionRoutes(app, { panelAuth, client });
+    registerPanelMapRoutes(app, { panelAuth, client, directory });
 
     app.get("/api/health", (req, res) => res.json({ ok: true }));
     app.use("/api", (req, res) => res.status(404).json({ error: "Adresse inconnue." }));

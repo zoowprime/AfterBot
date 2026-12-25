@@ -20,12 +20,14 @@ const gradeRank = (grade) => GRADES.indexOf(grade);
 //   players   : fiche joueur (personnage, téléphone, argent, inventaire), historique
 //   inventory : inventaire staff (donner, retirer, vider, reset du personnage)
 //   phone     : reset du téléphone
+//   map       : icônes de la carte de Leonida
 //   bank      : banque (comptes Buckme, épargne, dépôts/retraits, Buckme Pro)
 //   ban       : bannir / débannir du panel
 const PERMISSIONS = {
     players: "moderateur",
     inventory: "moderateur",
     phone: "moderateur",
+    map: "moderateur",
     bank: "respStaff",
     // Créer une entreprise RP (même règles que /entreprise creer)
     company: "respStaff",
