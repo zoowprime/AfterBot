@@ -15,12 +15,13 @@
 const presence = require("../session/presence");
 
 const OPEN = [
-    // Panel : profil, pointage, création du personnage, Memoji, icônes, onglet Staff
+    // Panel : profil, pointage, création du personnage, Memoji, icônes, carte de Leonida, onglet Staff
     "/api/panel/me",
     "/api/panel/session",
     "/api/panel/character",
     "/api/panel/memoji",
     "/api/panel/icons",
+    "/api/panel/map",
     "/api/panel/staff",
     // Téléphone : profil et temps réel (pour se déverrouiller tout seul au pointage)
     "/api/me",
