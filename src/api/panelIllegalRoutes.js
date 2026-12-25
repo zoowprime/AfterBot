@@ -4,7 +4,7 @@
 // Fermé hors session comme tout le RP (rpGate). Les règles sont dans src/illegal/illegal.js.
 //   GET  /api/panel/illegal                           ce que je vois : gérant ? tablettes, offres reçues, boutique du gérant
 //   GET  /api/panel/illegal/people?q=                 joueurs (personnage) à qui vendre une tablette — gérant
-//   POST /api/panel/illegal/orders                    { quantity }            commander des tablettes à l'étranger — gérant
+//   POST /api/panel/illegal/orders                    { quantity, itemId }    commander à l'étranger (sans itemId : des tablettes) — gérant
 //   POST /api/panel/illegal/orders/:id/collect        { to: inventory|company } récupérer une livraison arrivée
 //   POST /api/panel/illegal/offers                    { buyerId, price }      proposer une tablette à un joueur — gérant
 //   POST /api/panel/illegal/offers/:id/:op            accept | decline (acheteur) · cancel (vendeur)
@@ -72,22 +72,23 @@ function registerPanelIllegalRoutes(app, { panelAuth, client }) {
     }));
 
     app.post("/api/panel/illegal/orders", panelAuth, handle(async (req, res) => {
-        const order = illegal.orderTablets({ managerId: req.discordId, quantity: req.body?.quantity });
-        logIt({ title: "🕶️ Illégal : commande de tablettes", memberId: req.discordId, fields: [
+        const { itemId, quantity } = req.body || {};
+        const order = itemId ? illegal.orderGoods({ managerId: req.discordId, itemId, quantity }) : illegal.orderTablets({ managerId: req.discordId, quantity });
+        logIt({ title: "🕶️ Illégal : commande à l'étranger", memberId: req.discordId, fields: [
             { name: "Commande", value: `${order.quantity} × ${order.item}`, inline: true },
             { name: "Payé en liquide", value: dollars(order.total), inline: true },
             { name: "Arrivée", value: `<t:${Math.floor(order.eta / 1000)}:R>`, inline: true }
         ] });
-        res.json({ ok: true, message: `Commande passée : ${order.quantity} tablette(s), livraison ${order.eta > Date.now() ? "en route" : "arrivée"}.`, order, ...full(req.discordId) });
+        res.json({ ok: true, message: `Commande passée : ${order.quantity} × ${order.item}, livraison ${order.eta > Date.now() ? "en route" : "arrivée"}.`, order, ...full(req.discordId) });
     }));
 
     app.post("/api/panel/illegal/orders/:id/collect", panelAuth, handle(async (req, res) => {
         const out = illegal.collect({ managerId: req.discordId, orderId: req.params.id, to: req.body?.to === "company" ? "company" : "inventory" });
         logIt({ title: "🕶️ Illégal : livraison récupérée", memberId: req.discordId, fields: [
-            { name: "Tablettes", value: String(out.quantity), inline: true },
+            { name: "Livraison", value: `${out.quantity} × ${out.item}`, inline: true },
             { name: "Rangées dans", value: out.place, inline: true }
         ] });
-        res.json({ ok: true, message: `${out.quantity} tablette(s) rangée(s) dans : ${out.place}.`, ...full(req.discordId) });
+        res.json({ ok: true, message: `${out.quantity} × ${out.item} : rangé dans ${out.place}.`, ...full(req.discordId) });
     }));
 
     app.post("/api/panel/illegal/offers", panelAuth, handle(async (req, res) => {

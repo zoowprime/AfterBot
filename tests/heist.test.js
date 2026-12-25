@@ -75,7 +75,7 @@ test("lieux et règles : identifiants uniques, objets connus, butin prévu parto
     for (const p of PLACES) assert.ok(TYPES[p.type] && SPOTS[p.type] && p.rich > 0 && p.area, p.id);
     for (const [type, t] of Object.entries(TYPES)) {
         for (const kind of Object.keys(t.content)) {
-            if (kind !== "door") assert.ok(KINDS[kind].loot?.[type] || KINDS[kind].jewels, `${type} ${kind}`);
+            if (!["door", "entry", "panel"].includes(kind)) assert.ok(KINDS[kind].loot?.[type] || KINDS[kind].jewels, `${type} ${kind}`);
             for (const m of KINDS[kind].methods) for (const id of m.tools) assert.ok(getItem(id), id);
         }
     }
@@ -87,7 +87,7 @@ test("départ : pistolet obligatoire, un seul braquage, lieu fermé ensuite", ()
     assert.throws(() => go(id, "shop"), /pistolet/);
     give(id, "klose_k17");
     const h = go(id, "shop");
-    assert.throws(() => go(id, "shop"), /déjà sur un braquage/);
+    assert.throws(() => go(id, "shop"), /déjà sur un coup/);
     const other = robber();
     assert.throws(() => heist.start({ discordId: other, place: h.place }), /en cours ici/);
     heist.leave({ discordId: id, heistId: h.id });

@@ -26,6 +26,9 @@ const TABLET = "tablette_illegale";
 const OFFER_MINUTES = 15;
 const MAX_PRICE = 1_000_000;   // $
 
+// Ce que le gérant importe en plus des tablettes, puis revend en RP. Prix : réglages import_<objet>
+const IMPORTS = ["contact_cambriolage", "contact_vehicules", "pied_de_biche", "crochet", "boitier_piratage"];
+
 class IllegalError extends Error {}
 
 // Réglages modifiables par le staff (valeurs par défaut)
@@ -44,7 +47,21 @@ const SETTINGS = {
     heist_wait_player: { label: "Délai entre deux braquages d'un même joueur (minutes)", value: 30, min: 0, max: 7 * 24 * 60 },
     heist_wait_shop: { label: "Fermeture d'une épicerie après un braquage (minutes)", value: 60, min: 0, max: 7 * 24 * 60 },
     heist_wait_jewelry: { label: "Fermeture d'une bijouterie après un braquage (minutes)", value: 180, min: 0, max: 7 * 24 * 60 },
-    heist_wait_bank: { label: "Fermeture d'une banque après un braquage (minutes)", value: 360, min: 0, max: 7 * 24 * 60 }
+    heist_wait_bank: { label: "Fermeture d'une banque après un braquage (minutes)", value: 360, min: 0, max: 7 * 24 * 60 },
+    // Contacts (src/heist/contacts.js)
+    tip_home: { label: "Cambriolage : prix d'une adresse chez Tito ($)", value: 500, min: 0, max: 1_000_000 },
+    tip_car_mid: { label: "Vol de véhicule moyen : prix de l'info chez Marla ($)", value: 400, min: 0, max: 1_000_000 },
+    tip_car_lux: { label: "Vol de véhicule de luxe : prix de l'info chez Marla ($)", value: 2000, min: 0, max: 1_000_000 },
+    tip_minutes: { label: "Validité d'une info (minutes)", value: 30, min: 5, max: 24 * 60 },
+    burglary_wait_player: { label: "Délai entre deux cambriolages d'un même joueur (minutes)", value: 20, min: 0, max: 7 * 24 * 60 },
+    car_wait_player: { label: "Délai entre deux vols de véhicule d'un même joueur (minutes)", value: 20, min: 0, max: 7 * 24 * 60 },
+    heist_wait_home: { label: "Logement cambriolé : délai avant d'être redonné (minutes)", value: 360, min: 0, max: 7 * 24 * 60 },
+    // Import du gérant (IMPORTS)
+    import_contact_cambriolage: { label: "Import : numéro de Tito ($)", value: 2500, min: 0, max: 1_000_000 },
+    import_contact_vehicules: { label: "Import : numéro de Marla ($)", value: 4000, min: 0, max: 1_000_000 },
+    import_pied_de_biche: { label: "Import : pied-de-biche ($)", value: 250, min: 0, max: 1_000_000 },
+    import_crochet: { label: "Import : crochet de serrure ($)", value: 80, min: 0, max: 1_000_000 },
+    import_boitier_piratage: { label: "Import : boîtier de piratage ($)", value: 900, min: 0, max: 1_000_000 }
 };
 
 db.exec(`
@@ -182,7 +199,7 @@ function capacity(discordId) {
         storage = Math.max(0, Math.floor((s.maxWeight - s.weight) / item.weight));
         companyName = m.company.name;
     }
-    const pending = db.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM illegal_orders WHERE manager_id = ? AND status = 'pending'").get(String(discordId)).n;
+    const pending = db.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM illegal_orders WHERE manager_id = ? AND item_id = ? AND status = 'pending'").get(String(discordId), TABLET).n;
     return { inventory, storage, companyName, pending, free: Math.max(0, inventory + storage - pending) };
 }
 
@@ -211,8 +228,8 @@ function orders(managerId, limit = 20) {
 }
 
 function orderedLastDay(managerId) {
-    return db.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM illegal_orders WHERE manager_id = ? AND ordered_at > ?")
-        .get(String(managerId), Date.now() - 24 * 3600_000).n;
+    return db.prepare("SELECT COALESCE(SUM(quantity), 0) AS n FROM illegal_orders WHERE manager_id = ? AND item_id = ? AND ordered_at > ?")
+        .get(String(managerId), TABLET, Date.now() - 24 * 3600_000).n;
 }
 
 /* ---------- Mode test (staff) ----------
@@ -336,6 +353,30 @@ function orderTablets({ managerId, quantity }) {
 }
 
 // Récupérer une livraison arrivée : dans l'inventaire ou dans le stockage de l'entreprise
+// Contacts et outils : même circuit que les tablettes (liquide, délai, livraison à récupérer)
+function orderGoods({ managerId, itemId, quantity }) {
+    requireManager(managerId);
+    if (!IMPORTS.includes(itemId)) throw new IllegalError("Cet objet ne s'importe pas.");
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty < 1) throw new IllegalError("Quantité invalide.");
+    if (qty > getSetting("max_per_order")) throw new IllegalError(`${getSetting("max_per_order")} unités maximum par commande.`);
+    return transaction(() => {
+        const price = getSetting(`import_${itemId}`);
+        const total = price * qty;
+        const cash = inv.countOf(managerId, "argent");
+        if (cash < total) throw new IllegalError(`Il faut ${dollars(total)} en liquide sur toi (tu as ${dollars(cash)}).`);
+        if (total > 0) {
+            inv.removeByItem(managerId, "argent", total);
+            inv.logHistory(managerId, "illegal_order", "argent", total);
+        }
+        const now = Date.now();
+        const id = Number(db.prepare("INSERT INTO illegal_orders (manager_id, item_id, quantity, unit_price, ordered_at, eta) VALUES (?, ?, ?, ?, ?, ?)")
+            .run(String(managerId), itemId, qty, price, now, now + getSetting("tablet_delay") * 60_000).lastInsertRowid);
+        log("order", { actorId: managerId, itemId, quantity: qty, amount: total });
+        return orderOut(db.prepare("SELECT * FROM illegal_orders WHERE id = ?").get(id), now);
+    });
+}
+
 function collect({ managerId, orderId, to = "inventory" }) {
     return transaction(() => {
         const row = db.prepare("SELECT * FROM illegal_orders WHERE id = ? AND manager_id = ?").get(Number(orderId), String(managerId));
@@ -354,7 +395,7 @@ function collect({ managerId, orderId, to = "inventory" }) {
                 inv.addRaw(managerId, row.item_id, row.quantity);
                 inv.logHistory(managerId, "illegal_collect", row.item_id, row.quantity);
                 // Commande de test (gratuite) : ces tablettes repartiront à la sortie du mode test
-                if (row.unit_price === 0 && isTest(managerId)) addTestTablets(managerId, row.quantity);
+                if (row.item_id === TABLET && row.unit_price === 0 && isTest(managerId)) addTestTablets(managerId, row.quantity);
             }
         } catch (error) {
             if (error instanceof inv.InventoryError || error instanceof company.CompanyError) throw new IllegalError(error.message);
@@ -362,7 +403,7 @@ function collect({ managerId, orderId, to = "inventory" }) {
         }
         db.prepare("UPDATE illegal_orders SET status = 'collected', collected_at = ?, collected_to = ? WHERE id = ?").run(Date.now(), place, row.id);
         log("collect", { actorId: managerId, itemId: row.item_id, quantity: row.quantity, note: place });
-        return { quantity: row.quantity, place };
+        return { quantity: row.quantity, item: getItem(row.item_id)?.name || row.item_id, place };
     });
 }
 
@@ -493,7 +534,8 @@ const LOG_LABELS = {
     supply_pay: "Commande payée", supply_ship: "Import lancé", supply_collect: "Commande récupérée",
     wallet_in: "Caisse : dépôt", wallet_out: "Caisse : retrait", prices: "Prix d'import modifiés",
     street_prices: "Prix de rue modifiés", street_event: "Événement dans un secteur", street_event_end: "Fin d'événement",
-    heist_start: "Braquage lancé", heist_pawn: "Bijoux revendus", heist_stop: "Braquage arrêté par le staff", heist_reopen: "Lieu de braquage rouvert"
+    heist_start: "Braquage lancé", heist_pawn: "Bijoux revendus", heist_stop: "Braquage arrêté par le staff", heist_reopen: "Lieu de braquage rouvert",
+    burglary_start: "Cambriolage lancé", contact_pay: "Contact payé", car_start: "Vol de véhicule lancé", car_sold: "Véhicule volé livré", car_stop: "Vol de véhicule arrêté par le staff"
 };
 
 function journal({ limit = 80, targetId = null } = {}) {
@@ -534,7 +576,8 @@ function overview(discordId) {
             maxPerOrder: getSetting("max_per_order"),
             maxPerDay: getSetting("max_per_day"),
             orderedToday: orderedLastDay(discordId),
-            capacity: capacity(discordId)
+            capacity: capacity(discordId),
+            goods: IMPORTS.map((id) => ({ itemId: id, name: getItem(id).name, price: getSetting(`import_${id}`) }))
         };
         out.orders = orders(discordId);
         out.sent = offersSent(discordId);
@@ -562,6 +605,8 @@ module.exports = {
     capacity,
     orders,
     orderTablets,
+    orderGoods,
+    IMPORTS,
     collect,
     offersReceived,
     offersSent,

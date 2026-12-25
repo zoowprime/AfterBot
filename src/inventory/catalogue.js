@@ -223,6 +223,7 @@ const ITEMS = [
 
     // Braquages (src/heist/)
     { id: "perceuse", category: "outils", name: "Perceuse", emoji: "🛠️", weight: 2500, stackable: false, description: "Perce les serrures les plus solides. La mèche finit par casser." },
+    { id: "pied_de_biche", category: "outils", name: "Pied-de-biche", emoji: "🪝", weight: 1500, stackable: false, description: "Ouvre une porte en quelques secondes. Tout le quartier l'entend." },
 
     // ---- Cuisine des fast-foods (src/fastfood/) : ce qui est cuit ou préparé avant l'assemblage ----
     { id: "steak_grille", category: "cuisine", name: "Steak grillé", emoji: "🥩", weight: 150, stackable: true },
@@ -333,6 +334,10 @@ const ITEMS = [
     { id: "sirop_violet", category: "illegal", name: "Sirop violet", emoji: "🍇", weight: 250, stackable: true },
     // Braquages (src/heist/)
     { id: "boitier_piratage", category: "illegal", name: "Boîtier de piratage", emoji: "📟", weight: 400, stackable: true, description: "Trompe une serrure électronique. Il grille après usage." },
+    // Contacts (src/heist/contacts.js) : les avoir sur soi permet de leur écrire dans le panel
+    { id: "contact_cambriolage", category: "illegal", name: "Numéro de Tito", emoji: "📇", weight: 10, stackable: true, description: "Tito connaît les maisons vides de Vice City. Écris-lui depuis Actions, Contacts." },
+    { id: "contact_vehicules", category: "illegal", name: "Numéro de Marla", emoji: "📇", weight: 10, stackable: true, description: "Marla achète des véhicules sans poser de questions. Écris-lui depuis Actions, Contacts." },
+    { id: "electronique_volee", category: "illegal", name: "Électronique volée", emoji: "🎮", weight: 400, stackable: true, description: "Consoles, tablettes, enceintes. Se revend chez un prêteur sur gages, depuis Actions, Braquage." },
     { id: "bijoux", category: "illegal", name: "Bijoux volés", emoji: "💎", weight: 60, stackable: true, description: "Se revendent chez un prêteur sur gages, depuis Actions, Braquage." }
 ];
 

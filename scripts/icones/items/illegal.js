@@ -55,6 +55,22 @@ function wrinkles(seed) {
 const smallBag1 = zipBag(46, 84, 84, 104, { zip: "#2f6fd6" });
 const smallBag2 = zipBag(124, 70, 84, 104, { zip: "#2f6fd6" });
 
+// Bout de papier froissé avec un nom et un numéro : contacts achetés en RP
+const contact = (name, number, color, mark) => ({ parts: [
+    { d: P.poly([[42, 58], [206, 40], [218, 196], [152, 214], [54, 210]]), mat: couleur(color, { spec: 0.15 }) },
+    { d: P.poly([[152, 214], [160, 176], [218, 196]]), mat: couleur("#d9cfb8", { spec: 0.1 }) },
+    ...[92, 126, 160].map((y) => ({ line: [[56, y + 6], [204, y - 8]], color: "rgba(60,70,110,0.28)", width: 1.6 })),
+    ...mark,
+    (ctx) => {
+        ctx.save();
+        ctx.translate(130, 128);
+        ctx.rotate(-0.09);
+        label(ctx, name, 0, -30, 44, "#2b2440");
+        label(ctx, number, 0, 18, 27, "#2b2440");
+        ctx.restore();
+    }
+] });
+
 module.exports = {
     // Pochon de weed : sachet zip rempli de têtes, avec la feuille imprimée
     pochon_weed: {
@@ -291,5 +307,17 @@ module.exports = {
             { d: P.poly([[106, 44], [150, 44], [162, 58], [94, 58]]), mat: couleur("#eefaff", { spec: 1 }), noShadow: true, noRim: true },
             { line: [[116, 58], [128, 86]], color: "rgba(60,130,170,0.6)", width: 1.6 }, { line: [[140, 58], [128, 86]], color: "rgba(60,130,170,0.6)", width: 1.6 }
         ]
-    }
+    },
+    contact_cambriolage: contact("TITO", "555-0148", "#f6e27a", [{ stroke: "M94 184 L122 164 L150 180 M102 182 V200 H142 V178", color: "#b3243c", width: 5 }]),
+    contact_vehicules: contact("MARLA", "555-0193", "#f7b6d6", [{ stroke: "M84 190 Q88 176 104 174 L116 162 H142 L154 172 Q168 174 168 186 Z", color: "#5b2bb0", width: 5 }]),
+    // Console, tablette et manette
+    electronique_volee: { parts: [
+        { d: P.rrect(34, 62, 148, 112, 12), mat: "acier_noir", spec: 0.6 },
+        { d: P.rrect(43, 71, 130, 94, 6), mat: couleur("#3a2a86", { spec: 0.9 }), noShadow: true },
+        { d: P.poly([[43, 130], [90, 100], [128, 126], [173, 92], [173, 165], [43, 165]]), mat: couleur("#e0489f", { spec: 0.7 }), noShadow: true, noRim: true },
+        { d: P.circle(140, 92, 12), mat: couleur("#ffd27a"), noShadow: true, noRim: true },
+        { d: "M98 146 Q112 130 138 138 H176 Q204 130 216 146 Q232 178 226 206 Q214 224 198 204 L186 190 H128 L116 204 Q98 224 88 206 Q82 176 98 146 Z", mat: couleur("#e9ebf0", { spec: 0.7 }) },
+        { d: P.rrect(108, 162, 26, 8, 3), mat: "polymere", noShadow: true }, { d: P.rrect(117, 153, 8, 26, 3), mat: "polymere", noShadow: true },
+        ...[[194, 152, "#35c6b0"], [206, 165, "#e0489f"], [182, 165, "#5a7dff"], [194, 178, "#ffb02e"]].map(([x, y, c]) => ({ d: P.circle(x, y, 6), mat: couleur(c), noShadow: true }))
+    ] }
 };
