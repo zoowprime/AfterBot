@@ -129,6 +129,14 @@ module.exports = {
     ] },
 
     // Perceuse à coffre : corps orange, mandrin, foret au carbure, batterie
+    pied_de_biche: { parts: [
+        { stroke: "M58 214 L184 74 Q204 48 180 36 Q160 28 146 46", color: "#6d1119", width: 24 },
+        { stroke: "M58 214 L184 74 Q204 48 180 36 Q160 28 146 46", color: "#c4252b", width: 18 },
+        { stroke: "M64 202 L180 72", color: "rgba(255,190,190,0.55)", width: 4 },
+        { d: P.poly([[158, 30], [172, 42], [140, 74], [124, 78], [128, 60]]), mat: "inox", spec: 0.8 },
+        { line: [[134, 72], [148, 52]], color: "rgba(20,20,26,0.8)", width: 4 },
+        { d: P.poly([[50, 200], [72, 218], [40, 238], [26, 228]]), mat: "inox", spec: 0.8 }
+    ] },
     perceuse: { parts: [
         { d: P.poly([[14, 86], [30, 79], [84, 79], [84, 93], [30, 93]]), mat: "inox", spec: 0.7 },
         ...[36, 50, 64].map((x) => ({ line: [[x, 93], [x + 10, 79]], color: "rgba(20,25,30,0.6)", width: 2.4 })),

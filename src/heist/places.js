@@ -77,4 +77,10 @@ const PAWNS = [
 const PLACE = new Map(PLACES.map((p) => [p.id, p]));
 const PAWN = new Map(PAWNS.map((p) => [p.id, p]));
 
-module.exports = { PLACES, PAWNS, placeOf: (id) => PLACE.get(String(id || "")) || null, pawnOf: (id) => PAWN.get(String(id || "")) || null };
+// Logements à cambrioler, donnés par un contact (contacts.js). Ils ne sont pas dans PLACES :
+// personne ne les choisit. Repérés un par un sur la vue aérienne de la carte (targets.json, coordonnées de la carte).
+const RICH = { home: 1, villa: 1.1 };
+const HOMES = require("./targets.json").homes.map((h) => ({ ...h, key: h.id, id: `home:${h.id}`, rich: RICH[h.type], home: true }));
+for (const h of HOMES) PLACE.set(h.id, h);
+
+module.exports = { PLACES, PAWNS, HOMES, placeOf: (id) => PLACE.get(String(id || "")) || null, pawnOf: (id) => PAWN.get(String(id || "")) || null };
