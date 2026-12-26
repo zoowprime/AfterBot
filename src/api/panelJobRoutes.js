@@ -33,6 +33,7 @@ const vitrine = require("../vitrine/vitrine");
 const realestate = require("../realestate/realestate");
 const deals = require("../realestate/deals");
 const taxi = require("../taxi/taxi");
+const police = require("../police/police");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm, sendLog } = require("./panelLog");
 
@@ -100,6 +101,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             openChangedAt: c.open_changed_at || 0,
             staff: employees.length + 1,
             role,
+            rank: role ? police.agentOf(viewerId)?.label || "" : "",
             catalogue: sales.sellsToPlayers(c.sector) || realestate.isAgency(c)      // « Voir le catalogue » pour les joueurs
         };
         if (!role) {
@@ -136,7 +138,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const m = company.membershipOf(req.discordId);
         const access = bankAccess(req);
         return {
-            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "" } : null,
+            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: police.agentOf(req.discordId)?.label || "" } : null,
             // Agent du gouvernement à la Santé (licences médicales)
             health: licences.isOfficial(req.discordId),
             bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers) } : null
