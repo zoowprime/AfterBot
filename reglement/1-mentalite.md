@@ -60,7 +60,7 @@ Certaines valeurs doivent accompagner chacune de vos interactions et de vos scè
 Une arme n'est pas un accessoire destiné à intimider gratuitement ou à donner de l'importance à votre personnage. Son utilisation doit être cohérente avec la situation et ses conséquences doivent être assumées.
 ***
 !! La police doit inspirer la crainte.
-Le VCPD représente une véritable autorité dans l'univers de Vice City. Une interpellation, une arrestation ou une condamnation doivent être considérées comme des événements sérieux. La prison n'est pas une simple formalité ni une sanction HRP temporaire.
+Le VDPD représente une véritable autorité dans l'univers de Vice City. Une interpellation, une arrestation ou une condamnation doivent être considérées comme des événements sérieux. La prison n'est pas une simple formalité ni une sanction HRP temporaire.
 ***
 !! Les prises d'otages sont des actions graves.
 Elles doivent être justifiées par une véritable intention Roleplay. Ce ne sont pas des outils à utiliser systématiquement pour obtenir un avantage ou contraindre les autres joueurs.

@@ -2,13 +2,13 @@
 // PANEL — ONGLET ACTIONS
 // -----------------------------------------
 //   GET  /api/panel/actions                    ce que j'ai le droit de voir (mon entreprise, ma faction)
-//   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc + alertes du VCPD (attend un changement, 25 s max)
+//   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc + alertes du VDPD (attend un changement, 25 s max)
 //   GET  /api/panel/rp/people                  joueurs en jeu qu'on peut mentionner
 //   POST /api/panel/rp/messages                { kind: me|do, text, targetId? }
 //   POST /api/panel/frisk                      { targetId }  demander à fouiller un joueur
 //   GET  /api/panel/frisk/:id                  son inventaire (s'il a accepté)
 //   POST /api/panel/frisk/:id/:op              accept | decline (cible) · close (les deux)
-//                                              take { from: pockets|bag, slotId, quantity } | look { slotId } (celui qui fouille)
+//                                              take { from: pockets|bag, slotId, quantity, seize? } (seize : au dépôt des saisies du VDPD) | look { slotId } (celui qui fouille)
 //   GET  /api/panel/theatre/:id?after=&step=&from=   suivre une opération en direct (attend un changement)
 //   POST /api/panel/theatre/:id/:op            accept | decline (aussi pour arrêter de regarder)
 // Le côté chirurgien (inviter, envoyer ses gestes) est dans panelHospitalRoutes.js.
@@ -24,6 +24,11 @@ const theatre = require("../actions/theatre");
 const frisk = require("../actions/frisk");
 const bus = require("../actions/panelBus");
 const street = require("../illegal/street");
+const police = require("../police/police");
+const dispatch = require("../police/dispatch");
+const custody = require("../police/custody");
+const trace = require("../police/trace");
+const evidence = require("../police/evidence");
 const inv = require("../inventory/inventory");
 const { categoryOf } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
@@ -71,7 +76,9 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
         if (res.destroyed) return;
         const invites = theatre.invitesOf(id);
         const current = frisk.stateOf(id);
-        res.json({ cursor: cursorOf(id), now: Date.now(), me: id, lifeMs: roleplay.LIFE_MS, messages: roleplay.active(), invites, frisk: current, alerts: street.alertsFor(id) });
+        res.json({ cursor: cursorOf(id), now: Date.now(), me: id, lifeMs: roleplay.LIFE_MS, messages: roleplay.active(), invites, frisk: current, alerts: street.alertsFor(id),
+            // VDPD : cercles de la carte (null si je ne suis pas de la police), menottes et cellule, traçage de mon téléphone
+            dispatch: police.isPolice(id) ? dispatch.listFor(id) : null, custody: custody.stateOf(id), traced: trace.targeting(id) });
     }));
 
     app.get("/api/panel/rp/people", panelAuth, handle(async (req, res) => {
@@ -92,6 +99,7 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
             id: v.frisk.id, name: v.frisk.targetName, expiresAt: v.frisk.expiresAt, now: Date.now(),
             pockets: v.slots.map(itemOut),
             worn: v.worn.map((w) => ({ itemId: w.item_id, name: w.item.name, icon: iconOf(w.item_id) })),
+            canSeize: police.isPolice(discordId),
             bag: v.bag ? { name: v.bag.item.name, items: v.bag.slots.map(itemOut) } : null
         };
     }
@@ -124,6 +132,8 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
         }
         if (op !== "take") return res.status(404).json({ error: "Adresse inconnue." });
         const out = frisk.take({ ...args, from: b.from, slotId: b.slotId, quantity: b.quantity });
+        const seized = b.seize && police.isPolice(req.discordId)
+            ? evidence.depositSeized({ actorId: req.discordId, itemId: out.itemId, quantity: out.quantity, suspectId: out.frisk.target }) : null;
         const what = out.item.cash ? formatMoney(out.quantity * 100) : `${inv.formatCount(out.quantity)} × ${out.item.name}`;
         sendLog(client, {
             title: "🖐️ Objet pris pendant une fouille", memberId: req.discordId,
@@ -132,7 +142,7 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
                 { name: "🎯 Pris à", value: `<@${out.frisk.target}> (${out.frisk.targetName})`, inline: true }
             ]
         }).catch(() => false);
-        res.json({ ok: true, message: `Tu prends ${what}.`, frisk: friskOut(req.discordId, req.params.id) });
+        res.json({ ok: true, message: seized ? `${what} : au dépôt des saisies.` : `Tu prends ${what}.`, frisk: friskOut(req.discordId, req.params.id) });
     }));
 
     /* ---------- Opération en direct (spectateur) ---------- */

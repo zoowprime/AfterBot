@@ -11,7 +11,7 @@
 //   pass    score en dessous duquel ça rate (0 : réussit toujours)
 //   noise   cambriolage : temps en ms que ce geste enlève avant l'appel des voisins
 //   game    mini-jeu du panel (AfterPhone src/panel/heist/HeistGame.jsx)
-// Cambriolage (home, villa) : pas d'alarme fixe. quiet = temps avant que les voisins appellent le VCPD ;
+// Cambriolage (home, villa) : pas d'alarme fixe. quiet = temps avant que les voisins appellent le VDPD ;
 //   chaque geste bruyant le raccourcit. Tout est derrière la porte d'entrée.
 //   Villa : l'alarme de la maison sonne SIREN_MS après l'entrée, sauf si on la coupe (« panel »).
 // Montants en $, pour un lieu de richesse 1. Le staff les règle en % (heist_money).

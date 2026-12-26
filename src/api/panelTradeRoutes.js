@@ -28,7 +28,12 @@ const workshop = require("../trade/workshop");
 const vitrine = require("../vitrine/vitrine");
 const taxi = require("../taxi/taxi");
 const ui = require("../utils/embeds").themed("commerce");
+const police = require("../police/police");
+const dispatch = require("../police/dispatch");
 const { sendDm } = require("./panelLog");
+
+// Pastilles de la tablette du VDPD : alertes à valider
+const policeSummary = (a) => (a.company.sector === police.SECTOR ? { alerts: dispatch.waiting() } : null);
 
 function registerPanelTradeRoutes(app, { panelAuth, client }) {
     const handle = (fn) => async (req, res) => {
@@ -46,7 +51,7 @@ function registerPanelTradeRoutes(app, { panelAuth, client }) {
     const unknown = (res) => res.status(404).json({ error: "Action inconnue." });
     const view = (who) => {
         const a = trade.requireWorker(who.actorId, who.companyId);
-        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id), taxi: taxi.summary(a) };
+        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id), taxi: taxi.summary(a), police: policeSummary(a) };
     };
     const dm = (id, title, text) => (id ? sendDm(client, id, { embeds: [ui.info(title, text)] }).catch(() => false) : false);
 

@@ -85,13 +85,13 @@ Afin de préserver la cohérence des interactions et de l'environnement urbain d
 
 !! Il est interdit de se promener librement en ville avec une arme longue sur le dos.
 - Les armes longues doivent impérativement être transportées dans le coffre de votre véhicule ou conservées dans un lieu de stockage adapté.
-- Le non-respect de cette règle pourra entraîner une intervention du VCPD et une arrestation conformément au cadre du Roleplay.
+- Le non-respect de cette règle pourra entraîner une intervention du VDPD et une arrestation conformément au cadre du Roleplay.
 ***
 ### Gestion de l'inventaire
 !! Il est strictement interdit de conserver une arme longue dans son inventaire personnel.
 - Les armes longues doivent être stockées dans l'inventaire de votre véhicule, dans une planque ou dans tout autre espace de stockage autorisé.
 - Lors d'un contrôle policier, si une arme longue est présente dans votre inventaire personnel, elle sera considérée comme portée sur votre dos.
-- Le VCPD sera donc en droit de la constater, de la saisir et de procéder aux suites nécessaires dans le cadre du Roleplay.
+- Le VDPD sera donc en droit de la constater, de la saisir et de procéder aux suites nécessaires dans le cadre du Roleplay.
 
 ---
 fond: 3
@@ -203,7 +203,7 @@ Cependant, nous souhaitons nous éloigner d'une certaine méta du Roleplay fran�
 
 Les conséquences judiciaires et financières d'une prise d'otage sont particulièrement importantes. En cas d'interpellation, les amendes encourues peuvent avoir des répercussions considérables sur votre situation économique.
 
-!! Certaines situations peuvent également entraîner des conséquences irréversibles, allant jusqu'à une Mort RP, notamment lorsqu'un agent du VCPD est pris en otage.
+!! Certaines situations peuvent également entraîner des conséquences irréversibles, allant jusqu'à une Mort RP, notamment lorsqu'un agent du VDPD est pris en otage.
 
 Privilégiez les négociations, les pressions, les arrangements et les autres possibilités offertes par le Roleplay. Une prise d'otage est un acte grave qui ne doit jamais être banalisé.
 

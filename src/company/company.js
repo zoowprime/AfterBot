@@ -222,6 +222,9 @@ function resetCharacter({ discordId, staffId, reason = "" }) {
         require("../illegal/factions").removeCharacterRaw(discordId, staffId);
         // Ses biens vont au gouvernement, ses locations s'arrêtent
         require("../realestate/realestate").removeCharacterRaw(discordId);
+        // Son dossier de police, ses menottes et sa cellule
+        require("../police/custody").forgetRaw(discordId);
+        require("../police/files").forgetRaw(discordId);
         const m = membershipOf(discordId);
         if (!m) return { character, company: null };
         const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;

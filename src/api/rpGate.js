@@ -9,10 +9,14 @@
 // Tout est fermé PAR DÉFAUT : une nouvelle adresse du panel ou du
 // téléphone est verrouillée automatiquement. Seules les adresses de la
 // liste OPEN ci-dessous restent ouvertes hors session.
+// Menottes et cellule (src/police/custody.js) ferment le RP de la même façon :
+//   en cellule  tout, sauf JAIL_OPEN, jusqu'à la fin du temps choisi par l'agent (code in_jail)
+//   menotté     le téléphone et toutes les actions, sauf CUFF_OPEN ; le panel reste lisible (code cuffed)
 // Le verrou est posé dans panelAuth et auth (src/api/server.js).
 // =========================================
 
 const presence = require("../session/presence");
+const custody = require("../police/custody");
 
 const OPEN = [
     // Panel : profil, pointage, création du personnage, Memoji, icônes, carte de Leonida, onglet Staff
@@ -33,10 +37,23 @@ const NOT_IN_SESSION = {
     code: "not_in_session"
 };
 
+const JAIL_OPEN = ["/api/panel/me", "/api/panel/session", "/api/panel/icons", "/api/panel/staff", "/api/me", "/api/live"];
+const CUFF_OPEN = ["/api/panel/rp/messages", "/api/panel/invoices", "/api/panel/police/trace"];
+
 const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0]
     // Téléphone d'un autre joueur : /api/p/<n° d'appareil>/… (voir server.js)
     .replace(/^\/api\/p\/\d+\//, "/api/");
-const isOpen = (path) => OPEN.some((p) => path === p || path.startsWith(`${p}/`));
+const within = (list, path) => list.some((p) => path === p || path.startsWith(`${p}/`));
+const isOpen = (path) => within(OPEN, path);
+
+// Réponse à donner si le joueur est en cellule ou menotté, sinon null
+function heldBack(req, path, discordId) {
+    const jail = custody.jailOf(discordId);
+    if (jail) return within(JAIL_OPEN, path) ? null : { error: "Tu es en cellule : ton panel est bloqué jusqu'à ta libération.", code: "in_jail", endsAt: jail.ends_at };
+    if (isOpen(path) || within(CUFF_OPEN, path) || !custody.cuffsOf(discordId)) return null;
+    if (path.startsWith("/api/panel/") && req.method === "GET") return null;
+    return { error: "Tu es menotté : tu ne peux rien faire pour l'instant.", code: "cuffed" };
+}
 
 // true si la requête peut passer ; sinon répond 423 et renvoie false
 // Mode test du staff (src/illegal/illegal.js) : la tablette s'ouvre aussi hors session
@@ -45,6 +62,11 @@ const testOpen = (path, discordId) => (path === "/api/panel/illegal" || path.sta
 
 function allow(req, res, discordId) {
     const path = pathOf(req);
+    const held = heldBack(req, path, discordId);
+    if (held) {
+        res.status(423).json(held);
+        return false;
+    }
     if (isOpen(path) || presence.isActive(discordId) || testOpen(path, discordId)) return true;
     res.status(423).json(NOT_IN_SESSION);
     return false;

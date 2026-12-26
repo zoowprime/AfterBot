@@ -76,7 +76,7 @@ etiquette: CIVIL 05
 titre: Prises d'otages
 bouton: 🔗 05 Prises d'otages
 ---
-Toute prise d'otage impliquant un **agent du VCPD** ou un **membre du gouvernement** expose les auteurs de l'action à une mort RP sans nécessité de dépôt préalable d'un dossier.
+Toute prise d'otage impliquant un **agent du VDPD** ou un **membre du gouvernement** expose les auteurs de l'action à une mort RP sans nécessité de dépôt préalable d'un dossier.
 
 Cette disposition vise à encadrer les actes visant directement les représentants des institutions et les conséquences qu'ils peuvent entraîner.
 
@@ -118,20 +118,20 @@ Un médecin ne peut donc pas refuser arbitrairement de soigner un individu en ra
 ---
 fond: 4
 etiquette: CIVIL 07
-titre: Rôle et interactions avec le VCPD
-bouton: 🚓 07 VCPD
+titre: Rôle et interactions avec le VDPD
+bouton: 🚓 07 VDPD
 ---
 ### 7.1 Comportement des civils envers la police
-Le VCPD représente une institution puissante au sein de l'univers d'After Story. Les interactions avec les forces de l'ordre doivent respecter les principes fondamentaux du **Fear RP**.
+Le VDPD représente une institution puissante au sein de l'univers d'After Story. Les interactions avec les forces de l'ordre doivent respecter les principes fondamentaux du **Fear RP**.
 
 Chaque personnage doit être conscient des risques et des conséquences qu'implique une confrontation avec des agents de police.
 
 Le fait de ne manifester aucune crainte face aux forces de l'ordre, sans justification cohérente en Roleplay, pourra entraîner des **sanctions** de la part du staff.
 
-Le VCPD cherche également à proposer des interactions intéressantes et constructives. Faites preuve de fair-play et privilégiez la qualité des scènes plutôt que la confrontation systématique.
+Le VDPD cherche également à proposer des interactions intéressantes et constructives. Faites preuve de fair-play et privilégiez la qualité des scènes plutôt que la confrontation systématique.
 ***
 ### 7.2 Comportement des agents de police
-Les agents du VCPD doivent faire preuve de **professionnalisme, de prudence et de discernement** dans l'exercice de leurs fonctions.
+Les agents du VDPD doivent faire preuve de **professionnalisme, de prudence et de discernement** dans l'exercice de leurs fonctions.
 
 Leur statut et leur position d'autorité ne leur donnent aucun droit d'abuser de leurs pouvoirs ou de se considérer comme intouchables.
 
@@ -148,26 +148,26 @@ retour: oui
 titre: Détention et justification des sommes d'argent
 bouton: 💵 08 Sommes d'argent
 ---
-Les sommes d'argent détenues par un personnage peuvent attirer l'attention du VCPD lorsqu'elles paraissent disproportionnées par rapport à ses revenus et à sa situation financière.
+Les sommes d'argent détenues par un personnage peuvent attirer l'attention du VDPD lorsqu'elles paraissent disproportionnées par rapport à ses revenus et à sa situation financière.
 
 Les montants suivants constituent des repères permettant d'encadrer les contrôles et les éventuelles suspicions policières.
 ***
 ### 🟢 En dessous de 2 500 $
 Une somme relativement modeste pouvant être justifiée par des raisons légitimes : achats importants, remboursement d'une dette, gains au casino ou économies personnelles.
 
-Le VCPD peut considérer qu'il n'y a pas de raison particulière de suspecter une activité illégale.
+Le VDPD peut considérer qu'il n'y a pas de raison particulière de suspecter une activité illégale.
 ***
 ### 🟠 À partir de 3 000 $
 Une somme de cette importance peut commencer à éveiller les soupçons, notamment lorsque le personnage ne dispose d'aucune source de revenus régulière et légale.
 
-Le VCPD peut alors poser des questions et demander des explications concernant l'origine de cet argent.
+Le VDPD peut alors poser des questions et demander des explications concernant l'origine de cet argent.
 
 Une justification cohérente peut suffire à dissiper les soupçons, mais un contrôle plus approfondi peut être envisagé.
 ***
 ### 🔴 Au-delà de 5 000 $
 La détention d'une telle somme peut être considérée comme particulièrement suspecte, notamment lors d'un contrôle aléatoire.
 
-Le VCPD peut envisager des investigations supplémentaires afin de déterminer l'origine des fonds.
+Le VDPD peut envisager des investigations supplémentaires afin de déterminer l'origine des fonds.
 
 Une enquête pourra notamment être ouverte si le personnage est incapable de justifier cette somme de manière crédible : revenus professionnels, bénéfices d'entreprise, héritage ou toute autre source légitime.
 ***

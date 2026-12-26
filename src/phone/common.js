@@ -12,9 +12,10 @@ class PhoneError extends Error {
     }
 }
 
-// « 1234 », « 5551234 », « 555-1234 » => « 555-1234 » (sinon null)
+// « 1234 », « 5551234 », « 555-1234 » => « 555-1234 » ; numéro de service (3 chiffres) => tel quel ; sinon null
 function normalizeNumber(input) {
     const digits = String(input || "").replace(/\D/g, "");
+    if (digits.length === 3 && require("./services").byNumber(digits)) return digits;
     if (digits.length === 4) return `555-${digits}`;
     if (digits.length === 7 && digits.startsWith("555")) return `555-${digits.slice(3)}`;
     return null;

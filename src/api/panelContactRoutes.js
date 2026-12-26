@@ -13,6 +13,7 @@ const contacts = require("../heist/contacts");
 const { placeOf } = require("../heist/places");
 const street = require("../illegal/street");
 const { IllegalError } = require("../illegal/illegal");
+const dispatch = require("../police/dispatch");
 const bus = require("../actions/panelBus");
 const ui = require("../utils/embeds");
 const { sendLog, sendDm } = require("./panelLog");
@@ -23,7 +24,10 @@ function registerPanelContactRoutes(app, { panelAuth, client, handle, onSite, us
     const state = (req) => contacts.view(req.discordId);
 
     function warnPolice(id) {
-        const a = contacts.alertOut(contacts.byId(id));
+        const j = contacts.byId(id);
+        const a = contacts.alertOut(j);
+        const place = contacts.spotOf(j);
+        dispatch.raise({ kind: "car", ref: `car:${id}`, title: "Véhicule volé", detail: `${a.sectorName}, plaque ${a.plate}`, spot: { x: place.x, y: place.y, name: a.area } });
         for (const officer of street.policeOnDuty()) {
             bus.notify(officer);
             sendDm(client, officer, { embeds: [ui.info("🚨 Véhicule volé",

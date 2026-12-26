@@ -60,6 +60,7 @@ const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
 const handsets = require("../phone/handsets");
 const rpGate = require("./rpGate");
+const { registerPoliceRoutes } = require("./policeRoutes");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
 const SESSION_COOKIE = "ap_session";
@@ -755,6 +756,7 @@ function createApiServer(client) {
     registerPanelVehicleRoutes(app, { panelAuth });
     registerPanelGarageRoutes(app, { panelAuth });
     registerPanelRealestateRoutes(app, { panelAuth, client });
+    registerPoliceRoutes(app, { panelAuth, client });
     registerPanelSessionRoutes(app, { panelAuth, client });
     registerPanelMapRoutes(app, { panelAuth, client, directory });
 

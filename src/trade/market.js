@@ -17,7 +17,7 @@
 // Le circuit :
 //   ferme → fast-food, supérette, liquor (nourriture, blé), armurerie (cuir, laine)
 //   métallurgie → armurerie (pièces, munitions, métal), garage (outils, kits)
-//   métallurgie → agence immobilière (clés vierges, serrures)   ·   gouvernement → agence (les biens)
+//   métallurgie → agence immobilière (clés vierges, serrures), police (menottes)   ·   gouvernement → agence (les biens)
 //   garage → ferme, police, hôpital, concessionnaire, Rydeme… (kits pour leurs véhicules)
 //   armurerie → police, joueurs   ·   hôpital → supérette, police (médicaments courants)
 //   fast-food, supérette, liquor → joueurs et repas de toutes les équipes
@@ -49,6 +49,7 @@ const MARKET = {
             { to: ["gunshop", "metallurgy"], items: ["fer_traite", "cuivre_traite", "minerai_fer", "minerai_cuivre", "charbon"] },
             { to: ["gunshop", "garage"], clients: true, items: ["boulonnerie"] },
             { to: ["realestate"], items: ["cle_vierge", "serrure"] },
+            { to: ["police"], items: ["menottes"] },
             { to: ["garage"], clients: true, items: ["kit_reparation", "kit_custom", "caisse_garage", "jeu_cles", "tournevis", "cric", "cle_choc", "pistolet_peinture", "perceuse"] }
         ]
     },

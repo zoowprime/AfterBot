@@ -18,6 +18,7 @@
 //   POST /api/panel/staff/players/:id/inventory/clear     { motif }
 //   POST /api/panel/staff/players/:id/character/reset     { motif }
 //   POST /api/panel/staff/players/:id/phone/reset         { motif }
+//   POST /api/panel/staff/players/:id/custody/release     { motif }   (sort de cellule, enlève les menottes)
 //   POST /api/panel/staff/players/:id/company/create      { name, sector }   (entreprise RP, le joueur est patron ; sector "" ou un id de company/sectors.js)
 //   POST /api/panel/staff/players/:id/licences            { kind, action, motif }  (licences médicales : issue | suspend | restore | revoke)
 //   POST /api/panel/staff/players/:id/health-official     { on }     (agent du gouvernement à la Santé)
@@ -84,6 +85,7 @@ const { sendLog, sendDm } = require("./panelLog");
 const { createModeration } = require("./panelModeration");
 const { panelInventory } = require("./panelRoutes");
 const presence = require("../session/presence");
+const custody = require("../police/custody");
 const farm = require("../farm/farm");
 const farmInvoices = require("../farm/invoices");
 const livestock = require("../farm/livestock");
@@ -250,7 +252,7 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             ...row,
             grade: grade ? { id: grade, label: GRADE_LABELS[grade] } : null,
             // Pointage « En session » + faim / soif
-            session: { active: session.active, since: session.since, needs: session.needs },
+            session: { active: session.active, since: session.since, needs: session.needs, custody: session.custody },
             character: character
                 ? {
                     fullName: inv.fullName(character),
@@ -429,6 +431,21 @@ function registerPanelStaffRoutes(app, { panelAuth, client, directory }) {
             ]
         });
         res.json({ ok: true, message: "Téléphone remis à zéro. Un nouveau numéro lui sera attribué à sa prochaine connexion au panel." });
+    }));
+
+    /* ---------- Cellule et menottes du VDPD (Modérateur et +) : libérer un joueur bloqué à tort ---------- */
+
+    app.post("/api/panel/staff/players/:id/custody/release", panelAuth, need("phone"), handle(async (req, res) => {
+        const id = targetOf(req);
+        const motif = motifOf(req.body);
+        const cuffed = custody.uncuffByStaff(id);
+        if (custody.jailOf(id)) custody.release({ targetId: id, staffId: req.discordId });
+        else if (!cuffed) throw new company.CompanyError("Ce joueur n'est ni en cellule ni menotté.");
+        await done(req, {
+            action: "custody_release", targetId: id, title: "🔓 Joueur libéré (cellule ou menottes)", details: motif,
+            fields: [{ name: "📝 Motif", value: motif, inline: false }]
+        });
+        res.json({ ok: true, message: "Le joueur est libre : son panel est débloqué." });
     }));
 
     /* ---------- Entreprise RP (Resp. staff et +, comme /entreprise creer) ---------- */
