@@ -45,6 +45,8 @@ const HOUR = 3_600_000;
 const crosstown = street.SECTORS.find((s) => s.id === "crosstown");
 
 let fid;
+const SPOT = { x: 480.123, y: 505.5, name: "Coin de rue" };
+
 test.before(async () => {
     server = createApiServer(client).listen(0);
     await new Promise((r) => server.once("listening", r));
@@ -126,11 +128,12 @@ test("vendre par l'API : zone à confirmer, prix et demande jamais envoyés, une
     const info = await call(solo, "GET", "/api/panel/street");
     assert.deepEqual(Object.keys(info.body.sectors[0]).sort(), ["id", "name"]);
     assert.equal((await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "southside" })).status, 400);
-    assert.equal((await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "paris", onSite: true })).status, 400);
+    assert.equal((await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "paris", spot: SPOT, onSite: true })).status, 400);
     const tablet = slotOf("LEAD", "tablette_illegale");
-    assert.equal((await call(login("LEAD"), "POST", "/api/panel/street", { slotId: tablet.id, sector: "southside", onSite: true })).status, 400);
+    assert.equal((await call(login("LEAD"), "POST", "/api/panel/street", { slotId: tablet.id, sector: "southside", spot: SPOT, onSite: true })).status, 400);
 
-    const started = await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "southside", onSite: true });
+    assert.match((await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "southside", onSite: true })).body.error, /sur la carte/);
+    const started = await call(solo, "POST", "/api/panel/street", { slotId: slot.id, sector: "southside", spot: SPOT, onSite: true });
     assert.equal(started.status, 200, JSON.stringify(started.body));
     const { id } = started.body.sale;
     assert.deepEqual(started.body.sale, { id, status: "searching", sector: "southside", sectorName: "Southside", itemId: slot.item_id, name: "Caillou Rouge (crack)", price: null, searchLeft: started.body.sale.searchLeft, dealLeft: 0 });
@@ -225,11 +228,11 @@ test("staff : ventes visibles par tous les grades, prix par les responsables seu
     assert.equal((await call(resp, "POST", "/api/panel/staff/street/event", { sector: "downtown", end: true })).status, 200);
 });
 
-test("VCPD : alerte à chaque vente au-delà de 8, pendant 10 minutes, puis le compte repart", async () => {
+test("VDPD : alerte à chaque vente au-delà de 8, pendant 10 minutes, puis le compte repart", async () => {
     for (const [id, first] of [["COP", "Cole"], ["OFF", "Olga"]]) bank.createPlayer({ discordId: id, firstName: first, lastName: "Test" });
     for (const [id, first] of [["COP", "Cole"], ["OFF", "Olga"]]) inv.createCharacter({ discordId: id, firstName: first, lastName: "Test", nationality: "Américaine", sex: "Homme", birthplace: "Vice City", age: 30, photo: null });
-    const vcpd = company.createCompany({ bossId: "COP", name: "VCPD", staffId: "RESP", sector: "police" });
-    company.staffHire({ companyId: vcpd.id, employeeId: "OFF", staffId: "RESP" });
+    const vdpd = company.createCompany({ bossId: "COP", name: "VDPD", staffId: "RESP", sector: "police" });
+    company.staffHire({ companyId: vdpd.id, employeeId: "OFF", staffId: "RESP" });
     const cop = login("COP");
     assert.deepEqual(street.policeOnDuty(), ["COP"], "seulement les policiers en jeu");
 
@@ -260,12 +263,18 @@ test("VCPD : alerte à chaque vente au-delà de 8, pendant 10 minutes, puis le c
     for (let i = 0; i < 8; i++) db.prepare("INSERT INTO street_sales (discord_id, grp, sector, item_id, status, started_at, ends_at, done_at) VALUES ('X', 'p:X', 'balsero', 'crack', 'done', 1, 1, ?)").run(Date.now() - 1000);
     const waiting = call(cop, "GET", `/api/panel/rp/live?after=${(await call(cop, "GET", "/api/panel/rp/live")).body.cursor}`);
     const lead = login("LEAD");
-    const { id } = (await call(lead, "POST", "/api/panel/street", { slotId: slot.id, sector: "balsero", onSite: true })).body.sale;
+    const { id } = (await call(lead, "POST", "/api/panel/street", { slotId: slot.id, sector: "balsero", spot: SPOT, onSite: true })).body.sale;
     db.prepare("UPDATE street_sales SET found_at = ? WHERE id = ?").run(Date.now() - street.DEAL_MS, id);
     const sold = await call(lead, "POST", `/api/panel/street/${id}/finish`, {});
     assert.equal(sold.status, 200, JSON.stringify(sold.body));
     assert.equal(sold.body.alert, undefined);
-    assert.ok((await waiting).body.alerts.some((a) => a.sectorName === "Balsero" && a.count === 9));
+    const told = (await waiting).body;
+    assert.ok(told.alerts.some((a) => a.sectorName === "Balsero" && a.count === 9));
+    // Le cercle est au point placé par le vendeur, sans son nom ni le produit
+    const circle = told.dispatch.find((a) => a.kind === "sale");
+    assert.deepEqual([circle.x, circle.y, circle.place, circle.done], [480.12, 505.5, "Coin de rue", false]);
+    assert.doesNotMatch(JSON.stringify(circle), /LEAD|ecstasy/i);
+    assert.equal((await call(lead, "GET", "/api/panel/rp/live")).body.dispatch, null);
 });
 
 test("inventaire plein : prévenu avant de chercher un client", () => {

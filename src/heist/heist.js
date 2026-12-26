@@ -3,7 +3,7 @@
 // -----------------------------------------
 // Le RP se joue sur GTA Online : l'équipe est VRAIMENT sur place (sinon sanction du staff).
 //   1. start    un pistolet sur soi, un lieu ; les autres rejoignent avec le code d'équipe
-//   2. alarme   ALARM_MS après le début, le VCPD en jeu est prévenu, quoi qu'il arrive
+//   2. alarme   ALARM_MS après le début, le VDPD en jeu est prévenu, quoi qu'il arrive
 //   3. search   fouiller une cachette quelques secondes : l'une d'elles a le post-it des codes
 //   4. open     ouvrir une caisse, un coffre, une vitrine… : objet vérifié, puis mini-jeu
 //   5. finish   le butin tombe dans l'inventaire de celui qui a ouvert, au hasard selon le lieu
@@ -35,7 +35,7 @@ const MARGIN_MS = 300;          // l'horloge du navigateur n'est pas celle du se
 const CREW_MAX = 4;
 const CODE_TRIES = 5;           // ensuite le clavier du coffre est bloqué
 const JOIN_TRIES = 5;           // codes d'équipe faux, par joueur et par 10 minutes
-const ALERT_MS = 10 * MIN;      // durée de la carte du VCPD
+const ALERT_MS = 10 * MIN;      // durée de la carte du VDPD
 const TORCH = "lampe_torche";
 const JEWEL = "bijoux";
 const GOODS = "electronique_volee";
@@ -92,7 +92,7 @@ const save = (h) => db.prepare("UPDATE heists SET state = ?, closed_at = ?, door
     .run(JSON.stringify(h.state), h.closed_at, h.door_at, h.cash, h.jewels, h.goods, h.alarm_at, h.id);
 const isHome = (h) => Boolean(placeOf(h.place)?.home);
 const alarmOf = (h) => h.alarm_at || h.started_at + ALARM_MS;
-// L'alerte est-elle partie ? Un cambriolage fini avant l'appel des voisins reste inconnu du VCPD
+// L'alerte est-elle partie ? Un cambriolage fini avant l'appel des voisins reste inconnu du VDPD
 const alarmed = (h, now = Date.now()) => now >= alarmOf(h) && !(isHome(h) && alarmOf(h) >= (h.closed_at || h.ends_at));
 // Cambriolage : le bruit rapproche l'appel des voisins
 function noisy(h, ms, now) {
@@ -282,7 +282,7 @@ function open({ discordId, heistId, target: targetId, method, now = Date.now() }
         if (!m) throw new IllegalError("Choisis comment l'ouvrir.");
         if (takenBy(t, discordId, now)) throw new IllegalError("Un coéquipier s'en occupe déjà.");
         if (m.id === "code" && t.tries >= CODE_TRIES) throw new IllegalError("Le clavier est bloqué. Il faut percer ou faire sauter ce coffre.");
-        if (t.kind === "panel" && now >= h.alarm_at) throw new IllegalError("Trop tard : le VCPD est déjà prévenu.");
+        if (t.kind === "panel" && now >= h.alarm_at) throw new IllegalError("Trop tard : le VDPD est déjà prévenu.");
         const tool = toolOf(discordId, m);
         if (m.tools.length && !tool) throw new IllegalError(`Il te faut sur toi : ${toolText(m)}.`);
         if (m.use) {
@@ -408,7 +408,7 @@ function pawn({ discordId, pawn: pawnId, item = JEWEL, quantity, random = Math.r
     });
 }
 
-/* ---------- VCPD ---------- */
+/* ---------- VDPD ---------- */
 
 const alertOut = (h) => {
     const place = placeOf(h.place);

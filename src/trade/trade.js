@@ -28,6 +28,7 @@ const invoices = require("../farm/invoices");
 const metal = require("../metal/metal");
 const dealership = require("../dealership/dealership");
 const hospital = require("../hospital/hospital");
+const police = require("../police/police");
 const hospitalFunds = require("../hospital/finance");
 const market = require("./market");
 
@@ -136,6 +137,7 @@ const managers = (c) => (OWN_MANAGERS[c.sector]?.list || storedManagers)(c.id);
 function isLeadOf(actorId, c, isBoss) {
     if (isBoss) return true;
     if (c.sector === HOSPITAL) return Boolean(hospital.accessOf(actorId)?.can.manage);
+    if (c.sector === police.SECTOR) return Boolean(police.agentOf(actorId)?.can.manage);
     return managers(c).includes(String(actorId));
 }
 
@@ -158,6 +160,7 @@ function setManager({ actorId, companyId, memberId, on }) {
     const a = requireWorker(actorId, companyId);
     if (!a.isBoss) throw new CompanyError("Seul le patron choisit les responsables.");
     if (a.company.sector === HOSPITAL) throw new CompanyError("À l'hôpital, la direction dépend des postes (onglet Hôpital).");
+    if (a.company.sector === police.SECTOR) throw new CompanyError("Au VDPD, la direction dépend des grades (app Équipe du VDPD).");
     const own = OWN_MANAGERS[a.company.sector];
     if (own) return own.set({ actorId, companyId, memberId, on });
     const id = String(memberId || "");
@@ -466,7 +469,8 @@ function workView(actorId, companyId) {
     const stock = company.stockSummary(c.id);
     const count = new Map(stock.slots.map((s) => [s.item_id, s.quantity]));
     const items = entries(c).map((e) => ({ ...e, stock: count.get(e.id) || 0 }));
-    const chosen = c.sector === HOSPITAL ? [] : managers(c);
+    const byRole = c.sector === HOSPITAL || c.sector === police.SECTOR;     // direction selon les postes ou les grades
+    const chosen = byRole ? [] : managers(c);
     return {
         company: { id: c.id, name: c.name, sector: c.sector || "", open: Boolean(c.is_open) },
         me: { isBoss: a.isBoss, isLead: a.isLead, canTake: a.isBoss || Boolean(c.withdraw_open), canShip: a.isLead || Boolean(c.withdraw_open) },
@@ -483,7 +487,7 @@ function workView(actorId, companyId) {
         deliveryMinutes: getSetting("delivery_minutes"), importMinutes: getSetting("import_minutes"),
         descriptionMax: DESCRIPTION_MAX, noteMax: NOTE_MAX, maxLines: MAX_LINES,
         makes: Object.keys(market.recipesOf(c.sector)).length > 0,
-        team: a.isBoss && c.sector !== HOSPITAL ? company.getEmployees(c.id).map((e) => ({ id: e.discord_id, name: company.nameOf(e.discord_id) || "Inconnu", manager: chosen.includes(e.discord_id) })) : [],
+        team: a.isBoss && !byRole ? company.getEmployees(c.id).map((e) => ({ id: e.discord_id, name: company.nameOf(e.discord_id) || "Inconnu", manager: chosen.includes(e.discord_id) })) : [],
         maxManagers: OWN_MANAGERS[c.sector]?.max || MAX_MANAGERS
     };
 }

@@ -1,5 +1,5 @@
 // =========================================
-// ICÔNES : clé de logement, clé vierge, serrure (src/realestate/)
+// ICÔNES : clé de logement, clé vierge, serrure (src/realestate/), menottes (src/police/)
 // =========================================
 
 const { P, couleur } = require("../lib");
@@ -36,5 +36,16 @@ module.exports = {
         { d: P.circle(120, 128, 46), mat: "laiton", spec: 0.6 },
         { d: P.circle(120, 128, 30), mat: "laiton", noShadow: true },
         { d: `${P.circle(120, 118, 9)}M115 122 H125 L129 150 H111 Z`, mat: "acier_noir", noShadow: true }
+    ] },
+    // Menottes : deux bracelets ouverts à la charnière, une chaîne de trois maillons
+    menottes: { parts: [
+        ...[[74, 92, -0.35], [182, 164, 2.8]].map(([x, y, angle]) => ({ rotate: angle, at: [x, y], group: [
+            { d: `${P.circle(x, y, 54)}${P.circle(x, y, 38)}`, mat: "inox", rule: "evenodd", spec: 0.7 },
+            { d: P.rrect(x + 30, y - 24, 34, 48, 8), mat: "acier", spec: 0.5 },
+            { d: P.circle(x + 47, y, 7), mat: "acier_noir", noShadow: true },
+            ...[-26, -14, -2, 10, 22].map((dx) => ({ line: [[x - 52 + (dx * dx) / 60, y + dx], [x - 42 + (dx * dx) / 60, y + dx]], color: "rgba(30,34,40,0.55)", width: 3 }))
+        ] })),
+        { stroke: "M118 108 Q124 126 128 130", color: "#5b626b", width: 13 },
+        { stroke: "M120 112 Q126 128 138 146", color: "#c9ced4", width: 6 }
     ] }
 };

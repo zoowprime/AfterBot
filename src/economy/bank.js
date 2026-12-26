@@ -129,6 +129,11 @@ function getTransactions(accountNumber, wallet, limit = 100) {
         ORDER BY at DESC, id DESC LIMIT ?`).all(accountNumber, wallet, limit);
 }
 
+// Comptes d'un service public (VDPD) : { taken(n), find(n) → { id, account_number, name, balance }, move(row, delta, entry) }
+// Leur argent est la caisse de l'entreprise, tenue ailleurs (src/police/account.js)
+let services = null;
+const registerServiceAccounts = (accounts) => { services = accounts; };
+
 // Qui possède ce numéro de compte ? (pour afficher un nom)
 function findAccount(accountNumber) {
     const clean = cleanAccount(accountNumber);
@@ -142,6 +147,8 @@ function findAccount(accountNumber) {
     // Compte professionnel Imperial : au nom de la société, jamais de ses dirigeants
     const imperialCompany = q.imperialCompanyByAccount.get(clean);
     if (imperialCompany) return { kind: "imperial_company", name: imperialCompany.name, row: imperialCompany };
+    const service = services?.find(clean);
+    if (service) return { kind: "service", name: service.name, row: service };
     return null;
 }
 
@@ -166,7 +173,7 @@ function balanceOf(target) {
 function newAccountNumber() {
     for (;;) {
         const n = randomDigits(10);
-        if (!q.accountTaken.get(n, n, n, n)) return n;
+        if (!q.accountTaken.get(n, n, n, n) && !services?.taken(n)) return n;
     }
 }
 
@@ -277,8 +284,8 @@ function setSavingsUnlocked(discordId, unlocked) {
 
 // Plafond du compte (centimes) selon la formule : réglé par le Directeur dans le panel
 function ceilingOf(target) {
-    // Banque privée Imperial : pas de plafond de compte
-    if (target.kind === "imperial" || target.kind === "imperial_company") return Infinity;
+    // Banque privée Imperial et services publics : pas de plafond de compte
+    if (target.kind === "service" || target.kind === "imperial" || target.kind === "imperial_company") return Infinity;
     return target.kind === "player" ? plans.ceilingCents(target.row.bank_plan) : plans.ceilingCents("pro");
 }
 
@@ -322,6 +329,9 @@ function applyMovement(target, delta, entry) {
         q.setImperialCompany.run(balance, target.row.id);
         target.row.balance = balance;
         writeTx(target.row.account_number, "imperial_company", delta, balance, entry);
+    } else if (target.kind === "service") {
+        services.move(target.row, delta, entry);
+        target.row.balance += delta;
     } else {
         const balance = target.row.balance + delta;
         q.setCompany.run(balance, target.row.id);
@@ -619,6 +629,7 @@ function removeMember({ bossId, memberId }) {
 
 module.exports = {
     BankError,
+    registerServiceAccounts,
     CURRENT_CEILING,
     COMPANY_CEILING,
     MAX_TRANSFER,

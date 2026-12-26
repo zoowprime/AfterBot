@@ -3,12 +3,16 @@
 // -----------------------------------------
 // Les joueurs sont reconnus par leur numéro 555-XXXX.
 // Chaque nouveau message est envoyé en direct aux membres (live.js).
+//
+// Discussion avec un service (type « service », services.js) : created_by est l'habitant, les autres membres
+// sont l'équipe du moment, remise à jour à chaque lecture. L'habitant ne voit que le numéro du service.
 // =========================================
 
 const { db, transaction } = require("../database/db");
 const { emit } = require("../api/live");
 const { PhoneError, normalizeNumber, playerByNumber, cleanText } = require("./common");
 const { pictureUrl } = require("./pictures");
+const services = require("./services");
 
 const TEXT_MAX = 2000;
 const NAME_MAX = 40;
@@ -22,7 +26,7 @@ db.exec(`
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         type        TEXT NOT NULL,              -- direct | group
         name        TEXT NOT NULL DEFAULT '',
-        direct_key  TEXT UNIQUE,                -- « idA:idB » pour une discussion à deux
+        direct_key  TEXT UNIQUE,                -- « idA:idB » pour une discussion à deux, « service:police:id » avec un service
         created_by  TEXT,
         created_at  INTEGER NOT NULL,
         updated_at  INTEGER NOT NULL
@@ -87,10 +91,54 @@ const numberOf = (discordId) =>
 
 // ---------- Mise en forme envoyée au téléphone ----------
 
+const serviceOf = (chat) => (chat.type === "service" ? services.byId(String(chat.direct_key).split(":")[1]) : null);
+
+// L'équipe d'une discussion de service suit les embauches et les départs
+function syncTeam(chat) {
+    const service = serviceOf(chat);
+    if (!service) return;
+    const team = services.workers(service).filter((id) => id !== chat.created_by && db.prepare("SELECT 1 FROM players WHERE discord_id = ?").get(id));
+    for (const id of team) q.insertMember.run(chat.id, id, Date.now());
+    for (const id of memberIds(chat.id)) {
+        if (id !== chat.created_by && !team.includes(id)) db.prepare("DELETE FROM chat_members WHERE chat_id = ? AND discord_id = ?").run(chat.id, id);
+    }
+}
+
+function serviceChatOut(chat, me, mine, members) {
+    const service = serviceOf(chat);
+    if (!service) return null;
+    const citizen = chat.created_by === me.discord_id;
+    const caller = members.find((m) => m.discord_id === chat.created_by);
+    if (!caller) return null;
+    const team = members.filter((m) => m.discord_id !== chat.created_by);
+    // Vu : par l'habitant pour l'équipe, par un premier agent pour l'habitant
+    const read = citizen ? Math.max(0, ...team.map((m) => m.last_read)) : caller.last_read;
+    return {
+        id: String(chat.id), type: "service", side: citizen ? "citizen" : "team",
+        service: { id: service.id, number: service.number, name: services.nameOf(service) },
+        number: citizen ? service.number : caller.phone_number,
+        pictures: citizen ? {} : Object.fromEntries([[caller.phone_number, pictureUrl(caller.discord_id)]].filter(([, url]) => url)),
+        createdBy: caller.phone_number,
+        messages: q.messages.all(chat.id, 0).map((m) => ({
+            id: String(m.id),
+            from: m.event ? "system" : citizen && m.sender_id !== me.discord_id ? service.number : m.sender_number,
+            text: m.body,
+            event: m.event ? JSON.parse(m.event) : undefined,
+            spot: m.spot ? JSON.parse(m.spot) : undefined,
+            at: m.at,
+            status: m.sender_id === me.discord_id ? (read >= m.id ? "read" : "delivered") : undefined
+        })),
+        unread: q.unread.get(chat.id, mine.last_read, me.discord_id).n,
+        createdAt: chat.created_at,
+        updatedAt: chat.updated_at
+    };
+}
+
 function chatOut(chat, me) {
     const members = q.members.all(chat.id);
     const mine = members.find((m) => m.discord_id === me.discord_id);
     if (!mine) return null;
+    if (chat.type === "service") return serviceChatOut(chat, me, mine, members);
     const others = members.filter((m) => m.discord_id !== me.discord_id);
     // Discussion à deux dont l'autre joueur n'existe plus : on la cache
     if (chat.type === "direct" && !others.length) return null;
@@ -128,11 +176,15 @@ function firstVisibleId(chatId, joinedAt) {
 }
 
 function listChats(me) {
+    for (const s of services.SERVICES.filter((x) => services.works(x, me.discord_id))) {
+        for (const c of db.prepare("SELECT * FROM chats WHERE type = 'service' AND direct_key LIKE ?").all(`service:${s.id}:%`)) syncTeam(c);
+    }
     return q.myChats.all(me.discord_id).map((c) => chatOut(c, me)).filter(Boolean);
 }
 
 function requireMember(chatId, me) {
     const chat = q.chat.get(Number(chatId));
+    if (chat) syncTeam(chat);
     if (!chat || !q.member.get(chat.id, me.discord_id)) throw new PhoneError("Discussion introuvable.", 404);
     return chat;
 }
@@ -152,7 +204,37 @@ function addSystem(chatId, event) {
 
 // ---------- Actions ----------
 
+function openService(me, service) {
+    if (!services.exists(service)) throw new PhoneError("Ce service n'existe pas encore en ville.");
+    const key = `service:${service.id}:${me.discord_id}`;
+    return transaction(() => {
+        let chat = q.directByKey.get(key);
+        if (!chat) {
+            const now = Date.now();
+            const id = Number(q.insertChat.run("service", "", key, me.discord_id, now, now).lastInsertRowid);
+            q.insertMember.run(id, me.discord_id, now);
+            chat = q.chat.get(id);
+        }
+        db.prepare("UPDATE chat_members SET hidden = 0 WHERE chat_id = ? AND discord_id = ?").run(chat.id, me.discord_id);
+        syncTeam(chat);
+        return chat;
+    });
+}
+
+// Appel au service sans réponse (calls.js) : noté dans la discussion, l'équipe peut rappeler
+function missedCall(me, service) {
+    const chat = openService(me, service);
+    addSystem(chat.id, { action: "missed_call", actor: me.phone_number });
+    q.unhide.run(chat.id);
+    emit(me.discord_id, "messages", { chatId: String(chat.id) });
+    emit(memberIds(chat.id).filter((id) => id !== me.discord_id), "messages", {
+        chatId: String(chat.id), kind: "message", from: me.phone_number, avatar: pictureUrl(me.discord_id), text: "Appel manqué", group: services.nameOf(service)
+    });
+}
+
 function openDirect(me, number) {
+    const service = services.byNumber(number);
+    if (service) return openService(me, service);
     const other = playerByNumber(number);
     if (other.discord_id === me.discord_id) throw new PhoneError("Vous ne pouvez pas vous écrire à vous-même.");
     const key = [me.discord_id, other.discord_id].sort().join(":");
@@ -204,6 +286,22 @@ function cleanSpot(spot) {
     return { x: place(spot.x), y: place(spot.y), name: cleanText(String(spot.name || "").replace(/\s+/g, " "), SPOT_NAME_MAX) || "Point GPS" };
 }
 
+// L'habitant est prévenu par le service ; l'équipe voit qui écrit. Un point GPS envoyé à la police va sur sa carte.
+function announceService(me, chat, service, body, point) {
+    const citizen = chat.created_by === me.discord_id;
+    const name = services.nameOf(service);
+    const note = { chatId: String(chat.id), kind: "message", text: body.slice(0, 140) };
+    const team = memberIds(chat.id).filter((id) => id !== chat.created_by);
+    if (citizen) emit(me.discord_id, "messages", { chatId: note.chatId });
+    else emit(chat.created_by, "messages", { ...note, from: service.number, group: null });
+    emit(team.filter((id) => id !== me.discord_id), "messages", { ...note, from: me.phone_number, avatar: pictureUrl(me.discord_id), group: name });
+    if (!citizen) emit(me.discord_id, "messages", { chatId: note.chatId });
+    if (citizen && point && service.id === "police") {
+        require("../police/dispatch").raise({ kind: "call", ref: `call:${chat.id}:${point.x}:${point.y}`, title: "Position envoyée au 911", detail: `Envoyée par le ${me.phone_number}.`, spot: point });
+    }
+    return chat;
+}
+
 // spot : point GPS. Son nom sert aussi de texte (notification, liste, recherche).
 function send(me, chatId, text, spot) {
     const chat = requireMember(chatId, me);
@@ -217,6 +315,8 @@ function send(me, chatId, text, spot) {
         q.unhide.run(chat.id);
         q.read.run(Number(id), chat.id, me.discord_id);
     });
+    const service = serviceOf(chat);
+    if (service) return announceService(me, chat, service, body, point);
     broadcast(chat.id, {
         kind: "message",
         from: me.phone_number,
@@ -289,7 +389,7 @@ function removeMember(me, chatId, number) {
 // Supprimer : discussion à deux = cachée chez moi ; groupe = je le quitte
 function remove(me, chatId) {
     const chat = requireMember(chatId, me);
-    if (chat.type === "direct") {
+    if (chat.type !== "group") {
         const last = q.lastId.get(chat.id).id || 0;
         db.prepare("UPDATE chat_members SET hidden = 1, last_read = MAX(last_read, ?) WHERE chat_id = ? AND discord_id = ?")
             .run(last, chat.id, me.discord_id);
@@ -341,4 +441,4 @@ function registerMessagesRoutes(app, { auth, handle }) {
     }));
 }
 
-module.exports = { registerMessagesRoutes, normalizeNumber };
+module.exports = { registerMessagesRoutes, normalizeNumber, missedCall };

@@ -183,8 +183,8 @@ retour: oui
 
 Elle peut être appliquée lorsqu'un **dossier d'enquête complet**, accompagné de **preuves concrètes**, est constitué par la brigade d'enquête concernant les activités d'un projet criminel.
 
-Une fois le dossier finalisé, si la brigade d'enquête souhaite engager une procédure sous la loi RICO, le leader du VCPD devra obligatoirement ouvrir un ticket auprès du Staff.
+Une fois le dossier finalisé, si la brigade d'enquête souhaite engager une procédure sous la loi RICO, le leader du VDPD devra obligatoirement ouvrir un ticket auprès du Staff.
 
 La demande sera ensuite soumise à un **vote de l'ensemble du Staff**, qui décidera de l'application ou non de la loi RICO à l'encontre du groupe concerné.
 
-!! Aucune application de cette loi ne peut être décidée unilatéralement par la brigade d'enquête ou la direction du VCPD.
+!! Aucune application de cette loi ne peut être décidée unilatéralement par la brigade d'enquête ou la direction du VDPD.

@@ -6,6 +6,7 @@
 //   3. view     celui qui fouille voit l'inventaire (poches, objets portés, sac)
 //   4. take     prendre un objet (poches ou sac ; les papiers se regardent seulement)
 //   5. close    l'un ou l'autre met fin à la fouille
+// Un agent du VDPD fouille une personne menottée sans demander (forced) : elle ne peut pas y mettre fin.
 // Une seule fouille à la fois par joueur, dans un sens comme dans l'autre.
 // Chaque objet pris est noté dans l'historique des deux joueurs (frisk_out / frisk_in).
 // Gardé en mémoire : un redémarrage du bot ferme les fouilles en cours.
@@ -44,7 +45,7 @@ function sweep(now = Date.now()) {
 
 const involving = (id) => [...frisks.values()].find((f) => f.by === id || f.target === id) || null;
 
-function ask({ discordId, targetId, now = Date.now() }) {
+function ask({ discordId, targetId, forced = false, now = Date.now() }) {
     const by = String(discordId);
     const target = String(targetId || "");
     if (by === target) throw new InventoryError("Tu ne peux pas te fouiller toi-même.");
@@ -55,8 +56,8 @@ function ask({ discordId, targetId, now = Date.now() }) {
     if (involving(by)) throw new InventoryError("Tu as déjà une fouille ou une demande en cours.");
     if (involving(target)) throw new InventoryError(`${targetName} est déjà concerné par une fouille.`);
     const wait = (refused.get(`${by}>${target}`) || 0) + REFUSED_MS - now;
-    if (wait > 0) throw new InventoryError(`${targetName} vient de refuser. Réessaie dans ${Math.ceil(wait / 1000)} s.`);
-    const f = { id: ++seq, by, byName: nameOf(by), target, targetName, status: "asked", expiresAt: now + ASK_MS, taken: [] };
+    if (wait > 0 && !forced) throw new InventoryError(`${targetName} vient de refuser. Réessaie dans ${Math.ceil(wait / 1000)} s.`);
+    const f = { id: ++seq, by, byName: nameOf(by), target, targetName, status: forced ? "open" : "asked", forced, expiresAt: now + (forced ? OPEN_MS : ASK_MS), taken: [] };
     frisks.set(f.id, f);
     bus.notify(by, target);
     return f;
@@ -86,6 +87,7 @@ function answer({ discordId, id, accept, now = Date.now() }) {
 
 function close({ discordId, id }) {
     const f = find(id, discordId);
+    if (f.forced && f.target === String(discordId)) throw new InventoryError("Tu es menotté : seul l'agent peut mettre fin à la fouille.");
     remove(f);
     return f;
 }
@@ -119,7 +121,7 @@ function take({ discordId, id, from, slotId, quantity }) {
     const out = inBag ? equipment.takeFromBagOf({ ...args, bagSlotId: row.id }) : inv.takeFrom({ ...args, slotId: row.id });
     f.taken.push({ name: out.item.name, quantity: out.quantity, cash: Boolean(out.item.cash) });
     bus.notify(f.by, f.target);
-    return { ...out, frisk: f };
+    return { ...out, itemId: row.item_id, frisk: f };
 }
 
 // Papier regardé pendant la fouille (il s'affiche chez celui qui fouille)
@@ -138,7 +140,7 @@ function stateOf(discordId) {
     if (!f) return null;
     return {
         id: f.id, role: f.by === me ? "by" : "target", status: f.status, other: f.by === me ? f.targetName : f.byName,
-        expiresAt: f.expiresAt, taken: f.taken
+        expiresAt: f.expiresAt, taken: f.taken, forced: Boolean(f.forced)
     };
 }
 

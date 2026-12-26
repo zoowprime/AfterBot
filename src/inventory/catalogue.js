@@ -242,6 +242,7 @@ const ITEMS = [
     { id: "jeu_cles", category: "outils", name: "Jeu de clés", emoji: "🔧", weight: 800, stackable: false, description: "Clés plates pour démonter et resserrer. Pour la réparation." },
     { id: "cle_vierge", category: "outils", name: "Clé vierge", emoji: "🗝️", weight: 30, stackable: true, description: "À tailler par une agence immobilière pour faire un double." },
     { id: "serrure", category: "outils", name: "Serrure", emoji: "🔒", weight: 900, stackable: true, description: "Serrure neuve et son barillet, posée par une agence immobilière." },
+    { id: "menottes", category: "equipement", name: "Menottes", emoji: "🔗", weight: 350, stackable: true, description: "Une paire de menottes en acier, pour les agents du VDPD. Elles se passent depuis la tablette de police." },
     { id: "boulonnerie", category: "outils", name: "Lot de boulons", emoji: "🔩", weight: 500, stackable: true, description: "Boulons et écrous de toutes tailles." },
     { id: "cric", category: "outils", name: "Cric hydraulique", emoji: "🛞", weight: 3000, stackable: false, description: "Pour lever un véhicule au garage." },
     { id: "cle_choc", category: "outils", name: "Clé à choc", emoji: "🔧", weight: 1200, stackable: false, description: "Pour démonter des roues en quelques secondes. Pour la custom." },

@@ -1,35 +1,35 @@
 ---
-post: 🚔・Règlement police (VCPD)
+post: 🚔・Règlement police (VDPD)
 couleur: #1E9BFF
 image: reglement-police.webp
 titre: Règlement police
 sommaire: oui
 ---
-# 🚔 Règlement police, VCPD
+# 🚔 Règlement police, VDPD
 
 ---
 etiquette: POLICE 1
-titre: Philosophie et mentalité du VCPD
+titre: Philosophie et mentalité du VDPD
 bouton: 🧠 1 Philosophie
 ---
 After Story repose sur une vision du Roleplay où chaque partie doit pouvoir évoluer avec cohérence et liberté. Cette philosophie s'applique aussi bien à la vie policière qu'au secteur illégal, notamment aux organisations criminelles, aux Sets et aux Cliques.
 
-Le VCPD doit adopter une mentalité inspirée des services de police américains, avec une certaine liberté d'action face aux situations dangereuses. Les agents disposent de moyens d'intervention adaptés, mais doivent toujours faire preuve de **discernement, de fair-play et de cohérence**.
+Le VDPD doit adopter une mentalité inspirée des services de police américains, avec une certaine liberté d'action face aux situations dangereuses. Les agents disposent de moyens d'intervention adaptés, mais doivent toujours faire preuve de **discernement, de fair-play et de cohérence**.
 
 N'oubliez pas que vous avez des joueurs Roleplay en face de vous.
 
-!! Le VCPD n'est pas là pour gagner à tout prix, mais pour créer des scènes intéressantes et crédibles. Nous ne sommes pas sur Robrun.
+!! Le VDPD n'est pas là pour gagner à tout prix, mais pour créer des scènes intéressantes et crédibles. Nous ne sommes pas sur Robrun.
 
 ---
 etiquette: POLICE 2
 titre: Usage de la force et ouverture du feu
 bouton: 🔫 2 Usage de la force
 ---
-Les agents du VCPD peuvent ouvrir le feu lorsqu'une situation présente un **danger réel**, notamment en cas de menace directe ou de mise en danger de la vie d'autrui.
+Les agents du VDPD peuvent ouvrir le feu lorsqu'une situation présente un **danger réel**, notamment en cas de menace directe ou de mise en danger de la vie d'autrui.
 
 Lors d'une course-poursuite, plusieurs moyens d'intervention sont autorisés :
 
-- **PIT** : le VCPD peut décider d'effectuer une manœuvre PIT, consistant à percuter le véhicule poursuivi afin de le contraindre à s'arrêter. Cette intervention doit être réalisée dans une zone suffisamment dégagée et lorsque les conditions le permettent.
+- **PIT** : le VDPD peut décider d'effectuer une manœuvre PIT, consistant à percuter le véhicule poursuivi afin de le contraindre à s'arrêter. Cette intervention doit être réalisée dans une zone suffisamment dégagée et lorsque les conditions le permettent.
 - **Tirs sur les pneumatiques** : si les tentatives d'interpellation restent infructueuses après **trois sommations claires**, les agents peuvent ouvrir le feu sur les pneus du véhicule.
 - **Danger immédiat** : cette limite des trois sommations ne s'applique pas lorsque la conduite du suspect met directement en danger la vie d'autrui, notamment celle des PNJ.
 
@@ -65,7 +65,7 @@ etiquette: POLICE 5
 titre: Corruption policière
 bouton: 💰 5 Corruption
 ---
-!! La corruption au sein du VCPD est strictement interdite sans autorisation préalable du Staff.
+!! La corruption au sein du VDPD est strictement interdite sans autorisation préalable du Staff.
 
 Toute volonté de développer un personnage corrompu doit faire l'objet d'un **dossier transmis au Staff**, présentant notamment les motivations et les intentions du personnage.
 
@@ -81,6 +81,6 @@ retour: oui
 ---
 !! Tout Roleplay raciste est strictement interdit sur After Story.
 
-Aucun propos, comportement ou scénario à caractère raciste ne sera toléré, que ce soit dans le cadre du VCPD ou dans toute autre situation Roleplay.
+Aucun propos, comportement ou scénario à caractère raciste ne sera toléré, que ce soit dans le cadre du VDPD ou dans toute autre situation Roleplay.
 
 !! Tout manquement à cette règle pourra entraîner un bannissement définitif du serveur.

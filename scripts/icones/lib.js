@@ -248,7 +248,7 @@ function collectSilhouette(ctx, parts) {
             collectSilhouette(ctx, p.group);
             ctx.restore();
         } else if (p.d && p.mat && !p.noShadow) {
-            ctx.fill(toPath(p.d));
+            ctx.fill(toPath(p.d), p.rule || "nonzero"); // les trous d'une pièce restent vides
         }
     }
 }

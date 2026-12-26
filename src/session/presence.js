@@ -117,6 +117,8 @@ function stateOf(discordId, now = Date.now()) {
     const thirst = Math.round(n.thirst);
     return {
         active: Boolean(p),
+        // En cellule ou menotté (src/police/custody.js)
+        custody: require("../police/custody").stateOf(discordId, now),
         // Son téléphone : "held" (sur lui), "lost" (volé, perdu…) ou null (pas encore de téléphone)
         phone: require("../phone/handsets").statusOf(discordId),
         since: p ? p.since : null,

@@ -20,7 +20,7 @@
 //                     groupes y vendent ; monte si le produit y manque depuis longtemps
 //   événement         posé par le staff : police, fête… change demande et prix un moment
 //
-// Alerte au VCPD : au-delà de ALERT_AFTER ventes en une heure dans un secteur, chaque
+// Alerte au VDPD : au-delà de ALERT_AFTER ventes en une heure dans un secteur, chaque
 // vente y est signalée aux policiers en jeu pendant ALERT_MS (secteur et heure, jamais
 // le vendeur ni le produit). Ensuite le compte repart de zéro.
 // =========================================
@@ -41,7 +41,7 @@ const DEAL_MS = 5_000;          // durée de l'échange
 const DEAL_WAIT_MS = 60_000;    // le client s'en va si l'échange n'est pas terminé
 const HOUR = 3_600_000;
 const GROUP_MS = 2 * HOUR;      // un groupe compte comme concurrent pendant 2 h
-const ALERT_AFTER = 8;          // le VCPD est prévenu à partir de la vente suivante
+const ALERT_AFTER = 8;          // le VDPD est prévenu à partir de la vente suivante
 const ALERT_MS = 10 * 60_000;   // durée des alertes, puis le compte repart
 const ALERT_DM_MS = 60_000;     // un message privé par minute et par secteur au plus (le panel montre tout)
 const LOG_MS = 10 * 60_000;     // un seul log Discord par joueur et par secteur sur cette durée
@@ -90,7 +90,7 @@ db.exec(`
         ends_at   INTEGER NOT NULL,
         by_id     TEXT NOT NULL
     );
-    -- Dernière série d'alertes au VCPD de chaque secteur
+    -- Dernière série d'alertes au VDPD de chaque secteur
     CREATE TABLE IF NOT EXISTS street_alerts (
         sector     TEXT PRIMARY KEY,
         opened_at  INTEGER NOT NULL,
@@ -114,6 +114,10 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_street_sales_p ON street_sales(discord_id, id DESC);
     CREATE INDEX IF NOT EXISTS idx_street_sales_s ON street_sales(sector, done_at);
 `);
+// Lieu précis placé par le vendeur sur la carte (JSON { x, y, name }) : la police le reçoit si la vente est signalée
+if (!db.prepare("PRAGMA table_info(street_sales)").all().some((c) => c.name === "spot")) {
+    db.exec("ALTER TABLE street_sales ADD COLUMN spot TEXT NOT NULL DEFAULT ''");
+}
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
 // Valeur d'un barème (0 à 5) pour une demande à virgule
@@ -169,7 +173,7 @@ function recordSale(sector, itemId, now) {
         .run(sector.id, itemId, Math.max(0, m.clients - 1), Math.min(1, m.buzz + 0.08), now, now);
 }
 
-/* ---------- Alerte au VCPD ---------- */
+/* ---------- Alerte au VDPD ---------- */
 
 // Une vente vient d'être conclue : faut-il la signaler ? { sectorName, at, count, dm } ou null
 function alertAfterSale(sector, now) {
@@ -191,9 +195,9 @@ const isPolice = (discordId) => company.membershipOf(discordId)?.company?.sector
 
 // Les policiers en jeu
 function policeOnDuty() {
-    const vcpd = company.listCompanies().find((c) => c.sector === "police");
-    if (!vcpd) return [];
-    return [vcpd.boss_id, ...company.getEmployees(vcpd.id).map((e) => e.discord_id)].filter((id) => id && presence.isActive(id));
+    const vdpd = company.listCompanies().find((c) => c.sector === "police");
+    if (!vdpd) return [];
+    return [vdpd.boss_id, ...company.getEmployees(vdpd.id).map((e) => e.discord_id)].filter((id) => id && presence.isActive(id));
 }
 
 // Alertes en cours (ventes, braquages, cambriolages, véhicules volés), pour un policier seulement
@@ -249,8 +253,16 @@ function checkRoom(discordId, itemId) {
     }
 }
 
-function start({ discordId, slotId, sector: sectorId, now = Date.now(), random = Math.random }) {
+// Point de la carte de Leonida (x et y de 0 à 1024)
+function cleanSpot(spot) {
+    const ok = (v) => typeof v === "number" && v >= 0 && v <= 1024;
+    if (!spot || !ok(spot.x) || !ok(spot.y)) throw new IllegalError("Place sur la carte l'endroit exact où tu vends.");
+    return { x: Math.round(spot.x * 100) / 100, y: Math.round(spot.y * 100) / 100, name: String(spot.name || "").replace(/\s+/g, " ").trim().slice(0, 60) };
+}
+
+function start({ discordId, slotId, sector: sectorId, spot = null, now = Date.now(), random = Math.random }) {
     const sector = sectorOf(sectorId);
+    const place = spot ? cleanSpot(spot) : null;
     const slot = inv.getSlots(discordId).find((s) => s.id === Number(slotId));
     if (!slot) throw new IllegalError("Ce produit n'est plus dans ton inventaire.");
     if (!isDrug(slot.item_id)) throw new IllegalError("Ça ne se vend pas dans la rue.");
@@ -270,8 +282,8 @@ function start({ discordId, slotId, sector: sectorId, now = Date.now(), random =
             }
         }
         const recent = db.prepare("SELECT 1 FROM street_sales WHERE discord_id = ? AND sector = ? AND started_at > ?").get(String(discordId), sector.id, now - LOG_MS);
-        const id = Number(db.prepare(`INSERT INTO street_sales (discord_id, grp, sector, item_id, started_at, found_at, ends_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`).run(String(discordId), group, sector.id, slot.item_id, now, foundAt, now + SEARCH_MS).lastInsertRowid);
+        const id = Number(db.prepare(`INSERT INTO street_sales (discord_id, grp, sector, item_id, started_at, found_at, ends_at, spot)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(String(discordId), group, sector.id, slot.item_id, now, foundAt, now + SEARCH_MS, place ? JSON.stringify(place) : "").lastInsertRowid);
         return { sale: saleOut(ownRow(discordId, id), now), firstHere: !recent };
     });
 }
@@ -307,7 +319,7 @@ function finish({ discordId, saleId, now = Date.now() }) {
         inv.logHistory(discordId, "street_in", "argent", price);
         db.prepare("UPDATE street_sales SET status = 'done', done_at = ?, price = ? WHERE id = ?").run(now, price, row.id);
         recordSale(sector, itemId, now);
-        return { sale: saleOut(ownRow(discordId, row.id), now), left: inv.countOf(discordId, row.item_id), alert: alertAfterSale(sector, now) };
+        return { sale: saleOut(ownRow(discordId, row.id), now), left: inv.countOf(discordId, row.item_id), alert: alertAfterSale(sector, now), spot: row.spot ? JSON.parse(row.spot) : null };
     });
 }
 
@@ -404,6 +416,6 @@ function endEvent({ sector: sectorId, staffId }) {
 }
 
 module.exports = {
-    SEARCH_MS, DEAL_MS, ALERT_AFTER, ALERT_MS, COLUMNS, SECTORS, sectors, market, start, state, finish, cancel, policeOnDuty, alertsFor,
+    SEARCH_MS, DEAL_MS, ALERT_AFTER, ALERT_MS, COLUMNS, SECTORS, sectors, market, cleanSpot, start, state, finish, cancel, policeOnDuty, alertsFor,
     recentSales, staffView, setCells, setEvent, endEvent
 };

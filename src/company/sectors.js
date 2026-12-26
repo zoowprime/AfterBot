@@ -37,12 +37,12 @@ const SECTORS = [
     },
     {
         id: "police",
-        name: "Vice City Police Department",
+        name: "Vice Dale Police Department",
         emoji: "🚓",
         icon: "shield",
         unique: true,
-        description: "Forces de l'ordre de Vice City : patrouilles, enquêtes et maintien de l'ordre.",
-        activity: "Police municipale de Vice City."
+        description: "Forces de l'ordre de Vice Dale : patrouilles, enquêtes, cellule et maintien de l'ordre. Outils dans la tablette du VDPD.",
+        activity: "Police de Vice Dale."
     },
     {
         id: "bank",

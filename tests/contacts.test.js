@@ -122,7 +122,7 @@ test("maison : porte d'abord, sans pistolet, discret puis bruyant, aucune alerte
     assert.throws(() => contacts.order({ discordId: id, kind: "home", tier: "home", now: now + 5 * MIN }), /oublier/);
 });
 
-test("maison : pied-de-biche et ratés avancent l'appel au VCPD", () => {
+test("maison : pied-de-biche et ratés avancent l'appel au VDPD", () => {
     const { id, h, now } = burglar("home", "pied_de_biche");
     assert.equal(doIt(id, h, "entry1", "crowbar", now, 0).ok, false);
     assert.equal(heist.byId(h.id).alarm_at, now + 5 * MIN - 2 * MIN - 20_000);
@@ -185,7 +185,7 @@ test("véhicule moyen : outils, garage révélé moteur en marche, pas de livrai
     assert.throws(() => contacts.order({ discordId: t.id, kind: "car", tier: "mid", now: at }), /oublier/);
 });
 
-test("luxe : le traceur renseigne le VCPD jusqu'à ce qu'il soit grillé", () => {
+test("luxe : le traceur renseigne le VDPD jusqu'à ce qu'il soit grillé", () => {
     const t = thief("lux", "glass", "marteau", ["boitier_piratage"]);
     const alarm = t.job.data.alarmAt;
     const mine = (now) => contacts.alarms(now).find((a) => a.sector === `car:${t.job.id}`);

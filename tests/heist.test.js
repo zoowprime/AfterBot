@@ -201,7 +201,7 @@ test("inventaire plein : rien n'est perdu", () => {
     assert.ok(end().ok);
 });
 
-test("panel : sur place, équipe, alarme au VCPD en jeu après 20 secondes", async (t) => {
+test("panel : sur place, équipe, alarme au VDPD en jeu après 20 secondes", async (t) => {
     t.mock.method(street, "policeOnDuty", () => ["COP"]);
     const id = robber();
     const me = login(id);

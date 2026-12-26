@@ -10,7 +10,7 @@
 //
 // Vol de véhicule :
 //   1. begin    sur place ; 2. door (portière) puis wires (fils), un mini-jeu à chaque fois
-//   3. luxe : un traceur donne la destination au VCPD toutes les PING_MS, sauf si on le grille
+//   3. luxe : un traceur donne la destination au VDPD toutes les PING_MS, sauf si on le grille
 //   4. deliver  au garage indiqué, dans les temps, et pas plus vite que la route ne le permet
 // Le prix de vente n'est jamais annoncé : il dépend du modèle, de l'état et du traceur.
 // Lieux (repérés sur la vue aérienne de la carte) : targets.json.
@@ -282,7 +282,7 @@ function deliver({ discordId, now = Date.now() }) {
     });
 }
 
-/* ---------- VCPD ---------- */
+/* ---------- VDPD ---------- */
 
 const alarmed = (j, now) => Boolean(j.data.alarmAt) && now >= j.data.alarmAt && !(j.ended_at && j.data.alarmAt >= j.ended_at);
 
@@ -364,5 +364,5 @@ function staffStop({ jobId, staffId, now = Date.now() }) {
 
 module.exports = {
     CONTACTS, TIERS, COLORS, SPOTS, BUYERS, CAR_MS, PING_MS, byId, currentOf, order, abandon, burgle, begin, open, finish, drop, deliver, travelMs,
-    alarmed, alertOut, alarms, view, staffView, staffStop
+    alarmed, alertOut, alarms, spotOf, view, staffView, staffStop
 };

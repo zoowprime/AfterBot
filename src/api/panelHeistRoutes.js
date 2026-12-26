@@ -18,6 +18,7 @@ const { placeOf } = require("../heist/places");
 const { IllegalError } = require("../illegal/illegal");
 const { formatMoney } = require("../economy/bank");
 const bus = require("../actions/panelBus");
+const dispatch = require("../police/dispatch");
 const ui = require("../utils/embeds");
 const { sendLog, sendDm } = require("./panelLog");
 const { registerPanelContactRoutes } = require("./panelContactRoutes");
@@ -39,9 +40,12 @@ function registerPanelHeistRoutes(app, { panelAuth, client }) {
     function warnPolice(id) {
         const h = heist.byId(id);
         const a = heist.alertOut(h);
+        const title = a.kind === "burglary" ? "Cambriolage signalé" : a.door ? "Salle des coffres forcée" : "Braquage en cours";
+        const place = placeOf(h.place);
+        dispatch.raise({ kind: a.kind, ref: `heist:${h.id}`, title, detail: `${a.sectorName}, ${a.area}`, spot: { x: place.x, y: place.y, name: a.sectorName } });
         for (const officer of street.policeOnDuty()) {
             bus.notify(officer);
-            sendDm(client, officer, { embeds: [ui.info(a.kind === "burglary" ? "🚨 Cambriolage signalé" : a.door ? "🚨 Salle des coffres forcée" : "🚨 Braquage en cours",
+            sendDm(client, officer, { embeds: [ui.info(`🚨 ${title}`,
                 `**${a.sectorName}**, ${a.area}\n${a.type}. ${a.kind === "burglary" ? "Appel reçu" : "Alarme déclenchée"} <t:${Math.floor(a.at / 1000)}:t>.`)] });
         }
     }
