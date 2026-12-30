@@ -17,6 +17,7 @@
 
 const { db, transaction } = require("../database/db");
 const bank = require("./bank");
+const vault = require("./bankVault");
 const ritual = require("./bankRitual");
 
 const { BankError, formatMoney, fullName } = bank;
@@ -161,6 +162,7 @@ function runPayroll(key, { feePct, byName }) {
         });
         bank.applyMovement(company, -pay.total, { type: "payroll_out", label: `Paie groupée · ${pay.employees.length} employé(s)`, counterpartName: "Banque Winchester", byName });
         if (fee) bank.applyMovement(company, -fee, { type: "bank_fee", label: `Commission paie groupée (${String(rate).replace(".", ",")} %)`, counterpartName: "Banque Winchester", byName });
+        vault.moveRaw(fee, `Commission paie groupée · ${pay.name}`, byName);
         for (const { e, t } of targets) {
             bank.applyMovement(t, e.salary, { type: "payroll_in", label: `Salaire · ${pay.name}`, counterpartName: pay.name, counterpartAccount: businessOf(key).accountNumber, byName });
         }
@@ -226,6 +228,7 @@ function payInvoice(id, { byName, byId = null, payerCheck = null }) {
             const issuer = targetOf(i.issuer_account);
             bank.applyMovement(issuer, i.amount - fee, { type: "invoice_in", label: `Facture n°${i.id} payée · ${i.payer_name}`, counterpartName: i.payer_name, counterpartAccount: i.payer_account, byName });
         }
+        vault.moveRaw(i.status === "factored" ? i.amount : fee, i.status === "factored" ? `Facture affacturée n°${i.id} payée` : `Commission facture n°${i.id}`, byName);
         // Facture affacturée : la banque a déjà payé l'entreprise, l'argent revient à la banque
         db.prepare("UPDATE bank_invoices SET status = 'paid', closed_at = ?, closed_by = ? WHERE id = ?").run(Date.now(), text(byName, 80), i.id);
         return { invoice: invoiceView(q.invoice.get(i.id)), fee, factored: i.status === "factored" };
@@ -240,6 +243,7 @@ function factorInvoice(id, { byName }) {
         bank.applyMovement(targetOf(i.issuer_account), i.amount - fee, {
             type: "invoice_in", label: `Affacturage facture n°${i.id} (−${DEFAULTS.factoringPct} %)`, counterpartName: "Banque Winchester", byName
         });
+        vault.moveRaw(-(i.amount - fee), `Affacturage facture n°${i.id} · ${i.issuer_name}`, byName);
         db.prepare("UPDATE bank_invoices SET status = 'factored', factored_at = ? WHERE id = ?").run(Date.now(), i.id);
         return { invoice: invoiceView(q.invoice.get(i.id)), paid: i.amount - fee, fee };
     });
@@ -317,6 +321,7 @@ function closeEscrow(id, { release, keepFee = false, byName, note = "" }) {
             const back = keepFee ? e.amount - fee : e.amount;
             bank.applyMovement(targetOf(e.buyer_account), back, { type: "escrow_refund", label: `Séquestre n°${e.id} annulé`, counterpartName: "Banque Winchester", byName });
         }
+        if (release || keepFee) vault.moveRaw(fee, `Commission séquestre n°${e.id}`, byName);
         db.prepare("UPDATE bank_escrows SET status = ?, closed_at = ?, closed_by = ?, note = ? WHERE id = ?")
             .run(release ? "released" : "cancelled", Date.now(), text(byName, 80), text(note, 200), e.id);
         return escrowView(q.escrow.get(e.id));
@@ -377,12 +382,14 @@ function moveCreditLine(key, { draw, amountCents, byName }) {
             const problem = bank.ceilingError(target, amountCents);
             if (problem) throw new BankError(problem);
             bank.applyMovement(target, amountCents, { type: "credit_line", label: "Tirage ligne de trésorerie", counterpartName: "Banque Winchester", byName });
+            vault.moveRaw(-amountCents, `Tirage ligne de trésorerie · ${biz.name}`, byName);
             db.prepare("UPDATE bank_credit_lines SET used = used + ? WHERE account_key = ?").run(amountCents, biz.key);
         } else {
             const amount = Math.min(amountCents, row.used);
             if (!amount) throw new BankError("Rien à rembourser sur la ligne.");
             if (bank.balanceOf(target) < amount) throw new BankError(`Trésorerie insuffisante (${formatMoney(bank.balanceOf(target))}).`);
             bank.applyMovement(target, -amount, { type: "credit_line_repay", label: "Remboursement ligne de trésorerie", counterpartName: "Banque Winchester", byName });
+            vault.moveRaw(amount, `Ligne de trésorerie remboursée · ${biz.name}`, byName);
             db.prepare("UPDATE bank_credit_lines SET used = used - ? WHERE account_key = ?").run(amount, biz.key);
         }
         return lineView(q.line.get(biz.key), biz);
@@ -409,6 +416,7 @@ function chargeLine(key, amount, byName) {
         const target = targetOf(row.account_number);
         if (bank.balanceOf(target) >= amount) {
             bank.applyMovement(target, -amount, { type: "bank_fee", label: "Intérêts ligne de trésorerie", counterpartName: "Banque Winchester", byName });
+            vault.moveRaw(amount, `Intérêts ligne de trésorerie · ${target.name}`, byName);
             return `${formatMoney(amount)} prélevés`;
         }
         // Trésorerie vide : les intérêts s'ajoutent à la ligne (dépassement possible, à surveiller)

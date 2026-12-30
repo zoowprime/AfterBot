@@ -116,11 +116,11 @@ function panelMe(discordId, player, grade = null) {
         // Règles de création (le formulaire du panel suit les mêmes limites que /personnage)
         characterRules: { limits: characters.LIMITS, sexes: characters.SEXES, photoMax: characters.PHOTO_MAX },
         // Onglet Staff : visible seulement avec un grade (et seulement les actions permises)
-        staff: grade ? { grade, label: GRADE_LABELS[grade], can: permissionsOf(grade) } : null,
+        staff: grade ? { grade, label: GRADE_LABELS[grade], can: permissionsOf(grade), bank: bankOffice.staffAccessOf(grade) } : null,
         // Pointage « En session » + faim et soif (le RP est fermé hors session)
         session: presence.stateOf(discordId),
-        // Catégorie Banque : Resp. staff / Admin (Directeur) ou banquier nommé par le staff
-        bank: bankOffice.accessOf(discordId, grade)
+        // Poste RP à la banque (l'accès du staff est dans staff.bank)
+        bank: bankOffice.accessOf(discordId)
     };
 }
 

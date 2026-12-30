@@ -53,7 +53,7 @@ test("métiers : annuaire, service ouvert / fermé, candidature acceptée ou ref
     assert.equal(list.status, 200);
     const garage = list.body.directory.find((d) => d.name === "Garage Diaz");
     assert.ok(garage && !garage.open);
-    assert.ok(list.body.directory.some((d) => d.key === "bank"));
+    assert.deepEqual(list.body.directory.map((d) => d.name), ["Garage Diaz"]); // plus de banque automatique
     // Un non-employé voit seulement l'essentiel
     const pub = await call(job, "GET", `/api/panel/jobs/companies/${garage.id}`);
     assert.equal(pub.body.company.role, null);
@@ -84,26 +84,13 @@ test("métiers : annuaire, service ouvert / fermé, candidature acceptée ou ref
     assert.equal(company.membershipOf("JOB"), null);
 });
 
-test("métiers : candidature refusée, retirée ; banque traitée par le staff", async () => {
+test("métiers : candidature refusée, puis retirée", async () => {
     const emp = login("EMP");
     const garage = jobs.directory().find((d) => d.name === "Garage Diaz");
     await call(emp, "POST", "/api/panel/jobs/apply", { target: garage.key, motivation: MOTIVATION });
     const pending = jobs.applicationsFor(garage.key)[0];
     const no = await call(login("BOSS"), "POST", `/api/panel/jobs/applications/${pending.id}/decide`, { accept: false, answer: "Pas de poste libre" });
     assert.equal(no.body.application.status, "rejected");
-    // Banque : le patron ne peut pas décider, le staff si
-    const b = await call(emp, "POST", "/api/panel/jobs/apply", { target: "bank", motivation: MOTIVATION });
-    assert.equal(b.status, 200);
-    assert.equal((await call(login("BOSS"), "POST", `/api/panel/jobs/applications/${b.body.application.id}/decide`, { accept: true })).status, 400);
-    const resp = login("RESP");
-    const listed = await call(resp, "GET", "/api/panel/jobs");
-    assert.equal(listed.body.bankApplications.length, 1);
-    const hired = await call(resp, "POST", `/api/panel/jobs/applications/${b.body.application.id}/decide`, { accept: true });
-    assert.equal(hired.status, 200);
-    assert.ok(db.prepare("SELECT 1 FROM imperial_bankers WHERE discord_id = 'EMP' AND active = 1").get());
-    // Ouvrir la banque : réservé aux banquiers Senior et +
-    assert.equal((await call(login("JOB"), "POST", "/api/panel/jobs/bank/open", { open: true })).status, 400);
-    assert.equal((await call(resp, "POST", "/api/panel/jobs/bank/open", { open: true })).body.bankOpen.open, true);
     // Retirer sa candidature
     const again = await call(login("JOB"), "POST", "/api/panel/jobs/apply", { target: garage.key, motivation: MOTIVATION });
     assert.equal((await call(login("JOB"), "POST", `/api/panel/jobs/applications/${again.body.application.id}/withdraw`)).body.application.status, "withdrawn");

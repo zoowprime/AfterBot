@@ -100,6 +100,11 @@ const nameOf = (discordId) => {
     return c ? inv.fullName(c) : null;
 };
 
+// Banque : son équipe a l'accès banquier (src/economy/bankTeam.js, chargé ici pour éviter une boucle de require)
+function teamChangedRaw(...sectors) {
+    if (sectors.includes("bank")) require("../economy/bankTeam").syncRaw();
+}
+
 // ---------- Lecture ----------
 
 function getCompany(companyId) {
@@ -188,6 +193,7 @@ function createCompany({ bossId, name, staffId, sector = "" }) {
             INSERT INTO rp_companies (name, boss_id, created_at, created_by, sector, activity) VALUES (?, ?, ?, ?, ?, ?)`)
             .run(clean, String(bossId), Date.now(), String(staffId || ""), info?.id || "", info?.activity || "");
         log(lastInsertRowid, "create", { actorId: staffId, targetId: bossId, note: info ? `${clean} · ${info.name}` : clean });
+        teamChangedRaw(info?.id);
         return getCompany(lastInsertRowid);
     });
 }
@@ -204,6 +210,7 @@ function deleteCompanyRaw({ companyId, staffId, reason }) {
     // (les employés et le stock partent avec ON DELETE CASCADE ; on le fait aussi à la main au cas où)
     db.prepare("DELETE FROM rp_company_members WHERE company_id = ?").run(company.id);
     db.prepare("DELETE FROM rp_company_stock WHERE company_id = ?").run(company.id);
+    teamChangedRaw(company.sector);
     return { company, stock, employees };
 }
 
@@ -237,6 +244,7 @@ function resetCharacter({ discordId, staffId, reason = "" }) {
         }
         db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(discordId));
         log(m.company.id, "fire", { actorId: staffId, targetId: discordId, note });
+        teamChangedRaw(m.company.sector);
         return { character, company: { role: "employee", company: m.company } };
     });
 }
@@ -272,6 +280,7 @@ function setSector({ companyId, sector = "", staffId }) {
         if (company.sector === "realestate") require("../realestate/realestate").agencyClosedRaw(company.id);
         db.prepare("UPDATE rp_companies SET sector = ?, activity = ? WHERE id = ?").run(sectorId, info?.activity || "", company.id);
         log(company.id, "sector", { actorId: staffId, note: `${getSector(company.sector)?.name || "Classique"} → ${info?.name || "Classique"}` });
+        teamChangedRaw(company.sector, sectorId);
         return { old: company.sector || "", company: getCompany(company.id) };
     });
 }
@@ -295,6 +304,7 @@ function changeBoss({ companyId, newBossId, staffId, keepOldBoss = true }) {
                 .run(company.boss_id, company.id, Date.now(), String(staffId || ""));
         }
         log(company.id, "boss", { actorId: staffId, targetId: newBossId, note: `ancien : ${company.boss_id}` });
+        teamChangedRaw(company.sector);
         return { oldBossId: company.boss_id, company: getCompany(company.id) };
     });
 }
@@ -318,6 +328,7 @@ function staffHire({ companyId, employeeId, staffId }) {
         db.prepare("INSERT INTO rp_company_members (discord_id, company_id, hired_at, hired_by) VALUES (?, ?, ?, ?)")
             .run(String(employeeId), company.id, Date.now(), String(staffId || ""));
         log(company.id, "hire", { actorId: staffId, targetId: employeeId, note: "par le staff" });
+        teamChangedRaw(company.sector);
         return { company };
     });
 }
@@ -331,6 +342,7 @@ function staffFire({ companyId, employeeId, staffId, reason }) {
         if (!member) throw new CompanyError("Ce joueur ne travaille pas dans cette entreprise.");
         db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(employeeId));
         log(company.id, "fire", { actorId: staffId, targetId: employeeId, note: reason || "" });
+        teamChangedRaw(company.sector);
         return { company, member };
     });
 }
@@ -354,6 +366,7 @@ function hire({ bossId, employeeId }) {
         db.prepare("INSERT INTO rp_company_members (discord_id, company_id, hired_at, hired_by) VALUES (?, ?, ?, ?)")
             .run(String(employeeId), company.id, Date.now(), String(bossId));
         log(company.id, "hire", { actorId: bossId, targetId: employeeId });
+        teamChangedRaw(company.sector);
         return { company };
     });
 }
@@ -366,6 +379,7 @@ function fire({ bossId, employeeId, reason }) {
         if (!member) throw new CompanyError("Ce joueur ne travaille pas dans ton entreprise.");
         db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(employeeId));
         log(company.id, "fire", { actorId: bossId, targetId: employeeId, note: reason || "" });
+        teamChangedRaw(company.sector);
         return { company, member };
     });
 }
@@ -379,6 +393,7 @@ function quit({ discordId }) {
         }
         db.prepare("DELETE FROM rp_company_members WHERE discord_id = ?").run(String(discordId));
         log(m.company.id, "quit", { actorId: discordId });
+        teamChangedRaw(m.company.sector);
         return { company: m.company };
     });
 }

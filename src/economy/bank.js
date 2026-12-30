@@ -358,7 +358,8 @@ function writeTx(accountNumber, wallet, amount, balanceAfter, e) {
 }
 
 // Dépôt / retrait par le staff (salaire, espèces déposées…)
-function staffMove({ accountNumber, amountCents, reason, staffId, staffName, credit }) {
+// fromVault : fait par un banquier RP, l'argent vient du coffre de la banque (ou y va)
+function staffMove({ accountNumber, amountCents, reason, staffId, staffName, credit, fromVault = false }) {
     checkAmount(amountCents);
     return transaction(() => {
         const target = findAccount(accountNumber);
@@ -377,6 +378,7 @@ function staffMove({ accountNumber, amountCents, reason, staffId, staffName, cre
             byId: staffId,
             byName: staffName
         });
+        if (fromVault) require("./bankVault").moveRaw(credit ? -amountCents : amountCents, `${credit ? "Dépôt sur" : "Retrait sur"} ${target.name}`, staffName);
         // Compte Imperial : trace dans le journal d'audit de la Banque Winchester
         if (target.kind === "imperial" || target.kind === "imperial_company") {
             q.imperialAudit.run(

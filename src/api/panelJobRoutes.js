@@ -1,7 +1,7 @@
 // =========================================
 // PANEL — ONGLET MÉTIERS
 // -----------------------------------------
-//   GET  /api/panel/jobs                              annuaire (banque + entreprises), mon métier, mes candidatures
+//   GET  /api/panel/jobs                              annuaire, mon métier, mes candidatures
 //   GET  /api/panel/jobs/companies/:id                fiche : complète pour l'équipe, limitée (ouvert / fermé) sinon
 //   POST /api/panel/jobs/companies/:id/open           { open }       patron ou employé
 //   POST /api/panel/jobs/companies/:id/activity       { activity }   patron
@@ -10,10 +10,9 @@
 //   POST /api/panel/jobs/companies/:id/quit           employé
 //   POST /api/panel/jobs/companies/:id/deposit        { slotId, quantity }   patron ou employé
 //   POST /api/panel/jobs/companies/:id/withdraw       { stockId, quantity }  patron ou employé
-//   POST /api/panel/jobs/bank/open                    { open }       banquier (rang Senior et +)
 //   POST /api/panel/jobs/apply                        { target, motivation, experience, availability }
 //   POST /api/panel/jobs/applications/:id/withdraw    le candidat retire son CV
-//   POST /api/panel/jobs/applications/:id/decide      { accept, answer }  patron (ou staff pour la banque)
+//   POST /api/panel/jobs/applications/:id/decide      { accept, answer }  patron
 // Les règles d'entreprise restent dans company.js (une seule entreprise par joueur…).
 // =========================================
 
@@ -29,6 +28,8 @@ const { getItem, baseId } = require("../inventory/catalogue");
 const market = require("../trade/market");
 const sales = require("../trade/sales");
 const billing = require("../trade/billing");
+const team = require("../economy/bankTeam");
+const { isBanker } = require("../economy/imperialBankers");
 const trade = require("../trade/trade");
 const vitrine = require("../vitrine/vitrine");
 const realestate = require("../realestate/realestate");
@@ -38,14 +39,12 @@ const police = require("../police/police");
 const government = require("../government/government");
 const governmentRoutes = require("./governmentRoutes");
 const ui = require("../utils/embeds").themed("metiers");
-const { sendDm, sendLog } = require("./panelLog");
+const { sendDm } = require("./panelLog");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const hasIcon = (itemId) => fs.existsSync(path.join(ICONS, `${itemId}.png`));
 // Id de l'icône (sans le numéro : « afterphone:12 » => « afterphone »), null sans icône
 const iconOf = (itemId) => (hasIcon(baseId(itemId)) ? baseId(itemId) : null);
-const GOLD = 0xC9A45C;
-const validId = (id) => /^[A-Za-z0-9_]{1,32}$/.test(String(id));
 
 const LOG_LABELS = {
     create: "Entreprise créée", hire: "Embauche", fire: "Licenciement", quit: "Départ", deposit: "Dépôt au stock",
@@ -72,7 +71,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
     const fail = (message) => new company.CompanyError(message);
 
     const rpName = (id) => (id ? jobs.nameOf(id) || "Inconnu" : null);
-    const bankAccess = (req) => bankOffice.accessOf(req.discordId, req.grade);
+    const bankAccess = (req) => bankOffice.accessOf(req.discordId);
     const actorOf = (req) => ({ id: req.discordId, name: rpName(req.discordId) || req.discordId, access: bankAccess(req) });
 
     function companyParam(req) {
@@ -89,6 +88,9 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         return c;
     }
 
+    // Grade affiché : VDPD et banque
+    const rankOf = (c, id) => (c.sector === "bank" ? bankOffice.accessOf(id)?.label : (police.agentOf(id) || government.memberOf(id))?.label) || "";
+
     // Fiche d'une entreprise : l'équipe voit tout, les autres l'essentiel
     function companyOut(c, viewerId) {
         const m = company.membershipOf(viewerId);
@@ -104,7 +106,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             openChangedAt: c.open_changed_at || 0,
             staff: employees.length + 1,
             role,
-            rank: role ? (police.agentOf(viewerId) || government.memberOf(viewerId))?.label || "" : "",
+            rank: role ? rankOf(c, viewerId) : "",
             catalogue: sales.sellsToPlayers(c.sector) || realestate.isAgency(c)      // « Voir le catalogue » pour les joueurs
         };
         if (!role) {
@@ -114,13 +116,14 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const stock = company.stockSummary(c.id);
         return {
             ...base,
+            bank: c.sector === "bank" ? bankOffice.accessOf(viewerId) : null,      // l'onglet Banque et ses droits
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
             requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id) + (c.sector === "government" ? governmentRoutes.waitingFor(viewerId) : 0),   // commandes à préparer, courses à prendre, lois et licences (tablette)
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
-            employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at })),
+            employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at, rank: c.sector === "bank" ? rankOf(c, e.discord_id) : "" })),
             stock: {
                 weight: stock.weight,
                 maxWeight: stock.maxWeight,
@@ -141,10 +144,11 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const m = company.membershipOf(req.discordId);
         const access = bankAccess(req);
         return {
-            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: (police.agentOf(req.discordId) || government.memberOf(req.discordId))?.label || "" } : null,
+            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: rankOf(m.company, req.discordId) } : null,
             // Agent du gouvernement à la Santé (licences médicales)
             health: licences.isOfficial(req.discordId),
-            bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers), billing: billing.bankFor(req.discordId) } : null
+            // Ancien banquier qui travaille ailleurs : il garde son accès, sans être dans l'équipe
+            bank: access && m?.company.sector !== "bank" ? { ...access, billing: billing.bankFor(req.discordId) } : null
         };
     }
 
@@ -153,14 +157,13 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
     /* ---------- Lecture ---------- */
 
     app.get("/api/panel/jobs", panelAuth, handle(async (req, res) => {
-        const job = myJob(req);
         res.json({
             directory: jobs.directory(),
-            job,
+            job: myJob(req),
             applications: jobs.applicationsOf(req.discordId),
-            // CV pour la banque : traités par ceux qui nomment les banquiers (staff)
-            bankApplications: job.bank?.canHire ? jobs.applicationsFor(jobs.BANK) : [],
-            bankOpen: jobs.bankState()
+            // Lus par l'ancien panel, le temps que le nouveau site soit en ligne : à retirer ensuite
+            bankApplications: [],
+            bankOpen: { open: false, at: 0, by: "" }
         });
     }));
 
@@ -217,23 +220,12 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         res.json({ ok: true, message: `${out.quantity} × ${out.item.name} pris dans le stock.`, company: companyOut(company.getCompany(target.id), req.discordId) });
     }));
 
-    /* ---------- Banque : ouverte ou fermée ---------- */
-
-    app.post("/api/panel/jobs/bank/open", panelAuth, handle(async (req, res) => {
-        const access = bankAccess(req);
-        if (!access?.can?.operate) throw fail("Seul un banquier (rang Senior et +) ouvre ou ferme la banque.");
-        const state = jobs.setBankOpen(Boolean(req.body?.open), rpName(req.discordId));
-        res.json({ ok: true, message: state.open ? "La Banque Winchester est ouverte." : "La Banque Winchester est fermée.", bankOpen: state });
-    }));
-
     /* ---------- Candidatures ---------- */
 
     app.post("/api/panel/jobs/apply", panelAuth, handle(async (req, res) => {
         const { application, bossId } = jobs.apply(req.discordId, req.body || {});
         const text = `**${application.name}** postule chez **${application.targetName}**.\nRéponds depuis le panel : Métiers → ton entreprise → Candidatures.`;
-        if (bossId) await dm(bossId, "📄 Nouvelle candidature", text);
-        else await sendLog(client, { title: "📄 Candidature pour la Banque Winchester", memberId: req.discordId, color: GOLD,
-            fields: [{ name: "🪪 Candidat", value: application.name, inline: true }, { name: "📝 Motivation", value: application.motivation.slice(0, 1000), inline: false }] }).catch(() => {});
+        await dm(bossId, "📄 Nouvelle candidature", text);
         res.json({ ok: true, message: `Candidature envoyée à ${application.targetName}.`, application });
     }));
 
@@ -245,18 +237,14 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
     app.post("/api/panel/jobs/applications/:id/decide", panelAuth, handle(async (req, res) => {
         const actor = actorOf(req);
         const accept = Boolean(req.body?.accept);
-        let bankerCode = null;
-        const a = jobs.decide(actor, req.params.id, { accept, answer: req.body?.answer }, {
-            canBank: Boolean(actor.access?.can?.bankers),
-            hireBanker: (discordId) => {
-                if (!validId(discordId)) throw fail("Joueur introuvable.");
-                bankerCode = bankOffice.addBanker(actor, { discordId, role: "conseiller", note: "Candidature acceptée" }).code;
-            }
-        });
+        const a = jobs.decide(actor, req.params.id, { accept, answer: req.body?.answer });
+        // Nouveau banquier : son code pour l'espace banquier du téléphone
+        const isBank = accept && team.memberOf(a.applicantId) && isBanker(a.applicantId);
+        const bankerCode = isBank ? bankOffice.newBankerCode(actor, { discordId: a.applicantId }).code : null;
         let codeSent = true;
-        if (accept && a.target === jobs.BANK) {
+        if (isBank) {
             const embed = ui.themed("banque").card({
-                title: "🏦 Tu rejoins la Banque Winchester",
+                title: `🏦 Tu rejoins ${a.targetName}`,
                 description: "Ta candidature est acceptée : tu es Conseiller. Ouvre **Buck Me Imperial (Espace banquier)** sur ton téléphone et tape ce code. Ne le partage avec personne.",
                 fields: [{ name: "🔑 Code d'accès", value: `||${bankerCode}||`, inline: true }]
             });
