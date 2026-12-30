@@ -283,16 +283,53 @@ test("/warn, /mute, /kick, /ban : action faite, membre prévenu, log et réponse
     assert.equal(last.out[0][0], "editReply");
 });
 
-test("/wl : rôles, message privé, log, et annonce publique qui mentionne le joueur", async () => {
+// Salons du serveur vus par /wl ; chacun garde ce qu'il reçoit
+function guildChannels(...names) {
+    const list = new Collection();
+    names.forEach((name, n) => {
+        const channel = { id: `C${n}`, name, type: 0, sent: [], toString: () => `<#C${n}>`, send: async (p) => { assertValid(p); channel.sent.push(p); } };
+        list.set(channel.id, channel);
+    });
+    return list;
+}
+async function whitelist(channels, configured) {
     const w = world();
     const member = memberOf(w, "88", ["AR"]);
     const i = command(w, { member, options: { type: "Whitelist légale" } });
+    i.guild = { ...i.guild, channels: { fetch: async () => channels } };
+    if (configured) {
+        const logs = i.client.channels.fetch;
+        i.client = {
+            ...i.client,
+            config: { ...CONFIG, channels: { ...CONFIG.channels, whitelist: configured } },
+            channels: { fetch: async (id) => channels.get(id) || logs(id) }
+        };
+    }
     await require("../src/commands/wl").execute(i);
     assert.deepEqual([...member.roles.cache], ["WL"]);
     assert.equal(w.dms.length, 1);
     assert.equal(w.logs.length, 1);
-    assert.deepEqual(i.out.map((o) => o[0]), ["editReply", "followUp"]);
-    const announce = i.out[1][1];
-    assert.ok(!(announce.flags & MessageFlags.Ephemeral));
-    assert.deepEqual(announce.allowedMentions, { users: ["88"] });
+    // Rien de public dans le salon où la commande est tapée
+    assert.deepEqual(i.out.map((o) => o[0]), ["editReply"]);
+    return words(i.out[0][1]);
+}
+
+test("/wl : l'annonce part dans le salon whitelist et mentionne le joueur", async () => {
+    const channels = guildChannels("général", "📜・whitelist", "logs-whitelist");
+    const reply = await whitelist(channels);
+    assert.deepEqual(channels.map((c) => c.sent.length), [0, 1, 0]);
+    assert.deepEqual(channels.get("C1").sent[0].allowedMentions, { users: ["88"] });
+    assert.match(reply, /Envoyée dans <#C1>/);
+});
+
+test("/wl : CHANNEL_WHITELIST_ID passe avant le nom du salon", async () => {
+    const channels = guildChannels("whitelist", "annonces");
+    await whitelist(channels, "C1");
+    assert.deepEqual(channels.map((c) => c.sent.length), [0, 1]);
+});
+
+test("/wl : sans salon whitelist, rien n'est publié ailleurs et le staff est prévenu", async () => {
+    const channels = guildChannels("général");
+    assert.match(await whitelist(channels), /Non envoyée/);
+    assert.equal(channels.get("C0").sent.length, 0);
 });
