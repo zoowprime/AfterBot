@@ -178,6 +178,9 @@ test("un mois complet avec 150 habitants : pas un centime créé, aucun secteur 
     for (const [k, v] of Object.entries(gains)) assert.ok(v >= 0 && v <= 1500 * 31, `${k} : ${v}`);
     assert.ok(gains.fastfood > 0 && gains.government > 0);
     assert.ok(fund.reserve() > fund.START / 4, "la réserve tient");
+    // Un héritage ou un nouveau métier du dernier matin peut dépasser le plafond : il s'applique au matin suivant
+    life.settleDay(t + 86_400_000, () => 0.5);
+    assert.strictEqual(world(), before);
     const wallets = people().filter((p) => p.active).map((p) => p.wallet / p.salary);
     assert.ok(Math.max(...wallets) <= 21, "aucun PNJ n'accumule");
     // Employés chez les joueurs : leur paie reste une petite part des achats des PNJ
