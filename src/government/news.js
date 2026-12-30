@@ -16,9 +16,10 @@ const { CompanyError } = company;
 const PER_DAY = 2;
 const DAY_MS = 24 * 3600_000;
 const SHOW_MS = 6 * 3600_000;
+const ECONOMY_MS = 20 * 3600_000;   // crises des entreprises de PNJ, annoncées le matin : visibles le soir
 const TITLE_MAX = 80;
 const BODY_MAX = 500;
-const KINDS = ["info", "urgent"];   // « law », « tax » et « election » : écrites toutes seules
+const KINDS = ["info", "urgent"];   // « law », « tax », « election » et « economy » (src/npc/firms.js) : écrites toutes seules
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS gov_news (
@@ -33,7 +34,7 @@ db.exec(`
 
 const out = (r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, author: company.nameOf(r.author_id) || "", at: r.at });
 const list = () => db.prepare("SELECT * FROM gov_news ORDER BY id DESC LIMIT 30").all().map(out);
-const fresh = (now = Date.now()) => db.prepare("SELECT * FROM gov_news WHERE at > ? ORDER BY id DESC LIMIT 3").all(now - SHOW_MS).map(out);
+const fresh = (now = Date.now()) => db.prepare("SELECT * FROM gov_news WHERE at > ? OR (kind = 'economy' AND at > ?) ORDER BY id DESC LIMIT 3").all(now - SHOW_MS, now - ECONOMY_MS).map(out);
 const leftToday = (now = Date.now()) => Math.max(0, PER_DAY - db.prepare("SELECT COUNT(*) AS n FROM gov_news WHERE kind IN ('info', 'urgent') AND at > ?").get(now - DAY_MS).n);
 
 function addRaw({ kind, title, body, authorId }) {

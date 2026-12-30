@@ -11,6 +11,7 @@
 //   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial,
 //                                                 card, card-limits, card-status (toutes les cartes du client)
 //   GET  /api/panel/bank/residents                habitants (PNJ) qui ont un compte ; POST /:id/<freeze|unfreeze|close>
+//   POST /api/panel/bank/firms/:id/loan           { amount } prêt du coffre à une entreprise de PNJ en difficulté
 //   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
 //   GET  /api/panel/bank/bankers                  banquiers ; POST ajout = staff ; rang, retrait, code = staff ou patron
 //   GET  /api/panel/bank/vault                    coffre : solde, semaine, derniers mouvements
@@ -45,6 +46,7 @@ const { CompanyError } = require("../company/company");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds").themed("banque");
 const live = require("./live");
+const npcFirms = require("../npc/firms");
 const npcAccounts = require("../npc/accounts");
 const { sendDm, userOf } = require("./panelLog");
 
@@ -164,11 +166,16 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         res.json({ clients: clients.slice(0, 300), total: clients.length });
     }));
 
-    route.get("/bank/residents", panelAuth, need("view"), handle((req, res) => res.json(npcAccounts.view())));
+    route.get("/bank/residents", panelAuth, need("view"), handle((req, res) => res.json({ ...npcAccounts.view(), firm: npcFirms.publicView() })));
+
+    route.post("/bank/firms/:id/loan", panelAuth, need("operate"), handle(async (req, res) => {
+        const message = npcFirms.lend(await actorOf(req), { id: req.params.id, dollars: req.body?.amount });
+        res.json({ message, ...npcAccounts.view(), firm: npcFirms.publicView() });
+    }));
 
     route.post("/bank/residents/:id/:op", panelAuth, need("operate"), handle(async (req, res) => {
         const message = npcAccounts.act(await actorOf(req), { id: req.params.id, op: req.params.op, reason: req.body?.note });
-        res.json({ message, ...npcAccounts.view() });
+        res.json({ message, ...npcAccounts.view(), firm: npcFirms.publicView() });
     }));
 
     route.get("/bank/clients/:id", panelAuth, need("view"), handle(async (req, res) => {

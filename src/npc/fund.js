@@ -35,13 +35,17 @@ db.exec(`
     );
     CREATE TABLE IF NOT EXISTS npc_days (
         day     TEXT NOT NULL,          -- AAAA-MM-JJ
-        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale | drug | contraband | incometax | relief | bankfee
+        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale | drug | contraband | incometax | relief | bankfee | firmloan | firmrepay
         ref     INTEGER NOT NULL DEFAULT 0,   -- entreprise du joueur (sale, refund, tax, shopwage)
         amount  INTEGER NOT NULL,
         n       INTEGER NOT NULL,
         PRIMARY KEY (day, kind, ref)
     );
 `);
+
+const has = new Set(db.prepare("PRAGMA table_info(npc_companies)").all().map((c) => c.name));
+// Difficultés et faillites : firms.js
+for (const name of ["trouble_until", "closed_until", "need", "raised", "loan"]) if (!has.has(name)) db.exec(`ALTER TABLE npc_companies ADD COLUMN ${name} INTEGER NOT NULL DEFAULT 0`);
 
 const get = (key, fallback = 0) => db.prepare("SELECT value FROM npc_state WHERE key = ?").get(key)?.value ?? fallback;
 const set = (key, value) => db.prepare("INSERT INTO npc_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
@@ -55,7 +59,8 @@ function record(kind, amount, now, ref = 0) {
 }
 const dayTotal = (kind, ref, now) => db.prepare("SELECT amount FROM npc_days WHERE day = ? AND kind = ? AND ref = ?").get(dayOf(now), kind, ref)?.amount || 0;
 
-const companies = () => db.prepare("SELECT * FROM npc_companies ORDER BY id").all();
+const allCompanies = () => db.prepare("SELECT * FROM npc_companies ORDER BY id").all();
+const companies = () => allCompanies().filter((c) => !c.closed_until);      // en faillite : plus d'emplois ni de recettes
 const reserve = () => get("reserve");
 function moveReserve(delta) {
     const after = reserve() + delta;
@@ -112,6 +117,6 @@ function reliefRaw(cents, now = Date.now()) {
 }
 
 // Tout l'argent des PNJ
-const total = () => reserve() + companies().reduce((s, c) => s + c.cash, 0) + (db.prepare("SELECT SUM(wallet + bank) AS n FROM npc_people").get().n || 0);
+const total = () => reserve() + allCompanies().reduce((s, c) => s + c.cash, 0) + (db.prepare("SELECT SUM(wallet + bank) AS n FROM npc_people").get().n || 0);
 
-module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, contrabandRaw, spendable, payRaw, reliefRaw, total };
+module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, allCompanies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, contrabandRaw, spendable, payRaw, reliefRaw, total };

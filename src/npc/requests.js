@@ -28,6 +28,7 @@ const fund = require("./fund");
 const npcs = require("./npcs");
 const accounts = require("./accounts");
 const family = require("./family");
+const trust = require("./trust");
 
 const { CompanyError } = company;
 const MIN = 60_000;
@@ -144,6 +145,7 @@ function spawn(now, random) {
     const perHour = npcs.getSetting("requests");
     const online = new Set(presence.activeIds());
     if (!online.size) return 0;
+    expireRaw(now);
     const running = live(now);
     let made = 0;
     for (const c of company.listCompanies()) {
@@ -164,9 +166,9 @@ function spawn(now, random) {
             continue;
         }
         const sick = c.sector === "hospital" ? people.filter((p) => p.sick_until > now) : [];
-        const pool = sick.length ? sick : people.filter((p) => p.sick_until <= now && (cast.PUBLIC.includes(c.sector) || cast.servicesOf(p).includes(c.sector)));
+        const pool = sick.length ? sick : people.filter((p) => p.sick_until <= now && trust.of(p.id, c.id) > trust.AVOID && (cast.PUBLIC.includes(c.sector) || cast.servicesOf(p).includes(c.sector)));
         if (!pool.length) continue;
-        const p = cast.pick(random, pool);
+        const p = weighted(pool.map((x) => ({ ...x, w: trust.weight(x.id, c.id) })), random);
         const [title, text, min, max, minutes] = (c.sector === "police" && lawBroken(p, random)) || cast.pick(random, needs.filter((n) => Boolean(n[5]) === sick.length > 0));
         const price = cast.between(random, min, max);
         if (fund.spendable(p) < price * 100 || netToday(c.id, now) + price * 100 > npcs.getSetting("cap") * 100) continue;
@@ -175,6 +177,14 @@ function spawn(now, random) {
     }
     db.prepare("DELETE FROM npc_requests WHERE at < ?").run(now - OLD);
     return made;
+}
+
+// Personne n'a répondu, ou la scène n'a jamais été terminée
+function expireRaw(now) {
+    for (const r of db.prepare("SELECT * FROM npc_requests WHERE status IN ('open', 'taken') AND expires_at <= ?").all(now)) {
+        setStatus(r.id, "lost");
+        if (!r.kind) trust.changeRaw(r.npc_id, r.company_id, r.status === "open" ? "ignored" : "dropped");
+    }
 }
 
 function addRaw({ npcId, c, title, text, price, minutes, kind = "", errandId = 0, now, openMs = OPEN_MS }) {
@@ -209,7 +219,7 @@ function lawBroken(p, random) {
 function out(r) {
     const p = person(r.npc_id);
     return {
-        id: r.id, kind: r.kind, title: r.title, text: r.text, price: r.price, minutes: r.minutes, status: r.status, countered: Boolean(r.countered), raiseMax: RAISE_MAX, negotiable: r.price > 0 && company.getCompany(r.company_id)?.sector !== "police",
+        id: r.id, kind: r.kind, trust: trust.word(r.npc_id, r.company_id), title: r.title, text: r.text, price: r.price, minutes: r.minutes, status: r.status, countered: Boolean(r.countered), raiseMax: RAISE_MAX, negotiable: r.price > 0 && company.getCompany(r.company_id)?.sector !== "police",
         expiresAt: r.expires_at, readyAt: r.ready_at, name: p ? npcs.fullName(p) : "Un habitant", job: p?.job || "", district: p?.district || "", avatar: p ? JSON.parse(p.avatar) : null
     };
 }
@@ -246,6 +256,7 @@ function refuse({ actorId, id, now = Date.now() }) {
     const { r, p } = requireOne(actorId, id, "open", now);
     setStatus(r.id, "refused");
     if (r.kind === "account") accounts.refused({ actorId, npc: p, now });
+    else trust.changeRaw(p.id, r.company_id, "refused");
     tell(r.company_id);
     return `${npcs.fullName(p)} repart.`;
 }
@@ -257,10 +268,11 @@ function counter({ actorId, id, price, now = Date.now(), random = Math.random })
     if (!r.price || c.sector === "police") throw new CompanyError("Rien à négocier ici.");
     if (r.countered) throw new CompanyError("Tu as déjà négocié : accepte ou refuse.");
     if (!Number.isInteger(n) || n <= r.price || n > max) throw new CompanyError(`Demande un prix entre ${r.price + 1} et ${max} $.`);
-    const limit = r.price * (1 + (cast.PERSONALITIES[p.personality]?.tolerance || 0) + random() * 0.12);
+    const limit = r.price * (1 + (cast.PERSONALITIES[p.personality]?.tolerance || 0) + trust.of(p.id, c.id) / 1000 + random() * 0.12);
     const agreed = n <= limit && fund.spendable(p) >= n * 100;
     const leaves = !agreed && random() < 0.35;
     db.prepare("UPDATE npc_requests SET countered = 1, price = ?, status = ? WHERE id = ?").run(agreed ? n : r.price, leaves ? "refused" : "open", r.id);
+    if (leaves) trust.changeRaw(p.id, c.id, "greedy");
     tell(r.company_id);
     const name = npcs.fullName(p);
     return agreed ? `${name} accepte ${n} $.` : leaves ? `Trop cher : ${name} s'en va.` : `${name} ne mettra pas plus de ${r.price} $.`;
@@ -289,6 +301,7 @@ function finish({ actorId, id, now = Date.now() }) {
             if (tax) fund.record("tax", tax, now, c.id);
         }
         if (c.sector === "hospital") db.prepare("UPDATE npc_people SET sick_until = 0 WHERE id = ?").run(p.id);
+        if (c.sector !== "police" || !cents) trust.changeRaw(p.id, c.id, "served");       // une amende ne fait pas plaisir
         npcs.event(p.id, "service", `${c.name} : ${r.title.toLowerCase()}`, { shopId: c.id, amount: -cents, now });
         tell(c.id);
         return cents ? `${name} paie ${(cents / 100).toLocaleString("fr-FR")} $. L'argent est dans la caisse.` : `Affaire réglée : ${name} te remercie.`;
@@ -298,6 +311,7 @@ function finish({ actorId, id, now = Date.now() }) {
 function drop({ actorId, id, now = Date.now() }) {
     const { r, p } = requireOne(actorId, id, "taken", now);
     setStatus(r.id, "refused");
+    if (!r.kind) trust.changeRaw(p.id, r.company_id, "dropped");
     tell(r.company_id);
     return `Tu laisses ${npcs.fullName(p)} repartir.`;
 }

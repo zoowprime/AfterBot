@@ -14,6 +14,7 @@
 const company = require("../company/company");
 const invoices = require("../farm/invoices");
 const metal = require("../metal/metal");
+const firms = require("./firms");
 const { getItem } = require("../inventory/catalogue");
 
 const RAW = {
@@ -25,6 +26,7 @@ const isProduction = (sector) => Object.hasOwn(RAW, sector || "");
 // Une journée de travail (dans une transaction) : valeur produite, en centimes
 function produceRaw(c, workers, { output, max }) {
     if (!isProduction(c?.sector) || !output) return 0;
+    if (firms.workersSlowed(c.sector)) output = Math.ceil(output / 2);     // pénurie : firms.js
     const made = new Map();
     for (let i = 0; i < workers; i++) {
         const [item, have] = RAW[c.sector].map((id) => [id, metal.stockCount(c.id, id)]).sort((a, b) => a[1] - b[1])[0];
