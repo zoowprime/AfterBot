@@ -254,6 +254,7 @@ function resetPlayer(discordId) {
                     WHERE discord_id = ?`).run(id);
         // Son appareil et les données gardées par le téléphone (contacts, fonds d'écran…)
         require("../phone/handsets").forget(id);
+        require("../phone/tablets").forget(id);
         db.prepare("DELETE FROM players WHERE discord_id = ?").run(id);
         return { player, company };
     });

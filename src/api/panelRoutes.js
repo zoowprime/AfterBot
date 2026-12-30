@@ -44,6 +44,7 @@ const realestate = require("../realestate/realestate");
 const { renderRegistration } = require("../dealership/render");
 const presence = require("../session/presence");
 const handsets = require("../phone/handsets");
+const tablets = require("../phone/tablets");
 const applications = require("../applications/applications");
 const { memojiUrl } = require("../phone/pictures");
 
@@ -136,7 +137,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
             cell: s.cell,
             itemId: s.item_id,
             // Plusieurs téléphones sur soi : on reconnaît le sien
-            name: withImages && handsets.describeFor(discordId, s.item_id)?.own ? `Mon ${s.item.name}` : s.item.name,
+            name: withImages && (handsets.describeFor(discordId, s.item_id) || tablets.describeFor(discordId, s.item_id))?.own ? `Mon ${s.item.name}` : s.item.name,
             quantity: s.quantity,
             // poids de la case en grammes (même calcul que le bot)
             weight: inv.rowWeight(s.item_id, s.quantity),
@@ -148,6 +149,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             document: Boolean(s.item.document),
             // Téléphone : { id, own, blocked } (own : le sien ; blocked : remplacé, ne s'ouvre plus)
             phone: handsets.describeFor(discordId, s.item_id),
+            // AfterPad : { id, color, own, blocked }
+            tablet: tablets.describeFor(discordId, s.item_id),
             stackable: Boolean(s.item.stackable),
             // « Utiliser » depuis le panel : nourriture, boissons, soins (les papiers se montrent sur Discord)
             usable: ["consume", "pack"].includes(s.item.use?.kind),

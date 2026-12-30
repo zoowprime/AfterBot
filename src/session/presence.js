@@ -123,6 +123,8 @@ function stateOf(discordId, now = Date.now()) {
         coma: require("../hospital/coma").stateOf(discordId, now),
         // Son téléphone : "held" (sur lui), "lost" (volé, perdu…) ou null (pas encore de téléphone)
         phone: require("../phone/handsets").statusOf(discordId),
+        // Son AfterPad : { id, color, held, locked } ou null (il n'en a pas)
+        tablet: require("../phone/tablets").stateOf(discordId),
         since: p ? p.since : null,
         // Heure de la prochaine question « Toujours en jeu ? » et heure limite pour y répondre
         promptAt: p ? p.confirmed_at + PROMPT_MS : null,

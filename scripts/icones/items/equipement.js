@@ -25,6 +25,39 @@ function nylon(alpha = 0.12) {
 }
 
 module.exports = {
+    // AfterPad : tablette couchée, même fond d'écran que l'AfterPhone, icônes et barre du bas
+    afterpad: {
+        parts: [
+            { d: P.rrect(40, 47, 26, 5, 2), mat: "acier", rimWidth: 0.6 },
+            { d: P.rrect(18, 50, 220, 158, 17), mat: "acier_noir", spec: 0.3 },
+            { d: P.rrect(24, 56, 208, 146, 12), mat: couleur("#0a0610", { spec: 0 }), flat: true, rimWidth: 0.8 },
+            (ctx) => {
+                const screen = new (require("@napi-rs/canvas").Path2D)(P.rrect(30, 62, 196, 134, 8));
+                ctx.save();
+                ctx.clip(screen);
+                const g = ctx.createLinearGradient(30, 62, 226, 196);
+                g.addColorStop(0, "#ff4fb8"); g.addColorStop(0.5, "#7a2be0"); g.addColorStop(1, "#02c4e0");
+                ctx.fillStyle = g; ctx.fillRect(30, 62, 196, 134);
+                ctx.fillStyle = "rgba(255,224,150,0.9)";
+                ctx.beginPath(); ctx.arc(74, 122, 26, 0, 7); ctx.fill();
+                ctx.fillStyle = "rgba(122,43,224,0.75)";
+                for (let i = 0; i < 4; i++) ctx.fillRect(44, 122 + i * 7, 60, 1.8 + i);
+                ["#34c759", "#0a84ff", "#ff9f0a", "#ff375f", "#ffffff", "#5e5ce6", "#30b0c7", "#1c1c1e"].forEach((c, i) => {
+                    ctx.fillStyle = c;
+                    ctx.beginPath(); ctx.roundRect(120 + (i % 4) * 25, 82 + Math.floor(i / 4) * 27, 18, 18, 5); ctx.fill();
+                });
+                ctx.fillStyle = "rgba(255,255,255,0.3)";
+                ctx.beginPath(); ctx.roundRect(72, 164, 112, 26, 9); ctx.fill();
+                ["#34c759", "#0a84ff", "#ff2d78", "#f4f4f6", "#af52de"].forEach((c, i) => {
+                    ctx.fillStyle = c;
+                    ctx.beginPath(); ctx.roundRect(79 + i * 20.5, 169, 16, 16, 4.5); ctx.fill();
+                });
+                ctx.fillStyle = "rgba(255,255,255,0.13)";
+                ctx.beginPath(); ctx.moveTo(30, 62); ctx.lineTo(130, 62); ctx.lineTo(76, 196); ctx.lineTo(30, 196); ctx.fill();
+                ctx.restore();
+            }
+        ]
+    },
     // Sac de sport : polochon noir avec bandes, poignées et fermeture éclair
     // AfterPhone : téléphone debout, écran allumé aux couleurs After Story (rose → violet → cyan)
     afterphone: {

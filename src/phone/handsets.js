@@ -222,8 +222,10 @@ const TOTAL_MAX = 8_000_000;
 // Le code de déverrouillage reste au propriétaire : le voleur ne le lit pas et ne le change pas
 const PASSCODE = "afterphone.system.passcode";
 
-function readState(discordId, { stolen = false } = {}) {
-    const rows = db.prepare("SELECT key, value FROM phone_state WHERE discord_id = ?").all(String(discordId));
+// key : une seule donnée (facultatif)
+function readState(discordId, { stolen = false, key = null } = {}) {
+    const rows = db.prepare("SELECT key, value FROM phone_state WHERE discord_id = :who AND (:key IS NULL OR key = :key)")
+        .all({ who: String(discordId), key });
     return Object.fromEntries(rows.filter((r) => !(stolen && r.key === PASSCODE)).map((r) => [r.key, r.value]));
 }
 
@@ -247,10 +249,12 @@ function writeState(discordId, { key, value }, { stolen = false } = {}) {
 
 function registerHandsetRoutes(app, { auth, handle }) {
     app.get("/api/phone/state", auth, (req, res) => {
-        res.json({ state: readState(req.player.discord_id, { stolen: Boolean(req.stolen) }) });
+        res.json({ state: readState(req.player.discord_id, { stolen: Boolean(req.stolen), key: req.query.key ? String(req.query.key) : null }) });
     });
     app.post("/api/phone/state", auth, handle((req, res) => {
         writeState(req.player.discord_id, req.body || {}, { stolen: Boolean(req.stolen) });
+        // Téléphone et AfterPad ouverts en même temps : l'autre relit cette donnée (from : l'écran qui l'a changée)
+        live.emit(req.player.discord_id, "phoneState", { key: String(req.body.key), from: String(req.body.from || "").slice(0, 20) });
         res.json({ ok: true });
     }));
 }

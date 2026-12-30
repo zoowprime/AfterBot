@@ -138,6 +138,8 @@ test("appel : sonnerie, décroché, signal, fin", async () => {
     await call(cb, "POST", `/api/calls/${callId}/answer`);
     ev = await nextA();
     assert.equal(ev[0].data.kind, "answered");
+    ev = await nextB(); // son autre appareil (téléphone ou AfterPad) arrête de sonner
+    assert.equal(ev[0].data.kind, "elsewhere");
     await call(ca, "POST", `/api/calls/${callId}/signal`, { signal: { type: "offer", sdp: "x" } });
     ev = await nextB();
     assert.equal(ev[0].data.signal.type, "offer");
