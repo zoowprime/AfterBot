@@ -8,6 +8,8 @@
 //   POST /api/panel/trade/:companyId/requests/:id/:op     fournisseur : ship | refuse { answer }
 //   POST /api/panel/trade/:companyId/stock/:op            deposit { slotId, quantity } | withdraw { stockId, quantity }
 //   POST /api/panel/trade/:companyId/sales                { buyerId, lines }  (+ /:id/cancel)
+//   GET  /api/panel/trade/:companyId/invoices             factures libres (services), tous les métiers
+//   POST /api/panel/trade/:companyId/invoices             { buyerId, lines: [{ name, quantity, price }], note }  (+ /:id/cancel)
 //   GET  /api/panel/trade/:companyId/cash                 direction : caisse et mouvements
 //   POST /api/panel/trade/:companyId/cash/:op             patron : out { amount } | in { amount, method }
 //   POST /api/panel/trade/:companyId/managers             { memberId, on }  patron
@@ -24,6 +26,7 @@ const bank = require("../economy/bank");
 const invoices = require("../farm/invoices");
 const trade = require("../trade/trade");
 const sales = require("../trade/sales");
+const billing = require("../trade/billing");
 const workshop = require("../trade/workshop");
 const vitrine = require("../vitrine/vitrine");
 const taxi = require("../taxi/taxi");
@@ -125,6 +128,23 @@ function registerPanelTradeRoutes(app, { panelAuth, client }) {
     app.post(`${root}/sales/:id/cancel`, panelAuth, handle(async (req, res, who) => {
         invoices.cancel({ ...who, invoiceId: req.params.id });
         res.json({ message: "Vente annulée : les produits sont de retour dans le stock.", view: view(who) });
+    }));
+
+    /* ---------- Factures libres (services) ---------- */
+
+    app.get(`${root}/invoices`, panelAuth, handle(async (req, res, who) => {
+        res.json(billing.view(who.actorId, who.companyId));
+    }));
+
+    app.post(`${root}/invoices`, panelAuth, handle(async (req, res, who) => {
+        const b = req.body || {};
+        const out = billing.create({ ...who, buyerId: b.buyerId, lines: b.lines, note: b.note });
+        res.json({ message: `Facture ${out.number} remise à ${out.buyer} : elle s'affiche sur son écran.`, billing: billing.view(who.actorId, who.companyId) });
+    }));
+
+    app.post(`${root}/invoices/:id/cancel`, panelAuth, handle(async (req, res, who) => {
+        billing.cancel({ ...who, invoiceId: req.params.id });
+        res.json({ message: "Facture annulée.", billing: billing.view(who.actorId, who.companyId) });
     }));
 
     /* ---------- Direction ---------- */

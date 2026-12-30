@@ -500,7 +500,8 @@ for (const sector of Object.keys(market.MARKET)) {
     invoices.registerSeller(sector, {
         products: Object.fromEntries(market.offersOf(sector).map((o) => [o.itemId, o.price])),
         trade: getSector(sector)?.name || "Entreprise",
-        access: sector === HOSPITAL ? () => { throw new CompanyError("L'hôpital facture depuis son onglet Hôpital."); } : requireWorker
+        access: sector === HOSPITAL ? () => { throw new CompanyError("L'hôpital facture depuis son onglet Hôpital, ou l'app Factures de sa tablette."); } : requireWorker,
+        moveFunds: sector === HOSPITAL ? hospitalFunds.moveRaw : null
     });
 }
 
