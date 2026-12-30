@@ -25,6 +25,7 @@ const store = require("./store");
 const roles = require("./roles");
 const { LAYOUT, POLES } = require("./layout");
 const { channelOf } = require("./organizer");
+const { wikiUrl } = require("../rules/retire");
 
 const VIOLET = 0xA45CFF;
 const UNKNOWN_MESSAGE = 10008;
@@ -81,7 +82,8 @@ async function withBanner(name, look, box) {
 
 function homeMessage(guild, now = Date.now()) {
     const url = ui.panelUrl(guild.client.config.api?.phoneUrl);
-    const links = [linkTo(guild, "reglement", "Règlement", "📜"), linkTo(guild, "tickets", "Tickets", "🎫"), linkTo(guild, "sessions", "Sessions", "📅"), url && ui.panelButton(url)].filter(Boolean);
+    const wiki = wikiUrl(guild.client.config.api?.phoneUrl);
+    const links = [wiki && new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel("Règlement").setEmoji("📖").setURL(wiki), linkTo(guild, "tickets", "Tickets", "🎫"), linkTo(guild, "sessions", "Sessions", "📅"), url && ui.panelButton(url)].filter(Boolean);
     return withBanner("accueil", { scene: 4, color: "#A45CFF", kicker: "ACCUEIL", title: "Ta nouvelle vie" }, (card) => {
         card.addTextDisplayComponents(ui.text(homeText(guild, now)))
             .addActionRowComponents(new ActionRowBuilder().addComponents(button("home_start", "Par où je commence ?", "🧭", ButtonStyle.Primary)));
@@ -119,11 +121,12 @@ function guideCard(member, now = Date.now()) {
         }
     } else {
         title = "🧭 Tes premiers pas";
+        const wiki = wikiUrl(guild.client.config.api?.phoneUrl);
         lines.push(
-            `**1.** Lis la mentalité et le règlement : ${mention(guild, "reglement", "le règlement")}.`,
+            `**1.** Lis la mentalité et le règlement ${wiki ? `dans [le wiki du panel](${wiki})` : "dans le wiki du panel"}.`,
             `**2.** Découvre l'histoire de la ville : ${mention(guild, "lore", "le lore")}.`,
-            "**3.** Prépare ton personnage : son nom, son passé, ce qu'il vient chercher ici.",
-            `**4.** Rejoins ${mention(guild, "attenteEntretien", "le vocal d'attente")} : un membre du staff vient te chercher pour ton entretien.`,
+            "**3.** Remplis ta candidature sur le panel : toi, puis ton personnage. Le staff te répond en message privé.",
+            `**4.** Candidature acceptée ? Rejoins ${mention(guild, "attenteEntretien", "le vocal d'attente")} : un membre du staff vient te chercher pour ton entretien.`,
             "",
             "Une fois whitelisté, la ville s'ouvre à toi.",
             `🎫 Une question avant de te lancer ? ${mention(guild, "tickets", "Ouvre un ticket")}.`

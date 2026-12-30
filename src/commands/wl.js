@@ -77,7 +77,7 @@ module.exports = {
 
         try {
             await joueur.roles.add(roles.whitelist);
-            for (const old of [roles.arrivant, roles.oralEnCours]) {
+            for (const old of [roles.arrivant, roles.oralEnCours, roles.candidatureValidee]) {
                 if (old && joueur.roles.cache.has(old)) await joueur.roles.remove(old);
             }
         } catch (error) {

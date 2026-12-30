@@ -6,7 +6,7 @@
 // l'arrivée et pour le départ. Salon : CHANNEL_WELCOME_ID (voir src/config.js).
 // =========================================
 
-const { AttachmentBuilder, ContainerBuilder, MessageFlags, escapeMarkdown } = require("discord.js");
+const { ActionRowBuilder, AttachmentBuilder, ContainerBuilder, MessageFlags, escapeMarkdown } = require("discord.js");
 const ui = require("../utils/embeds");
 const { avatarBanner, readableName } = require("../visuals/banners");
 
@@ -26,7 +26,7 @@ function textOf(kind, member, config) {
     }
     const tickets = config.channels.tickets;
     return `### 🌴 Bienvenue ${member}\n` +
-        "Pose tes valises, ta nouvelle vie commence ici. Prochaine étape : ton **entretien vocal** pour obtenir la whitelist." +
+        "Pose tes valises, ta nouvelle vie commence ici. Prochaine étape : ta **candidature sur le panel**, puis ton entretien vocal pour obtenir la whitelist." +
         (tickets ? `\n-# Une question ? Ouvre un ticket dans <#${tickets}>.` : "");
 }
 
@@ -41,11 +41,14 @@ async function memberCard(kind, member, config) {
         subtitle: arrival ? (total ? `Tu es le membre n° ${count(total)}` : "Ton histoire commence ici.") : "Une histoire se termine.",
         avatarUrl: member.user.displayAvatarURL({ extension: "png", size: 256 })
     });
+    const box = new ContainerBuilder()
+        .setAccentColor(look.color)
+        .addMediaGalleryComponents(ui.image(file, `${arrival ? "Arrivée" : "Départ"} de ${name}`))
+        .addTextDisplayComponents(ui.text(textOf(kind, member, config)));
+    const url = arrival && ui.panelUrl(config.api?.phoneUrl);
+    if (url) box.addActionRowComponents(new ActionRowBuilder().addComponents(ui.panelButton(url)));
     return {
-        components: [new ContainerBuilder()
-            .setAccentColor(look.color)
-            .addMediaGalleryComponents(ui.image(file, `${arrival ? "Arrivée" : "Départ"} de ${name}`))
-            .addTextDisplayComponents(ui.text(textOf(kind, member, config)))],
+        components: [box],
         files: [new AttachmentBuilder(picture, { name: file })],
         flags: MessageFlags.IsComponentsV2,
         allowedMentions: { users: arrival ? [member.id] : [] }
