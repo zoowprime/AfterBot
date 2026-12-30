@@ -28,6 +28,7 @@ const inv = require("../inventory/inventory");
 const { getItem, baseId } = require("../inventory/catalogue");
 const market = require("../trade/market");
 const sales = require("../trade/sales");
+const billing = require("../trade/billing");
 const trade = require("../trade/trade");
 const vitrine = require("../vitrine/vitrine");
 const realestate = require("../realestate/realestate");
@@ -141,7 +142,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: police.agentOf(req.discordId)?.label || "" } : null,
             // Agent du gouvernement à la Santé (licences médicales)
             health: licences.isOfficial(req.discordId),
-            bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers) } : null
+            bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers), billing: billing.bankFor(req.discordId) } : null
         };
     }
 

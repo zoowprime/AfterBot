@@ -17,6 +17,7 @@
 //   - le concessionnaire (src/dealership/sales.js) : une facture payée remet le véhicule, une
 //     facture annulée le remet sur le parc ;
 //   - tous les autres secteurs (src/trade/) : leurs produits viennent de src/trade/market.js.
+// Facture libre (services, prestations), pour tous les métiers : src/trade/billing.js.
 // (Les tables gardent leur nom « farm_ » d'origine.)
 // =========================================
 
@@ -45,6 +46,7 @@ const PRODUCTS = {
 // Selon le secteur : qui peut vendre, quels produits, et ce qui s'affiche.
 // paid / cancelled (facultatif) : appelés dans la transaction pour TOUTE facture (l'entreprise a pu
 // changer de secteur entre-temps) : chacun reconnaît les siennes à leur numéro
+// moveFunds (facultatif) : la caisse qui encaisse, si ce n'est pas farm_funds (l'hôpital a la sienne)
 const SELLERS = {
     [farm.SECTOR]: { products: PRODUCTS, trade: "Exploitation agricole", access: farm.requireFarmer },
     [metal.SECTOR]: { products: metalRecipes.PRICES, trade: "Métallurgie", access: metal.requireWorker }
@@ -300,12 +302,12 @@ function cancel({ actorId, companyId, invoiceId }) {
 }
 
 // Annulée d'office : bien repris, client disparu… (src/realestate/). À appeler dans une transaction.
-function cancelRaw(invoiceId) {
+function cancelRaw(invoiceId, actorId = null) {
     const r = db.prepare("SELECT * FROM farm_invoices WHERE id = ? AND status = 'unpaid'").get(Number(invoiceId));
     if (!r) return;
     db.prepare("UPDATE farm_invoices SET status = 'cancelled' WHERE id = ?").run(r.id);
     tell("cancelled", r);
-    company.log(r.company_id, "invoice_cancel", { targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
+    company.log(r.company_id, "invoice_cancel", { actorId, targetId: r.buyer_id, note: `Facture n° ${r.id} annulée` });
 }
 
 /* ---------- Côté acheteur ---------- */
@@ -362,7 +364,8 @@ function pay({ discordId, invoiceId, method }) {
         if (!c) throw new CompanyError("Cette entreprise n'existe plus : la facture ne peut plus être payée.");
         const m = String(method || "");
         charge(discordId, m, r.total, { label: `Facture ${c.name}`, counterpartName: c.name, note: `Facture n° ${r.id}`, history: "invoice_cash", companyId: r.company_id });
-        moveFunds(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
+        const move = SELLERS[c.sector]?.moveFunds || moveFunds;
+        move(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
         db.prepare("UPDATE farm_invoices SET status = 'paid', method = ?, paid_at = ?, seen = 1 WHERE id = ?").run(m, Date.now(), r.id);
         tell("paid", r);
         company.log(r.company_id, "invoice_paid", { actorId: discordId, note: `Facture n° ${r.id} payée : ${formatMoney(r.total)} (${METHOD_LABELS[m] || m})` });
