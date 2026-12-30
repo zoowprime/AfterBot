@@ -4,7 +4,7 @@
 //   GET  /api/panel/staff/npcs            tout l'onglet (lecture : Modérateur, sans ce qui touche à la drogue)
 //   GET  /api/panel/staff/npcs/:id        la fiche d'un PNJ
 //   POST /api/panel/staff/npcs/:op        (Resp. staff et Admin)
-//        target { count } · pause { on } · settings { values }
+//        target { count } · street-target { count } · pause { on } · settings { values }
 //        edit { id, firstName, lastName, job, district, salary } · replace { id } · remove { id } · add { kind }
 //        firm-rename { id, name } · firm-remove { id }
 // Règles : src/npc/npcs.js, journées : src/npc/life.js.
@@ -22,6 +22,10 @@ const OPS = {
         const out = npcs.setTarget({ count: b.count });
         const missing = out.target - out.active;
         return [missing > 0 ? `${out.active} actifs. Les ${missing} autres arriveront quand de nouveaux secteurs ouvriront.` : `${out.active} habitants actifs.`, `Habitants actifs : ${out.active} (choisi : ${out.target})`];
+    },
+    "street-target": (b) => {
+        const out = npcs.setTarget({ count: b.count, kind: "street" });
+        return [out.target ? `${out.active} clients de la drogue actifs. Ils paient avec leur argent.` : "Plus de clients de la drogue : les ventes reviennent à l'ancien système.", `Clients de la drogue actifs : ${out.active}`];
     },
     pause: (b) => {
         npcs.setPaused(Boolean(b.on));

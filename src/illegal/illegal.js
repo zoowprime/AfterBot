@@ -21,6 +21,7 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { getItem } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
+const npcFund = require("../npc/fund");
 
 const TABLET = "tablette_illegale";
 const OFFER_MINUTES = 15;
@@ -334,6 +335,7 @@ function orderTablets({ managerId, quantity }) {
             if (cash < total) throw new IllegalError(`Il faut ${dollars(total)} en liquide sur toi (tu as ${dollars(cash)}).`);
             inv.removeByItem(managerId, "argent", total);
             inv.logHistory(managerId, "illegal_order", "argent", total);
+            npcFund.contrabandRaw(total);
         }
         // Place vérifiée APRÈS le paiement : le liquide donné allège l'inventaire
         // (tout est annulé si la place manque)
@@ -368,6 +370,7 @@ function orderGoods({ managerId, itemId, quantity }) {
         if (total > 0) {
             inv.removeByItem(managerId, "argent", total);
             inv.logHistory(managerId, "illegal_order", "argent", total);
+            npcFund.contrabandRaw(total);
         }
         const now = Date.now();
         const id = Number(db.prepare("INSERT INTO illegal_orders (manager_id, item_id, quantity, unit_price, ordered_at, eta) VALUES (?, ?, ?, ?, ?, ?)")

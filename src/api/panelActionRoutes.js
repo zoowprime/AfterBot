@@ -2,6 +2,7 @@
 // PANEL — ONGLET ACTIONS
 // -----------------------------------------
 //   GET  /api/panel/actions                    ce que j'ai le droit de voir (mon entreprise, ma faction)
+//   POST /api/panel/npc-requests/:id/:op       répondre à un PNJ : accept, refuse, counter { price }, finish, drop
 //   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc + alertes du VDPD (attend un changement, 25 s max)
 //   GET  /api/panel/rp/people                  joueurs en jeu qu'on peut mentionner
 //   POST /api/panel/rp/messages                { kind: me|do, text, targetId? }
@@ -31,6 +32,7 @@ const coma = require("../hospital/coma");
 const trace = require("../police/trace");
 const evidence = require("../police/evidence");
 const news = require("../government/news");
+const npcRequests = require("../npc/requests");
 const inv = require("../inventory/inventory");
 const { categoryOf } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
@@ -84,7 +86,15 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
             // Hôpital : urgences vertes (null si je n'y travaille pas), mon coma, et qui vient de me réveiller
             emergencies: coma.listFor(id), coma: coma.stateOf(id), awake: coma.noteOf(id),
             // Annonces du gouvernement et nouvelles lois
-            news: news.fresh() });
+            news: news.fresh(),
+            // PNJ de Leonida qui ont besoin de mon entreprise
+            requests: npcRequests.liveFor(id) });
+    }));
+
+    const REQUEST_OPS = ["accept", "refuse", "counter", "finish", "drop"];
+    app.post("/api/panel/npc-requests/:id/:op", panelAuth, handle(async (req, res) => {
+        if (!REQUEST_OPS.includes(req.params.op)) return res.status(404).json({ error: "Action inconnue." });
+        res.json({ ok: true, message: npcRequests[req.params.op]({ actorId: req.discordId, id: req.params.id, price: req.body?.price }) });
     }));
 
     app.get("/api/panel/rp/people", panelAuth, handle(async (req, res) => {

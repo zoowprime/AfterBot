@@ -37,6 +37,12 @@ const SHOP_JOBS = {
     hospital: ["Agent d'accueil", "Agente d'accueil", 95], government: ["Agent administratif", "Agente administrative", 105]
 };
 
+// Services demandés aux joueurs en jeu (requests.js) : un habitant n'en utilise que certains, toujours les mêmes.
+// La police, l'hôpital et le gouvernement s'occupent de tout le monde.
+const SERVICES = ["garage", "taxi", "realestate", "dealership", "metallurgy", "gunshop"];
+const PUBLIC = ["police", "hospital", "government"];
+const servicesOf = (p) => SERVICES.filter((s, i) => ((p.id * 7 + i * 13) % 20) < (s === "garage" || s === "taxi" ? 13 : 6));
+
 const HOBBIES = {
     "Cuisine maison": ["farm"], "Barbecue": ["farm", "liquor"], "Jardinage": ["farm"], "Pêche": ["store247"], "Plage": ["store247"], "Randonnée": ["store247"],
     "Bricolage": ["garage", "metallurgy"], "Mécanique": ["garage"], "Tir sportif": ["gunshop"], "Football américain": ["fastfood", "liquor"], "Jeux vidéo": ["fastfood"],
@@ -76,6 +82,12 @@ function some(rng, list, n) {
     return out;
 }
 
+// Tirage pondéré : list = [{ w, … }]
+function weighted(list, rng) {
+    let r = rng() * list.reduce((s, x) => s + x.w, 0);
+    return list.find((x) => (r -= x.w) < 0) || list[list.length - 1];
+}
+
 // Mêmes choix que l'avatar du téléphone (AfterPhone src/apps/Settings/avatar.js)
 function face(rng, sex, age) {
     const color = age >= 58 ? "#9aa0a6" : pick(rng, ["#1d1a1a", "#1d1a1a", "#4a2c1a", "#4a2c1a", "#8a5a2b", "#d9a441", "#b8432f"]);
@@ -95,7 +107,7 @@ function jobIn(rng, companyKey, sex) {
 }
 
 function habit(rng) {
-    return { district: pick(rng, DISTRICTS), item: pick(rng, STREET_ITEMS), perWeek: between(rng, 1, 6) };
+    return { district: pick(rng, DISTRICTS), item: pick(rng, STREET_ITEMS), perWeek: between(rng, 4, 14) };
 }
 
 // kind : « resident » ou « street » (réservé à la vente de drogue). taken : noms déjà pris.
@@ -132,4 +144,4 @@ function seeded(seed) {
     };
 }
 
-module.exports = { COMPANIES, SHOP_JOBS, HOBBIES, PERSONALITIES, DISTRICTS, person, jobIn, seeded, pick, between, some };
+module.exports = { COMPANIES, SHOP_JOBS, SERVICES, PUBLIC, servicesOf, HOBBIES, PERSONALITIES, DISTRICTS, person, jobIn, seeded, pick, between, some, weighted };

@@ -21,6 +21,7 @@ const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { getItem } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
+const npcFund = require("../npc/fund");
 const illegal = require("./illegal");
 const factions = require("./factions");
 const { getBusiness } = require("./businesses");
@@ -345,7 +346,10 @@ function ship({ managerId, orderId }) {
         if (row.status !== "paid") throw new IllegalError(row.status === "shipping" ? "L'import est déjà en route." : "La faction n'a pas encore payé.");
         const items = JSON.parse(row.items);
         const cost = test ? 0 : items.reduce((s, [id, q]) => s + priceOf(id) * q, 0);
-        if (cost > 0) moveWallet(managerId, -cost);
+        if (cost > 0) {
+            moveWallet(managerId, -cost);
+            npcFund.contrabandRaw(cost);
+        }
         const now = Date.now();
         const eta = test ? now : now + illegal.getSetting("supply_delay") * 60_000;
         db.prepare("UPDATE illegal_supply SET status = 'shipping', cost = ?, eta = ?, updated_at = ? WHERE id = ?").run(cost, eta, now, row.id);

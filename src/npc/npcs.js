@@ -10,7 +10,8 @@
 // une petite part de ce que les PNJ y ont acheté la veille, jamais plus ; leur entreprise de PNJ
 // complète. Un patron n'y perd donc jamais l'argent gagné avec de vrais joueurs.
 //   cast.js  identités   ·   fund.js  argent   ·   life.js  journées et achats
-// Les 100 clients de la drogue existent déjà, mais ne s'activent pas encore (étape 2).
+// Les 100 clients de la drogue ont leur propre nombre d'actifs (street_target). Ils n'achètent rien d'autre : buyers.js.
+// Demandes faites aux joueurs en jeu (réparation, course, soins, plainte…) : requests.js.
 // Un PNJ désactivé garde son argent sur lui, bloqué. Sa somme de départ n'est versée qu'une fois.
 // Montants en centimes ; salaires en centimes par jour.
 // =========================================
@@ -36,6 +37,8 @@ const SETTINGS = {
     closed_percent: { label: "Activité d'une entreprise fermée (%)", value: 25, min: 0, max: 100 },
     jobs: { label: "PNJ employés par entreprise de joueur, au plus", value: 2, min: 0, max: 5 },
     wage_percent: { label: "Paie de ces PNJ : part des achats des PNJ de la veille (%)", value: 15, min: 0, max: 50 },
+    street_cap: { label: "Vente de drogue : gain maximum par jour et par joueur ($)", value: 3000, min: 0, max: 100_000 },
+    requests: { label: "Demandes des habitants par heure et par entreprise en service", value: 3, min: 0, max: 12 },
     keep: { label: "Stock laissé aux joueurs (unités par produit)", value: 5, min: 0, max: 1000 }
 };
 
@@ -69,7 +72,7 @@ db.exec(`
         id       INTEGER PRIMARY KEY AUTOINCREMENT,
         npc_id   INTEGER NOT NULL,
         at       INTEGER NOT NULL,
-        kind     TEXT NOT NULL,                     -- buy | refund | life
+        kind     TEXT NOT NULL,                     -- buy | refund | life | drug | service
         shop_id  INTEGER NOT NULL DEFAULT 0,        -- entreprise du joueur
         amount   INTEGER NOT NULL DEFAULT 0,        -- - dépense, + rentrée
         text     TEXT NOT NULL
@@ -110,6 +113,7 @@ function seed() {
     const rng = cast.seeded(1899);
     transaction(() => {
         fund.set("seeded", 1);
+        fund.set("habits_2", 1);
         fund.set("reserve", fund.START);
         for (const c of cast.COMPANIES) {
             const { lastInsertRowid } = db.prepare("INSERT INTO npc_companies (key, name, trade) VALUES (?, ?, ?)").run(c.key, c.name, c.trade);
@@ -123,6 +127,16 @@ function seed() {
     });
 }
 seed();
+// PNJ créés avant la vente de drogue : ils achètent plus souvent (1 à 6 fois par semaine devient 4 à 14)
+if (!fund.get("habits_2")) {
+    transaction(() => {
+        for (const p of db.prepare("SELECT id, habit FROM npc_people WHERE habit != ''").all()) {
+            const h = JSON.parse(p.habit);
+            db.prepare("UPDATE npc_people SET habit = ? WHERE id = ?").run(JSON.stringify({ ...h, perWeek: 2 + h.perWeek * 2 }), p.id);
+        }
+        fund.set("habits_2", 1);
+    });
+}
 
 /* ---------- Réglages ---------- */
 
@@ -150,9 +164,12 @@ function setSettings({ values }) {
 /* ---------- Activation ---------- */
 
 // Secteurs où une entreprise de joueur existe et vend aux particuliers
-const sectorsInTown = () => new Set(company.listCompanies().map((c) => c.sector || "").filter((s) => market.offersOf(s).some((o) => o.clients && !o.only)));
-const reach = (p, town) => JSON.parse(p.sectors).filter((s) => town.has(s)).length;
-const activeCount = () => db.prepare("SELECT COUNT(*) AS n FROM npc_people WHERE kind = 'resident' AND active = 1").get().n;
+const sectorsInTown = () => new Set(company.listCompanies().map((c) => c.sector || "").filter((s) => cast.SERVICES.includes(s) || market.offersOf(s).some((o) => o.clients && !o.only)));
+// Tous les secteurs de joueurs que ce PNJ fréquente : ses achats, puis les services qu'il utilise
+const frequents = (p) => (p.kind === "street" ? [] : [...new Set([...JSON.parse(p.sectors), ...cast.servicesOf(p)])]);
+const reach = (p, town) => frequents(p).filter((s) => town.has(s)).length;
+const TARGET = { resident: "target", street: "street_target" };
+const activeCount = (kind = "resident") => db.prepare("SELECT COUNT(*) AS n FROM npc_people WHERE kind = ? AND active = 1").get(kind).n;
 
 function activateRaw(p) {
     if (!p.funded) {
@@ -166,22 +183,23 @@ const deactivateRaw = (id) => db.prepare("UPDATE npc_people SET active = 0 WHERE
 
 // Rapproche le nombre d'actifs du nombre choisi par le staff (dans une transaction)
 function reconcileRaw(rng = Math.random) {
-    const target = fund.get("target");
-    let missing = target - activeCount();
+    for (const kind of Object.keys(TARGET)) drawRaw(kind, rng);
+    staffShopsRaw(rng);
+}
+function drawRaw(kind, rng) {
+    let missing = fund.get(TARGET[kind]) - activeCount(kind);
     if (missing < 0) {
-        for (const p of cast.some(rng, db.prepare("SELECT id FROM npc_people WHERE kind = 'resident' AND active = 1").all(), -missing)) deactivateRaw(p.id);
-        return staffShopsRaw(rng);
+        for (const p of cast.some(rng, db.prepare("SELECT id FROM npc_people WHERE kind = ? AND active = 1").all(kind), -missing)) deactivateRaw(p.id);
     }
-    if (!missing) return staffShopsRaw(rng);
+    if (missing <= 0) return;
     const town = sectorsInTown();
-    // Plus un habitant fréquente de secteurs ouverts, plus il a de chances d'être tiré
-    const pool = db.prepare("SELECT * FROM npc_people WHERE kind = 'resident' AND active = 0").all().map((p) => ({ p, w: reach(p, town) })).filter((x) => x.w);
+    // Plus un habitant fréquente de secteurs ouverts, plus il a de chances d'être tiré. Un client de la drogue n'en a pas besoin
+    const pool = db.prepare("SELECT * FROM npc_people WHERE kind = ? AND active = 0").all(kind).map((p) => ({ p, w: kind === "street" ? 1 : reach(p, town) })).filter((x) => x.w);
     while (missing-- > 0 && pool.length) {
         let r = rng() * pool.reduce((s, x) => s + x.w, 0);
         const i = Math.max(0, pool.findIndex((x) => (r -= x.w) < 0));
         activateRaw(pool.splice(i, 1)[0].p);
     }
-    staffShopsRaw(rng);
 }
 
 // Des PNJ actifs travaillent chez les joueurs : un tiers des actifs au plus, bien répartis
@@ -216,14 +234,15 @@ function staffShopsRaw(rng) {
 const workersAt = (shopId) => db.prepare("SELECT * FROM npc_people WHERE shop_id = ? AND active = 1 ORDER BY last_name").all(Number(shopId))
     .map((p) => ({ id: p.id, name: fullName(p), job: p.job, avatar: JSON.parse(p.avatar) }));
 
-function setTarget({ count, rng }) {
-    const max = db.prepare("SELECT COUNT(*) AS n FROM npc_people WHERE kind = 'resident'").get().n;
+function setTarget({ count, kind = "resident", rng }) {
+    if (!Object.hasOwn(TARGET, kind)) throw new CompanyError("Type de PNJ inconnu.");
+    const max = db.prepare("SELECT COUNT(*) AS n FROM npc_people WHERE kind = ?").get(kind).n;
     const n = count === "" || count === null || count === undefined ? NaN : Number(count);
-    if (!Number.isInteger(n) || n < 0 || n > max) throw new CompanyError(`Habitants actifs : nombre entier entre 0 et ${max}.`);
+    if (!Number.isInteger(n) || n < 0 || n > max) throw new CompanyError(`${kind === "street" ? "Clients de la drogue" : "Habitants"} actifs : nombre entier entre 0 et ${max}.`);
     return transaction(() => {
-        fund.set("target", n);
+        fund.set(TARGET[kind], n);
         reconcileRaw(rng);
-        return { target: n, active: activeCount() };
+        return { target: n, active: activeCount(kind) };
     });
 }
 
@@ -260,6 +279,7 @@ function edit({ id, firstName, lastName, job, district, salary }) {
 // Son argent retourne à la réserve
 function deleteRaw(p) {
     fund.moveReserve(p.wallet);
+    require("./requests").dropRaw(p.id);
     db.prepare("DELETE FROM npc_events WHERE npc_id = ?").run(p.id);
     db.prepare("DELETE FROM npc_people WHERE id = ?").run(p.id);
 }
@@ -268,7 +288,7 @@ function remove({ id }) {
     const p = requireNpc(id);
     transaction(() => {
         deleteRaw(p);
-        if (p.active) fund.set("target", Math.max(0, fund.get("target") - 1));
+        if (p.active) fund.set(TARGET[p.kind], Math.max(0, fund.get(TARGET[p.kind]) - 1));
     });
     return fullName(p);
 }
@@ -366,7 +386,7 @@ function report(now) {
     const week = [...bySector.values()].reduce((a, b) => a + b, 0);
     if (bySector.size >= 3) for (const [name, v] of bySector) if (week && v > week * 0.6) alerts.push(`${name} reçoit ${Math.round((v / week) * 100)} % des achats de la semaine.`);
     if (fund.reserve() < fund.START * 0.1) alerts.push("La réserve des PNJ est presque vide : ils achèteront de moins en moins.");
-    return { days: 30, purchases: sum("sale", 30).n, out, tax: sum("tax", 30).a, wholesale: sum("wholesale", 30).a, wages: sum("wage", 30).a, shopWages: sum("shopwage", 30).a, living: sum("living", 30).a, shops, alerts };
+    return { days: 30, purchases: sum("sale", 30).n, out, tax: sum("tax", 30).a, wholesale: sum("wholesale", 30).a, wages: sum("wage", 30).a, shopWages: sum("shopwage", 30).a, living: sum("living", 30).a, drugs: sum("drug", 30), contraband: sum("contraband", 30).a, shops, alerts };
 }
 
 function personOut(p, firms, detail) {
@@ -374,7 +394,7 @@ function personOut(p, firms, detail) {
     return {
         id: p.id, kind: p.kind, name: fullName(p), age: p.age, district: p.district, job: p.job, company: p.shop_id ? shopName(p.shop_id) : firms.get(p.company_id)?.name || "", atPlayer: Boolean(p.shop_id), avatar: JSON.parse(p.avatar),
         active: Boolean(p.active), wallet: p.wallet, buysDrugs: detail ? Boolean(p.habit) : undefined,
-        sectors: JSON.parse(p.sectors).map(sectorName), personality: personality?.[p.sex] || ""
+        sectors: frequents(p).map(sectorName), personality: personality?.[p.sex] || ""
     };
 }
 
@@ -389,10 +409,10 @@ function view({ detail = false, now = Date.now() } = {}) {
     return {
         paused: paused(), running: require("./life").inHours(now),
         residents: { total: residents.length, max: COUNTS.resident, active: active.length, target: fund.get("target"), eligible: residents.filter((p) => reach(p, town)).length },
-        street: { total: people.length - residents.length, max: COUNTS.street },
-        sectors: [...town].map((id) => ({ id, name: sectorName(id), customers: active.filter((p) => JSON.parse(p.sectors).includes(id)).length })),
+        street: { total: people.length - residents.length, max: COUNTS.street, active: detail ? people.length - residents.length - people.filter((p) => p.kind === "street" && !p.active).length : undefined, target: detail ? fund.get("street_target") : undefined },
+        sectors: [...town].map((id) => ({ id, name: sectorName(id), customers: active.filter((p) => frequents(p).includes(id)).length })),
         money: { start: fund.START, reserve: fund.reserve(), companies: list.reduce((s, c) => s + c.cash, 0), people: people.reduce((s, p) => s + p.wallet, 0) },
-        settings: settings(), report: report(now), districts: cast.DISTRICTS,
+        settings: settings().filter((s) => detail || s.id !== "street_cap"), report: detail ? report(now) : { ...report(now), drugs: undefined, contraband: undefined }, districts: cast.DISTRICTS,
         people: people.map((p) => personOut(p, firms, detail)),
         companies: list.map((c) => ({ id: c.id, name: c.name, trade: c.trade, cash: c.cash, staff: people.filter((p) => p.company_id === c.id && !p.shop_id).length }))
     };
@@ -414,5 +434,5 @@ const prune = (now) => db.prepare("DELETE FROM npc_events WHERE at < ?").run(now
 
 module.exports = {
     COUNTS, SETTINGS, getSetting, settings, setSettings, paused, setPaused, setTarget, reconcileRaw, edit, remove, replace, add, renameFirm, removeFirm, newJobRaw,
-    sectorsInTown, workersAt, view, sheet, event, prune, fullName
+    sectorsInTown, workersAt, frequents, view, sheet, event, prune, fullName
 };

@@ -8,6 +8,7 @@
 //   npc_people.wallet    ce que chaque PNJ a sur lui
 // Il en SORT quand un PNJ achète chez un joueur. Il y RENTRE quand un joueur achète au
 // « Grossiste du port » ou qu'un hôpital achète à ses fournisseurs : avant, cet argent disparaissait.
+// Même chose pour ce que les groupes illégaux paient à l'étranger ou à leurs contacts (contrabandRaw).
 // npc_days : le total de chaque mouvement par jour, pour les plafonds et le bilan du staff.
 // Ce fichier ne charge que la base : trade.js et finance.js l'appellent sans boucle de require.
 // =========================================
@@ -21,7 +22,7 @@ const DAY_SHIFT = 6 * 3_600_000;    // la « journée » des PNJ va de 6 h à 6 
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS npc_state (
-        key   TEXT PRIMARY KEY,         -- reserve | target | paused | settled_day | set:<réglage>
+        key   TEXT PRIMARY KEY,         -- reserve | target | street_target | paused | settled_day | set:<réglage>
         value INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS npc_companies (
@@ -33,7 +34,7 @@ db.exec(`
     );
     CREATE TABLE IF NOT EXISTS npc_days (
         day     TEXT NOT NULL,          -- AAAA-MM-JJ
-        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale
+        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale | drug | contraband
         ref     INTEGER NOT NULL DEFAULT 0,   -- entreprise du joueur (sale, refund, tax, shopwage)
         amount  INTEGER NOT NULL,
         n       INTEGER NOT NULL,
@@ -82,7 +83,14 @@ function wholesaleRaw(cents, now = Date.now()) {
     record("wholesale", cents, now);
 }
 
+// Import illégal ou contact payé en liquide : l'argent retourne dans la réserve
+function contrabandRaw(dollars, now = Date.now()) {
+    if (dollars <= 0) return;
+    moveReserve(dollars * 100);
+    record("contraband", dollars * 100, now);
+}
+
 // Tout l'argent des PNJ
 const total = () => reserve() + companies().reduce((s, c) => s + c.cash, 0) + (db.prepare("SELECT SUM(wallet) AS n FROM npc_people").get().n || 0);
 
-module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, total };
+module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, contrabandRaw, total };
