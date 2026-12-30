@@ -151,6 +151,19 @@ test("famille : couple, enfant, décès, héritage, et la place est reprise", ()
     assert.strictEqual(db.prepare("SELECT COUNT(*) AS n FROM npc_children").get().n, 0);
 });
 
+test("orphelin : recueilli par un habitant actif, même si ses proches ne le sont pas", () => {
+    newTown(cast.seeded(9));
+    const parent = people("active = 1 AND kind = 'resident'")[0];
+    const asleep = people("active = 0 AND kind = 'resident'")[0];
+    db.prepare("UPDATE npc_people SET partner_id = 0, circle = ? WHERE id = ?").run(JSON.stringify([asleep.id]), parent.id);
+    const { lastInsertRowid } = db.prepare("INSERT INTO npc_children (first_name, last_name, sex, parent_a, parent_b, family, avatar) VALUES ('Zoé', 'Test', 'f', ?, 0, ?, '{}')").run(parent.id, JSON.stringify([parent.id]));
+    transaction(() => family.deathRaw(npcs.one(parent.id), paris(60, 9), cast.seeded(9)));
+    const guardian = db.prepare("SELECT p.* FROM npc_children c JOIN npc_people p ON p.id = c.parent_a WHERE c.id = ?").get(lastInsertRowid);
+    assert.strictEqual(guardian.active, 1);
+    assert.strictEqual(guardian.kind, "resident");
+    db.prepare("DELETE FROM npc_children WHERE id = ?").run(lastInsertRowid);
+});
+
 test("deux ans : population stable, pas un centime créé ni perdu", () => {
     npcs.setTarget({ count: 150 });
     npcs.setTarget({ count: 100, kind: "street" });

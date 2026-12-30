@@ -140,7 +140,8 @@ function deathRaw(p, now, random) {
     // Enfants mineurs : l'autre parent, sinon un proche
     for (const c of db.prepare("SELECT * FROM npc_children WHERE parent_a = ? OR parent_b = ?").all(p.id, p.id)) {
         const other = npcs.one(c.parent_a === p.id ? c.parent_b : c.parent_a);
-        const near = other || JSON.parse(p.circle).map(npcs.one).find(Boolean) || everyone.find((x) => x.kind === "resident");
+        // Un enfant ne grandit qu'auprès d'un habitant actif
+        const near = other || [...JSON.parse(p.circle).map(npcs.one), ...everyone].find((x) => x?.active && x.kind === "resident");
         db.prepare("UPDATE npc_children SET parent_a = ?, parent_b = 0 WHERE id = ?").run(near?.id || 0, c.id);
         if (near && !other) npcs.event(near.id, "life", `Recueille ${c.first_name}, enfant de ${name(p)}`, { now });
     }
