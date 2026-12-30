@@ -13,6 +13,7 @@
 //   GET  /api/panel/trade/:companyId/cash                 direction : caisse et mouvements
 //   POST /api/panel/trade/:companyId/cash/:op             patron : out { amount } | in { amount, method }
 //   POST /api/panel/trade/:companyId/managers             { memberId, on }  patron
+//   /api/panel/trade/:companyId/account…                  compte bancaire : panelAccountRoutes.js
 //   GET  /api/panel/trade/:companyId/workshop             atelier (onglet Actions)
 //   POST /api/panel/trade/:companyId/workshop             { itemId }  commencer (+ /:id/finish { score } | /:id/cancel)
 // L'acheteur paie par /api/panel/invoices (panelFarmRoutes.js).
@@ -27,6 +28,7 @@ const invoices = require("../farm/invoices");
 const trade = require("../trade/trade");
 const sales = require("../trade/sales");
 const billing = require("../trade/billing");
+const account = require("../trade/account");
 const workshop = require("../trade/workshop");
 const vitrine = require("../vitrine/vitrine");
 const taxi = require("../taxi/taxi");
@@ -55,7 +57,7 @@ function registerPanelTradeRoutes(app, { panelAuth, client }) {
     const unknown = (res) => res.status(404).json({ error: "Action inconnue." });
     const view = (who) => {
         const a = trade.requireWorker(who.actorId, who.companyId);
-        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id), taxi: taxi.summary(a), police: policeSummary(a), government: governmentRoutes.summary({ ...a, actorId: who.actorId }) };
+        return { ...trade.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), sells: sales.sellsToPlayers(a.company.sector), maxSaleLines: sales.MAX_LINES, clientOrders: vitrine.received(a.company.id), taxi: taxi.summary(a), police: policeSummary(a), government: governmentRoutes.summary({ ...a, actorId: who.actorId }), buckme: account.summary(who.actorId, who.companyId) };
     };
     const dm = (id, title, text) => (id ? sendDm(client, id, { embeds: [ui.info(title, text)] }).catch(() => false) : false);
 
