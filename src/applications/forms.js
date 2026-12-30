@@ -46,7 +46,7 @@ const FORMS = {
                     long("court_terme", "Projets à court terme", { example: "Ses premières semaines en ville." }),
                     long("moyen_terme", "Projets à moyen terme", { example: "Ce qu'il veut construire ensuite." }),
                     long("long_terme", "Projets à long terme", { example: "Où il se voit à la fin de son histoire." }),
-                    long("experience", "Expérience RP", { help: "Projets RP effectués, types de personnages déjà joués. Débutant ? Dis-le simplement.", min: 5 })
+                    long("experience", "Expérience RP", { help: "Projets RP effectués, types de personnages déjà joués. Une première expérience est demandée.", min: 5 })
                 ]
             },
             {
