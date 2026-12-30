@@ -17,6 +17,7 @@ const THEMES = {
     logement:  { label: "Immobilier", kicker: "TON LOGEMENT", color: 0xF2A65A, scene: 4 },
     reseau:    { label: "Ton réseau", kicker: "CONFIDENTIEL", color: 0xFF4D8D, scene: 6 },
     whitelist: { label: "Whitelist", kicker: "BIENVENUE", color: 0x3DDC97, scene: 3 },
+    spoiler:   { label: "Spoiler", kicker: "EN AVANT-PREMIÈRE", color: 0xFF5FA2, scene: 6 },
     tickets:   { label: "Assistance", kicker: "TICKET", color: 0xA45CFF, scene: 4 },
     sanction:  { label: "Modération", kicker: "SANCTION", color: 0xE5484D, scene: 3, panel: false }
 };
