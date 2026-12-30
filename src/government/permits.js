@@ -135,4 +135,4 @@ function decide({ actorId, requestId, accept, answer }) {
 // Personnage supprimé (staff). Sans transaction.
 const forgetRaw = (discordId) => db.prepare("DELETE FROM gov_permit_requests WHERE discord_id = ?").run(String(discordId));
 
-module.exports = { forgetRaw, PROJECT_MAX, permitOf, list, requireValid, change, changeRaw, requestable, waiting, requests, requestsOf, ask, withdraw, decide };
+module.exports = { forgetRaw, PROJECT_MAX, concerns, permitOf, list, requireValid, change, changeRaw, requestable, waiting, requests, requestsOf, ask, withdraw, decide };

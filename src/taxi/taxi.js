@@ -431,10 +431,13 @@ function paid(invoice) {
     const c = company.getCompany(r.company_id);
     const row = bank.getPlayer(r.driver_id);
     const target = row?.buckme_unlocked ? { kind: "player", row } : null;
-    const cents = r.share * 100;
+    // La taxe de l'État vient de sortir : la part ne dépasse jamais ce qui reste en caisse
+    const share = Math.min(r.share, c ? Math.floor(invoices.balanceOf(c.id) / 100) : 0);
+    const cents = share * 100;
     if (cents && c && target && isMember(r.driver_id, c.id) && !bank.ceilingError(target, cents)) {
         invoices.moveFunds(c.id, -cents, "wage", `Part de ${company.nameOf(r.driver_id) || "chauffeur"}, course n° ${r.id}`, r.driver_id);
         bank.applyMovement(target, cents, { type: "farm", label: `Course ${c.name}`, counterpartName: c.name, note: `Course n° ${r.id}`, byId: r.driver_id });
+        if (share !== r.share) db.prepare("UPDATE taxi_rides SET share = ? WHERE id = ?").run(share, r.id);
     } else if (r.share) db.prepare("UPDATE taxi_rides SET share = 0 WHERE id = ?").run(r.id);
 }
 
