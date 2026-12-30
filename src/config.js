@@ -45,6 +45,8 @@ const config = {
         whitelist: process.env.CHANNEL_WHITELIST_ID,
         // Salon des spoilers (/spoiler)
         spoilers: process.env.CHANNEL_SPOILERS_ID || "1578270756050047058",
+        // Conditions pour candidater (src/members/candidatureCard.js)
+        candidature: process.env.CHANNEL_CANDIDATURE_ID || "1575646354221305960",
         // Message du bot qui renvoie vers le règlement, dans le wiki du panel
         wiki: process.env.CHANNEL_WIKI_ID || "1587887479510532136",
         // Forum de l'ancien règlement : le bot en retire ses anciens posts

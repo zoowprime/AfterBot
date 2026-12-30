@@ -75,6 +75,8 @@ const LAYOUT = [
         channels: [
             { key: "accueil", name: "🌴・accueil", type: TEXT, topic: "Par où commencer sur After Story.", rights: reading() },
             { key: "reglement", id: "1585706801024733306", name: "📜・wiki-règlement", type: FORUM, rights: null },
+            // Porte les conditions pour candidater : reste visible, et garde son nom
+            { key: "candidature", id: "1575646354221305960", type: TEXT, rights: reading({ oralEnCours: EXAM }) },
             { key: "tickets", id: "1575700110803734628", name: "🎫・tickets", type: TEXT, rights: reading({ oralEnCours: EXAM }) },
             { key: "arrivees", id: "1570252867632111628", name: "👋・arrivées", type: TEXT, rights: reading() },
             { key: "lore", id: "1575333948819513565", name: "🏝️・lore", type: TEXT, rights: reading({ oralEnCours: EXAM }) },
@@ -131,7 +133,6 @@ const LAYOUT = [
             "1574858710793191564", // nos-réseaux
             "1574858819681525881", // recrutement-staff
             "1575185199644549180", // informations (WL)
-            "1575646354221305960", // résultats-whitelist
             "1575185680471167158", // recherche-trame
             "1575185374911660052", // rejoindre-groupe
             "1577885511589306481", // annonces (HRP)
