@@ -232,6 +232,7 @@ function resetCharacter({ discordId, staffId, reason = "" }) {
         // Son dossier de police, ses menottes et sa cellule
         require("../police/custody").forgetRaw(discordId);
         require("../police/files").forgetRaw(discordId);
+        require("../hospital/coma").forgetRaw(discordId);
         const m = membershipOf(discordId);
         if (!m) return { character, company: null };
         const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;
