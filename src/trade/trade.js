@@ -32,6 +32,7 @@ const police = require("../police/police");
 const government = require("../government/government");
 const hospitalFunds = require("../hospital/finance");
 const market = require("./market");
+const npcFund = require("../npc/fund");
 
 const { CompanyError } = company;
 const HOSPITAL = "hospital";
@@ -337,6 +338,7 @@ function order({ actorId, companyId, supplierId, lines, total, note = "" }) {
     return transaction(() => {
         const name = supplierName(id);
         moveFunds(a.company, -sum, "order", `Commande chez ${name}`, actorId);
+        if (imported) npcFund.wholesaleRaw(sum * 100);      // le grossiste, ce sont les entreprises des PNJ
         const now = Date.now();
         const row = db.prepare("INSERT INTO trade_orders (buyer_id, supplier_id, actor_id, lines, total, note, status, created_at, eta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .run(a.company.id, id, String(actorId), JSON.stringify(clean), sum, String(note || "").trim().slice(0, NOTE_MAX),

@@ -34,6 +34,7 @@ const { registerPictureRoutes } = require("../phone/pictures");
 const { registerPanelRoutes } = require("./panelRoutes");
 const { createDirectory } = require("./panelAccess");
 const { registerPanelStaffRoutes } = require("./panelStaffRoutes");
+const { registerPanelNpcRoutes } = require("./panelNpcRoutes");
 const { registerPanelBankRoutes } = require("./panelBankRoutes");
 const { registerPhoneBankRoutes } = require("./phoneBankRoutes");
 const { registerPanelJobRoutes } = require("./panelJobRoutes");
@@ -760,6 +761,7 @@ function createApiServer(client) {
     // Panel After Story (même connexion que le téléphone)
     registerPanelRoutes(app, { panelAuth, handle, client, directory, portalAccess });
     registerPanelStaffRoutes(app, { panelAuth, client, directory });
+    registerPanelNpcRoutes(app, { panelAuth, client, directory });
     registerPanelBankRoutes(app, { panelAuth, client, directory });
     registerPanelJobRoutes(app, { panelAuth, client });
     registerPanelAtmRoutes(app, { panelAuth, client });
@@ -807,6 +809,7 @@ function startApiServer(client) {
     startPresenceSweep(client);
     require("../government/money").startSweep();
     require("../government/elections").startSweep();
+    require("../npc/life").startClock();   // PNJ : salaires, sorties, achats
     trade.startClock();   // livraisons entre entreprises
     realestate.startClock();   // loyers du vendredi, fins de bail
     return app.listen(port, () => {
