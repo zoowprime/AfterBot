@@ -19,6 +19,7 @@
 
 const { db, transaction } = require("../database/db");
 const bank = require("./bank");
+const vault = require("./bankVault");
 
 const { BankError } = bank;
 const MAX_AMOUNT = 100_000_000_00; // 100 M$ par opération
@@ -158,6 +159,7 @@ function createContracts(scope) {
             if (kind === "loan") {
                 // La banque prête : la somme arrive sur le compte, le client doit le total négocié
                 moveAccount(target, amount, contract, staff.id, staff.name);
+                vault.moveRaw(-amount, `${contractName(contract)} versé`, staff.name);
                 balance = due;
             } else if (amount) {
                 moveAccount(target, -amount, contract, staff.id, staff.name);
@@ -199,6 +201,7 @@ function createContracts(scope) {
                 case "repay":
                     if (amount > balance) throw new BankError(`Il ne reste que ${bank.formatMoney(balance)} à rembourser.`);
                     moveAccount(target, -amount, contract, by.id, by.name);
+                    vault.moveRaw(amount, `${contractName(contract)} remboursé`, by.name);
                     balance -= amount;
                     break;
                 case "interest":
@@ -212,6 +215,10 @@ function createContracts(scope) {
                     balance -= amount;
                     break;
             }
+            // Épargne et placement : ce que le contrat gagne ou perd vient du coffre ou y va
+            // (l'ajustement d'un crédit change la dette, pas l'argent)
+            if (["interest", "value_up"].includes(type)) vault.moveRaw(-amount, `${contractName(contract)} · ${OP_LABELS[type]}`, by.name);
+            if (type === "value_down") vault.moveRaw(amount, `${contractName(contract)} · ${OP_LABELS[type]}`, by.name);
             if (balance > MAX_AMOUNT * 10) throw new BankError("Montant du contrat trop élevé.");
             q.setBalance.run(balance, contract.id);
             const signed = ["withdraw", "repay", "adjust_down", "value_down"].includes(type) ? -amount : amount;

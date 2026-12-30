@@ -441,7 +441,7 @@ function registerImperialCompanyBankerRoutes(app, { auth, handle, bankerOpen, ba
         const credit = Boolean(req.body?.credit);
         const amountCents = Number(req.body?.amountCents);
         bank.staffMove({
-            accountNumber: company.account_number, amountCents, credit, reason,
+            accountNumber: company.account_number, amountCents, credit, reason, fromVault: true,
             staffId: req.player.discord_id, staffName: bank.fullName(req.player)
         });
         done(req, company, credit ? "💰 Dépôt sur un compte entreprise Imperial" : "💸 Retrait sur un compte entreprise Imperial", {

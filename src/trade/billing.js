@@ -5,8 +5,8 @@
 // livraison… Rien ne sort du stockage (pour vendre un produit : sales.js).
 // Le papier, le paiement (liquide ou Buckme) et la caisse sont ceux de src/farm/invoices.js.
 // Tout membre de l'entreprise peut facturer. Annuler : le vendeur ou la direction.
-// Banque Winchester : ses banquiers facturent aussi, même sans être dans l'équipe de
-// l'entreprise « banque » (ils sont nommés à part, src/economy/imperialBankers.js).
+// Banque : un ancien banquier resté dans une autre entreprise facture aussi en son nom
+// (voir src/economy/bankTeam.js).
 // Hôpital : l'argent va dans SA caisse (trade.js). La facture d'un dossier patient reste
 // dans l'onglet Hôpital (src/hospital/finance.js).
 // =========================================

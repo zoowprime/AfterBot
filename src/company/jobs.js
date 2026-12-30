@@ -2,13 +2,11 @@
 // MÉTIERS — annuaire des entreprises, service ouvert / fermé, candidatures
 // -----------------------------------------
 // - Toutes les entreprises RP apparaissent dans l'onglet Métiers dès leur création,
-//   avec la Banque Winchester.
+//   la banque comme les autres (secteur « bank », voir src/economy/bankTeam.js).
 // - Un joueur qui n'y travaille pas voit seulement si elle est ouverte ou fermée
 //   (et son activité) ; il peut envoyer une candidature (CV).
 // - Le patron (ou un employé) ouvre et ferme le service. Le patron traite les CV :
 //   accepter = embauche (mêmes règles que /entreprise : une seule entreprise par joueur).
-// - Banque : ouverte / fermée par un banquier ; les CV sont traités par le staff
-//   (lui seul nomme les banquiers).
 // =========================================
 
 const { db, transaction } = require("../database/db");
@@ -18,12 +16,11 @@ const inv = require("../inventory/inventory");
 const { CompanyError } = company;
 
 const TEXT_MAX = { motivation: 800, experience: 500, availability: 200, answer: 300, activity: 140 };
-const BANK = "bank";
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS rp_job_applications (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
-        target        TEXT NOT NULL,                 -- company:<id> | bank
+        target        TEXT NOT NULL,                 -- company:<id>
         target_name   TEXT NOT NULL DEFAULT '',
         discord_id    TEXT NOT NULL,
         name          TEXT NOT NULL DEFAULT '',
@@ -60,45 +57,20 @@ function text(value, max) {
 
 const nameOf = (id) => company.nameOf(id) || "";
 
-/* ---------- Banque : ouverte ou fermée ---------- */
-
-function bankState() {
-    try {
-        const row = db.prepare("SELECT value FROM bank_settings WHERE key = 'bank_open'").get();
-        return row ? JSON.parse(row.value) : { open: false, at: 0, by: "" };
-    } catch {
-        return { open: false, at: 0, by: "" };
-    }
-}
-
-function setBankOpen(open, byName) {
-    const value = { open: Boolean(open), at: Date.now(), by: String(byName || "") };
-    db.prepare(`
-        INSERT INTO bank_settings (key, value, updated_at, updated_by) VALUES ('bank_open', ?, ?, ?)
-        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-        .run(JSON.stringify(value), value.at, value.by);
-    return value;
-}
-
 /* ---------- Annuaire ---------- */
 
 function directory() {
-    const bankers = db.prepare("SELECT COUNT(*) AS n FROM imperial_bankers WHERE active = 1").get().n;
-    const b = bankState();
-    return [
-        { key: BANK, kind: "bank", name: "Banque Winchester", activity: "Comptes, cartes, crédits et services aux entreprises.", open: b.open, openChangedAt: b.at, staff: bankers },
-        ...company.listCompanies().map((c) => ({
-            key: `company:${c.id}`,
-            kind: "company",
-            id: c.id,
-            name: c.name,
-            sector: c.sector || "",
-            activity: c.activity || "",
-            open: Boolean(c.is_open),
-            openChangedAt: c.open_changed_at || 0,
-            staff: c.employees + 1
-        }))
-    ];
+    return company.listCompanies().map((c) => ({
+        key: `company:${c.id}`,
+        kind: "company",
+        id: c.id,
+        name: c.name,
+        sector: c.sector || "",
+        activity: c.activity || "",
+        open: Boolean(c.is_open),
+        openChangedAt: c.open_changed_at || 0,
+        staff: c.employees + 1
+    }));
 }
 
 function setOpen(discordId, companyId, open) {
@@ -132,7 +104,6 @@ function view(a) {
 }
 
 function targetInfo(target) {
-    if (target === BANK) return { target: BANK, name: "Banque Winchester", bossId: null };
     const m = /^company:([0-9]+)$/.exec(String(target));
     const c = m ? company.getCompany(Number(m[1])) : null;
     if (!c) throw new CompanyError("Cette entreprise n'existe plus.");
@@ -145,12 +116,7 @@ function apply(discordId, { target, motivation, experience, availability }) {
         const character = inv.getCharacter(id);
         if (!character) throw new CompanyError("Crée d'abord ton personnage.");
         const t = targetInfo(target);
-        if (t.company) {
-            const m = company.membershipOf(id);
-            if (m?.company.id === t.company.id) throw new CompanyError("Tu travailles déjà dans cette entreprise.");
-        } else if (db.prepare("SELECT 1 FROM imperial_bankers WHERE discord_id = ? AND active = 1").get(id)) {
-            throw new CompanyError("Tu es déjà banquier à la Banque Winchester.");
-        }
+        if (company.membershipOf(id)?.company.id === t.company.id) throw new CompanyError("Tu travailles déjà dans cette entreprise.");
         if (db.prepare("SELECT 1 FROM rp_job_applications WHERE target = ? AND discord_id = ? AND status = 'pending'").get(t.target, id)) {
             throw new CompanyError("Ta candidature est déjà en attente : attends la réponse.");
         }
@@ -180,22 +146,15 @@ function withdrawApplication(discordId, id) {
     return view(requireApplication(a.id));
 }
 
-// canBank : le décideur peut nommer des banquiers (staff)
-// hireBanker : fonction qui nomme le banquier (bankOffice.addBanker), appelée si accepté
 // (pas de transaction ici : l'embauche a la sienne, et elles ne s'imbriquent pas)
-function decide(actor, id, { accept, answer }, { canBank = false, hireBanker = null } = {}) {
+function decide(actor, id, { accept, answer }) {
     const a = requireApplication(id);
     if (a.status !== "pending") throw new CompanyError("Cette candidature a déjà une réponse.");
     const reply = text(answer, TEXT_MAX.answer);
     if (!accept && reply.length < 3) throw new CompanyError("Donne une courte réponse au candidat.");
-    if (a.target === BANK) {
-        if (!canBank) throw new CompanyError("Seul le staff traite les candidatures de la banque.");
-        if (accept) hireBanker(a.discord_id);
-    } else {
-        const t = targetInfo(a.target);
-        if (t.bossId !== String(actor.id)) throw new CompanyError("Seul le patron traite les candidatures de son entreprise.");
-        if (accept) company.hire({ bossId: actor.id, employeeId: a.discord_id });
-    }
+    const t = targetInfo(a.target);
+    if (t.bossId !== String(actor.id)) throw new CompanyError("Seul le patron traite les candidatures de son entreprise.");
+    if (accept) company.hire({ bossId: actor.id, employeeId: a.discord_id });
     db.prepare("UPDATE rp_job_applications SET status = ?, answer = ?, decided_at = ?, decided_by = ? WHERE id = ?")
         .run(accept ? "accepted" : "rejected", reply, Date.now(), String(actor.name || ""), a.id);
     // Embauché : ses autres candidatures en attente sont closes
@@ -218,11 +177,8 @@ function applicationsOf(discordId) {
 }
 
 module.exports = {
-    BANK,
     TEXT_MAX,
     nameOf,
-    bankState,
-    setBankOpen,
     directory,
     setOpen,
     setActivity,

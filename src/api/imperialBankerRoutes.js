@@ -237,7 +237,7 @@ function registerImperialBankerRoutes(app, { auth, handle, client, txOut, cardOu
         const credit = Boolean(req.body?.credit);
         const amountCents = Number(req.body?.amountCents);
         bank.staffMove({
-            accountNumber: row.account_number, amountCents, credit, reason,
+            accountNumber: row.account_number, amountCents, credit, reason, fromVault: true,
             staffId: req.player.discord_id, staffName: bank.fullName(req.player)
         });
         const player = bank.getPlayer(req.params.id);

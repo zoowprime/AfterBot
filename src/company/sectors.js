@@ -50,7 +50,7 @@ const SECTORS = [
         emoji: "🏦",
         icon: "bank",
         unique: true,
-        description: "La banque de la ville. Ses outils restent dans la catégorie Banque du panel.",
+        description: "La banque de la ville : clients, crédits, formules et banquiers. Outils dans l'onglet « Banque » de l'entreprise.",
         activity: "Comptes, cartes, crédits et services aux entreprises."
     },
     {

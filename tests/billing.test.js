@@ -57,6 +57,8 @@ test.before(async () => {
     for (const sector of ALL) ids[sector] = company.createCompany({ bossId: bossOf(sector), name: `Entreprise ${sector || "classique"}`, staffId: "S", sector }).id;
     company.hire({ bossId: bossOf("government"), employeeId: "EMP" });
     company.hire({ bossId: bossOf("government"), employeeId: "EMP2" });
+    // Ancien banquier qui travaille ailleurs : il garde son accès
+    company.hire({ bossId: bossOf("garage"), employeeId: "BANKER" });
     bank.createPlayer({ discordId: "BANKER", firstName: "Jo", lastName: "Banker" });
     db.prepare("INSERT INTO imperial_bankers (discord_id, active, access_code_hash, added_at, added_by_name, updated_at) VALUES ('BANKER', 1, '', 1, 'S', 1)").run();
     server = createApiServer(client).listen(0);
