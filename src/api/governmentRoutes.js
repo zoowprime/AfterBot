@@ -13,10 +13,15 @@
 //   POST /api/panel/government/permits/:companyId    { on, reason }
 //   POST /api/panel/government/news                  { kind, title, body }
 //   POST /api/panel/government/posts                 { memberId, post }
+//   POST /api/panel/government/tax                   { rate }
+//   POST /api/panel/government/budgets               { sector, weekly }          budget versé chaque semaine
+//   POST /api/panel/government/grants                { sector, amount, reason }  versement tout de suite
+//   POST /api/panel/government/salaries              { post, weekly }
 // Staff (lecture : Modérateur ; actions : Resp. staff) :
 //   GET  /api/panel/staff/government
 //   POST /api/panel/staff/government/laws/:id/repeal { motif }
 //   POST /api/panel/staff/government/permits/:companyId  { on, motif }
+//   POST /api/panel/staff/government/settings        { values: { taxMax } }
 // Règles : src/government/. Certificats médicaux : panelHospitalRoutes.js (/api/panel/health).
 // =========================================
 
@@ -25,6 +30,7 @@ const gov = require("../government/government");
 const laws = require("../government/laws");
 const permits = require("../government/permits");
 const news = require("../government/news");
+const money = require("../government/money");
 const licences = require("../hospital/licences");
 const { can } = require("./panelAccess");
 const panelStaff = require("../staff/panelStaff");
@@ -56,7 +62,7 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         const c = gov.theCompany();
         return {
             name: c?.name || null, team: c ? gov.team().map(({ name, label, post }) => ({ name, label, post })) : [],
-            codes: laws.CODES, laws: laws.active(), past: laws.past(), news: news.list(),
+            codes: laws.CODES, laws: laws.active(), past: laws.past(), news: news.list(), accounts: money.accounts(),
             sectors: permits.requestable(), projectMax: permits.PROJECT_MAX, nameMax: company.NAME_MAX,
             requests: permits.requestsOf(id), hasJob: Boolean(company.membershipOf(id))
         };
@@ -86,7 +92,7 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
             limits: { title: laws.TITLE_MAX, body: laws.BODY_MAX, fine: laws.FINE_MAX, jail: laws.JAIL_MAX, newsTitle: news.TITLE_MAX, newsBody: news.BODY_MAX, newsPerDay: news.PER_DAY },
             permits: permits.list(), requests: permits.requests(),
             news: news.list(), newsLeft: news.leftToday(),
-            treasury: a.can.manage ? gov.treasury(id) : null
+            treasury: a.can.manage ? money.treasury(id) : null
         };
     }
     const done = (res, id, message) => res.json({ ok: true, message, home: home(id) });
@@ -170,12 +176,35 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         done(res, id, `${out.name} : ${out.label}.`);
     }));
 
+    app.post(`${root}/tax`, panelAuth, handle((req, res, id) => {
+        const out = money.setTax({ actorId: id, rate: req.body?.rate });
+        log("Taxe modifiée", id, [["Avant", `${out.old} %`], ["Maintenant", `${out.rate} %`]]);
+        done(res, id, `La taxe passe à ${out.rate} %. Tous les joueurs en jeu sont prévenus.`);
+    }));
+    app.post(`${root}/budgets`, panelAuth, handle((req, res, id) => {
+        const out = money.setBudget({ actorId: id, sector: req.body?.sector, weekly: req.body?.weekly });
+        log("Budget modifié", id, [["Service", out.name], ["Par semaine", `${out.weekly.toLocaleString("fr-FR")} $`]]);
+        done(res, id, out.weekly ? `${out.name} : ${out.weekly.toLocaleString("fr-FR")} $ par semaine.` : `${out.name} : plus de budget.`);
+    }));
+    app.post(`${root}/grants`, panelAuth, handle((req, res, id) => {
+        const out = money.grant({ actorId: id, sector: req.body?.sector, amount: req.body?.amount, reason: req.body?.reason });
+        const sum = `${out.amount.toLocaleString("fr-FR")} $`;
+        dm(out.bossId, "🏛️ Versement du gouvernement", `**${out.name}** reçoit **${sum}**.\nMotif : ${out.reason}`);
+        log("Versement", id, [["Service", out.name], ["Montant", sum], ["Motif", out.reason]]);
+        done(res, id, `Versement fait. ${out.name} : ${sum}.`);
+    }));
+    app.post(`${root}/salaries`, panelAuth, handle((req, res, id) => {
+        const out = money.setSalary({ actorId: id, post: req.body?.post, weekly: req.body?.weekly });
+        log("Salaire modifié", id, [["Poste", out.label], ["Par semaine", `${out.weekly.toLocaleString("fr-FR")} $`]]);
+        done(res, id, `${out.label} : ${out.weekly.toLocaleString("fr-FR")} $ par semaine.`);
+    }));
+
     /* ---------- Staff ---------- */
 
     const need = (permission) => (req, res, next) => (can(req.grade, permission) ? next() : res.status(403).json({ error: "Ton grade ne permet pas cette action.", code: "forbidden" }));
     const staffView = () => {
         const c = gov.theCompany();
-        return { name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
+        return { name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), accounts: money.accounts(), settings: money.staffSettings(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
     };
     async function staffDone(req, { action, title, details }) {
         const m = await directory.member(req.discordId).catch(() => null);
@@ -196,6 +225,11 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         permitDm(p);
         await staffDone(req, { action: "gov_permit", title: p.valid ? "🏛️ Licence rétablie par le staff" : "🏛️ Licence suspendue par le staff", details: `${p.company}${p.reason ? ` : ${p.reason}` : ""}` });
         res.json({ ok: true, message: `${p.company} : licence ${p.valid ? "rétablie" : "suspendue"}.`, ...staffView() });
+    }));
+    app.post("/api/panel/staff/government/settings", panelAuth, need("company"), handle(async (req, res) => {
+        const out = money.setTaxMax({ max: req.body?.values?.taxMax });
+        await staffDone(req, { action: "gov_settings", title: "🏛️ Taxe maximum changée", details: `${out.old} % → ${out.max} %` });
+        res.json({ ok: true, message: `Taxe maximum : ${out.max} %.`, ...staffView() });
     }));
 }
 

@@ -25,7 +25,7 @@ const GRANT = 100_000_000 * 100; // centimes
 const POSTS = [
     { id: "governor", label: "Gouverneur", text: "Dirige, nomme l'équipe, signe les lois" },
     { id: "vice", label: "Vice-gouverneur", text: "Remplace le gouverneur" },
-    { id: "treasury", label: "Secrétaire au Trésor", text: "Suit l'argent public, passe les commandes" },
+    { id: "treasury", label: "Secrétaire au Trésor", text: "Règle la taxe, les budgets et les salaires, passe les commandes" },
     { id: "justice", label: "Secrétaire à la Justice", text: "Délivre et suspend les licences d'entreprise" },
     { id: "health", label: "Secrétaire à la Santé", text: "Délivre les certificats de médecin et d'infirmier" },
     { id: "agent", label: "Agent de l'État", text: "Propose des lois et vote" }

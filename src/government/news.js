@@ -18,7 +18,7 @@ const DAY_MS = 24 * 3600_000;
 const SHOW_MS = 6 * 3600_000;
 const TITLE_MAX = 80;
 const BODY_MAX = 500;
-const KINDS = ["info", "urgent"];   // « law » : écrite toute seule
+const KINDS = ["info", "urgent"];   // « law » et « tax » : écrites toutes seules
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS gov_news (
@@ -34,7 +34,7 @@ db.exec(`
 const out = (r) => ({ id: r.id, kind: r.kind, title: r.title, body: r.body, author: company.nameOf(r.author_id) || "", at: r.at });
 const list = () => db.prepare("SELECT * FROM gov_news ORDER BY id DESC LIMIT 30").all().map(out);
 const fresh = (now = Date.now()) => db.prepare("SELECT * FROM gov_news WHERE at > ? ORDER BY id DESC LIMIT 3").all(now - SHOW_MS).map(out);
-const leftToday = (now = Date.now()) => Math.max(0, PER_DAY - db.prepare("SELECT COUNT(*) AS n FROM gov_news WHERE kind != 'law' AND at > ?").get(now - DAY_MS).n);
+const leftToday = (now = Date.now()) => Math.max(0, PER_DAY - db.prepare("SELECT COUNT(*) AS n FROM gov_news WHERE kind NOT IN ('law', 'tax') AND at > ?").get(now - DAY_MS).n);
 
 function addRaw({ kind, title, body, authorId }) {
     db.prepare("INSERT INTO gov_news (kind, title, body, author_id, at) VALUES (?, ?, ?, ?, ?)").run(kind, title, body, String(authorId), Date.now());

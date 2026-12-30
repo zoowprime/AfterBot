@@ -130,7 +130,7 @@ test("préparée puis payée : prix promis, stock réservé, produits livrés, c
     const paid = await ok(phone("CIV", "POST", `/orders/${id}/pay`));
     assert.strictEqual(paid.home.orders.find((o) => o.id === id).status, "paid");
     assert.strictEqual(inv.countOf("CIV", "batte"), 1);
-    assert.strictEqual(invoices.balanceOf(ids.gunshop), till + price * 100);
+    assert.strictEqual(invoices.balanceOf(ids.gunshop), till + price * 95); // 5 % de taxe au gouvernement
     assert.strictEqual(bank.getPlayer("CIV").current_balance, 50000000 - price * 100);
     await refused(phone("CIV", "POST", `/orders/${id}/pay`), /déjà payée/);
     // Un employé ne peut toujours pas choisir son prix dans une vente ordinaire

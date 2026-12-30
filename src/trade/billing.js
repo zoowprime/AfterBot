@@ -17,6 +17,7 @@ const inv = require("../inventory/inventory");
 const invoices = require("../farm/invoices");
 const { isBanker } = require("../economy/imperialBankers");
 const trade = require("./trade");
+const publicMoney = require("../government/money");
 
 const { CompanyError } = company;
 const BANK = "bank";
@@ -101,6 +102,7 @@ function view(actorId, companyId) {
     return {
         company: { id: a.company.id, name: a.company.name, sector: a.company.sector || "" },
         now: Date.now(),
+        taxRate: publicMoney.rateFor(a.company),    // % pris par le gouvernement sur chaque facture payée
         invoices: rowsOf(a.company.id).map((r) => ({ ...invoices.invoiceView(r), canCancel: mayCancel(actorId, a, r) })),
         limits: { lines: MAX_LINES, quantity: MAX_QUANTITY, price: MAX_PRICE, total: MAX_TOTAL, name: NAME_MAX, note: NOTE_MAX }
     };

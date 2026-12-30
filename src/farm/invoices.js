@@ -369,6 +369,7 @@ function pay({ discordId, invoiceId, method }) {
         charge(discordId, m, r.total, { label: `Facture ${c.name}`, counterpartName: c.name, note: `Facture n° ${r.id}`, history: "invoice_cash", companyId: r.company_id });
         const move = SELLERS[c.sector]?.moveFunds || moveFunds;
         move(r.company_id, r.total, "sale", `Facture n° ${r.id} payée (${company.nameOf(discordId) || "client"}, ${METHOD_LABELS[m] || m})`, discordId);
+        require("../government/money").collectRaw(c, r.id, r.total, move); // taxe de l'État, prise sur la caisse (chargé ici : money.js charge ce fichier)
         db.prepare("UPDATE farm_invoices SET status = 'paid', method = ?, paid_at = ?, seen = 1 WHERE id = ?").run(m, Date.now(), r.id);
         tell("paid", r);
         company.log(r.company_id, "invoice_paid", { actorId: discordId, note: `Facture n° ${r.id} payée : ${formatMoney(r.total)} (${METHOD_LABELS[m] || m})` });
