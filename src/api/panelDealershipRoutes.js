@@ -24,6 +24,7 @@ const dealership = require("../dealership/dealership");
 const sales = require("../dealership/sales");
 const vehicles = require("../dealership/vehicles");
 const vitrine = require("../vitrine/vitrine");
+const account = require("../trade/account");
 
 function registerPanelDealershipRoutes(app, { panelAuth }) {
     const handle = (fn) => async (req, res) => {
@@ -40,7 +41,7 @@ function registerPanelDealershipRoutes(app, { panelAuth }) {
     const root = "/api/panel/dealership/:companyId";
     const view = (who) => {
         const a = dealership.requireWorker(who.actorId, who.companyId);
-        return { ...dealership.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), colorMax: sales.COLOR_MAX, clientOrders: vitrine.received(a.company.id) };
+        return { ...dealership.workView(who.actorId, who.companyId), sales: sales.salesOf(who.actorId, a), colorMax: sales.COLOR_MAX, clientOrders: vitrine.received(a.company.id), buckme: account.summary(who.actorId, who.companyId) };
     };
 
     app.get(`${root}/catalogue`, panelAuth, handle(async (req, res, who) => {

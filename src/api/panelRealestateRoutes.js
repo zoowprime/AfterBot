@@ -31,6 +31,7 @@ const inv = require("../inventory/inventory");
 const bank = require("../economy/bank");
 const invoices = require("../farm/invoices");
 const trade = require("../trade/trade");
+const account = require("../trade/account");
 const re = require("../realestate/realestate");
 const deals = require("../realestate/deals");
 const storage = require("../realestate/storage");
@@ -61,7 +62,7 @@ function registerPanelRealestateRoutes(app, { panelAuth, client }) {
     /* ---------- Agence ---------- */
 
     const root = "/api/panel/realestate/:companyId";
-    const view = (who) => deals.workView(who.actorId, who.companyId);
+    const view = (who) => ({ ...deals.workView(who.actorId, who.companyId), buckme: account.summary(who.actorId, who.companyId) });
 
     app.get(`${root}/catalogue`, panelAuth, handle(async (req, res, who) => {
         res.json(re.customerCatalogue(who.actorId, who.companyId));
