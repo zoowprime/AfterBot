@@ -20,6 +20,9 @@
 //                     groupes y vendent ; monte si le produit y manque depuis longtemps
 //   événement         posé par le staff : police, fête… change demande et prix un moment
 //
+// Clients : dès que le staff active des clients de la drogue (Staff > PNJ), chaque acheteur est un PNJ de
+// Leonida qui paie avec SON argent (src/npc/buyers.js). Sinon, client anonyme comme avant.
+//
 // Alerte au VDPD : au-delà de ALERT_AFTER ventes en une heure dans un secteur, chaque
 // vente y est signalée aux policiers en jeu pendant ALERT_MS (secteur et heure, jamais
 // le vendeur ni le produit). Ensuite le compte repart de zéro.
@@ -33,6 +36,8 @@ const illegal = require("./illegal");
 const factions = require("./factions");
 const company = require("../company/company");
 const presence = require("../session/presence");
+
+const buyers = require("../npc/buyers");
 
 const { IllegalError, nameOf } = illegal;
 
@@ -117,6 +122,10 @@ db.exec(`
 // Lieu précis placé par le vendeur sur la carte (JSON { x, y, name }) : la police le reçoit si la vente est signalée
 if (!db.prepare("PRAGMA table_info(street_sales)").all().some((c) => c.name === "spot")) {
     db.exec("ALTER TABLE street_sales ADD COLUMN spot TEXT NOT NULL DEFAULT ''");
+}
+
+if (!db.prepare("PRAGMA table_info(street_sales)").all().some((c) => c.name === "npc_id")) {
+    db.exec("ALTER TABLE street_sales ADD COLUMN npc_id INTEGER NOT NULL DEFAULT 0");
 }
 
 const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -233,6 +242,7 @@ function saleOut(row, now = Date.now()) {
         itemId: row.item_id,
         name: getItem(row.item_id)?.name || row.item_id,
         price: status === "done" ? row.price : null,
+        ...(row.npc_id && ["deal", "done"].includes(status) ? { customer: buyers.face(row.npc_id) } : {}),
         searchLeft: status === "searching" ? Math.max(0, row.started_at + SEARCH_MS - now) : 0,
         dealLeft: status === "deal" ? Math.max(0, row.found_at + DEAL_MS - now) : 0
     };
@@ -281,9 +291,14 @@ function start({ discordId, slotId, sector: sectorId, spot = null, now = Date.no
                 foundAt = Math.max(foundAt, Math.min(previous.found_at || previous.ends_at, now + SEARCH_MS - 1_000));
             }
         }
+        let npcId = 0;
+        if (foundAt && buyers.on()) {
+            npcId = buyers.pick({ sellerId: discordId, district: sector.name, itemId: baseId(slot.item_id), price: m.price, now, random });
+            if (!npcId) foundAt = 0;
+        }
         const recent = db.prepare("SELECT 1 FROM street_sales WHERE discord_id = ? AND sector = ? AND started_at > ?").get(String(discordId), sector.id, now - LOG_MS);
-        const id = Number(db.prepare(`INSERT INTO street_sales (discord_id, grp, sector, item_id, started_at, found_at, ends_at, spot)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(String(discordId), group, sector.id, slot.item_id, now, foundAt, now + SEARCH_MS, place ? JSON.stringify(place) : "").lastInsertRowid);
+        const id = Number(db.prepare(`INSERT INTO street_sales (discord_id, grp, sector, item_id, started_at, found_at, ends_at, spot, npc_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(String(discordId), group, sector.id, slot.item_id, now, foundAt, now + SEARCH_MS, place ? JSON.stringify(place) : "", npcId).lastInsertRowid);
         return { sale: saleOut(ownRow(discordId, id), now), firstHere: !recent };
     });
 }
@@ -307,7 +322,11 @@ function finish({ discordId, saleId, now = Date.now() }) {
         const sector = sectorOf(row.sector);
         const itemId = baseId(row.item_id);
         const { price: average } = market(sector, itemId, row.grp, now);
-        const price = Math.max(1, Math.round(average * (0.95 + Math.random() * 0.1))); // chaque client marchande un peu
+        let price = Math.max(1, Math.round(average * (0.95 + Math.random() * 0.1))); // chaque client marchande un peu
+        if (row.npc_id) {
+            price = buyers.payRaw({ npcId: row.npc_id, price, itemId, district: sector.name, now });
+            if (!price) throw new IllegalError("Le client a changé d'avis et il est parti.");
+        }
         try {
             inv.removeByItem(discordId, row.item_id, 1);
             inv.addRaw(discordId, "argent", price);

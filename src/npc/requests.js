@@ -1,0 +1,251 @@
+// =========================================
+// PNJ DE LEONIDA — leurs demandes aux joueurs en jeu
+// -----------------------------------------
+// Un habitant a besoin d'un service : réparation, course, soins, plainte, démarche…
+//   spawn()   chaque minute, de 15 h à 3 h : une entreprise avec quelqu'un en jeu peut recevoir une demande.
+//             Toute l'équipe en jeu la voit (carte en direct du panel) ; le premier qui accepte la prend.
+//   counter   négocier, une seule fois : le PNJ accepte, garde son prix, ou s'en va
+//   finish    après le temps du service (à jouer en RP) : le PNJ paie
+// L'argent sort toujours du portefeuille du PNJ et compte dans le plafond du jour de l'entreprise.
+// La taxe de l'État est prise comme sur une facture. Une plainte ne rapporte rien ; une amende va au VDPD.
+// Brancher un service : une ligne dans NEEDS, et son secteur dans cast.SERVICES ou cast.PUBLIC.
+// =========================================
+
+const { db, transaction } = require("../database/db");
+const company = require("../company/company");
+const invoices = require("../farm/invoices");
+const hospitalFunds = require("../hospital/finance");
+const permits = require("../government/permits");
+const publicMoney = require("../government/money");
+const presence = require("../session/presence");
+const bus = require("../actions/panelBus");
+const cast = require("./cast");
+const fund = require("./fund");
+const npcs = require("./npcs");
+
+const { CompanyError } = company;
+const MIN = 60_000;
+const OPEN_MS = 8 * MIN;            // sans réponse, le PNJ renonce
+const DONE_MS = 60 * MIN;           // demande acceptée mais jamais terminée
+const PER_COMPANY = 2;              // demandes à la fois
+const RAISE_MAX = 30;               // % : on ne demande pas plus
+const OLD = 30 * 24 * 60 * MIN;
+
+// [titre, ce que dit le PNJ, prix min, prix max ($), minutes]. sick : pour les malades d'abord
+const NEEDS = {
+    garage: [
+        ["Voiture en panne", "Elle fait un bruit bizarre et je dois aller travailler demain.", 90, 260, 5],
+        ["Vidange", "Ça fait un an que je repousse. Vous pouvez me la faire ?", 55, 110, 3],
+        ["Pneu crevé", "J'ai roulé sur un clou. Vous avez un pneu pour moi ?", 60, 130, 3],
+        ["Freins qui grincent", "Tout le quartier m'entend arriver, il faut faire quelque chose.", 110, 240, 5]
+    ],
+    taxi: [
+        ["Course en ville", "Je sors du boulot et j'ai raté le dernier bus.", 20, 45, 4],
+        ["Trajet pour l'aéroport", "Mon vol part bientôt, il ne faut pas traîner.", 40, 80, 6],
+        ["Retour de soirée", "Je ne suis pas en état de conduire. Vous me ramenez ?", 25, 60, 4]
+    ],
+    realestate: [
+        ["Estimer un logement", "Je voudrais savoir ce que vaut mon appartement.", 80, 180, 5],
+        ["Conseil avant de louer", "On me propose un bail, vous pouvez le relire avec moi ?", 60, 140, 4]
+    ],
+    dealership: [
+        ["Avis avant un achat", "Un voisin me vend sa voiture. Vous pouvez l'inspecter ?", 60, 150, 5],
+        ["Essai sur route", "Je veux essayer un modèle avant de me décider.", 40, 90, 4]
+    ],
+    metallurgy: [
+        ["Portail à souder", "La charnière a lâché, le portail tient avec une corde.", 90, 240, 5],
+        ["Barbecue sur mesure", "Je veux une cuve en acier pour mes grillades du dimanche.", 120, 280, 6]
+    ],
+    gunshop: [
+        ["Leçon de tir", "Je n'ai jamais tenu une arme. Vous donnez des cours ?", 70, 160, 5],
+        ["Arme à réviser", "Elle vient de mon grand-père, elle s'enraye.", 60, 140, 4]
+    ],
+    hospital: [
+        ["Forte fièvre", "Je grelotte depuis hier soir et je tiens à peine debout.", 90, 220, 5, "sick"],
+        ["Mal au ventre", "Ça ne passe pas depuis deux jours, je m'inquiète.", 90, 200, 5, "sick"],
+        ["Poignet foulé", "Je suis tombé de vélo, il a doublé de volume.", 110, 260, 5],
+        ["Visite de contrôle", "Mon patron demande un certificat pour mon poste.", 60, 130, 4]
+    ],
+    police: [
+        ["Vol de vélo", "On a coupé l'antivol devant chez moi. Je veux porter plainte.", 0, 0, 4],
+        ["Voisin trop bruyant", "La musique ne s'arrête jamais, il faut que quelqu'un vienne.", 0, 0, 4],
+        ["Portefeuille volé", "Un gamin me l'a pris à l'arrêt de bus. Je peux le décrire.", 0, 0, 5],
+        ["Excès de vitesse", "D'accord, je roulais un peu vite. C'est combien ?", 60, 180, 4],
+        ["Stationnement interdit", "J'en avais pour deux minutes, je vous jure.", 40, 90, 3]
+    ],
+    government: [
+        ["Acte de naissance", "J'en ai besoin pour un dossier, le mien est perdu.", 15, 35, 3],
+        ["Changement d'adresse", "Je viens de déménager et mes papiers ne sont plus à jour.", 15, 40, 3],
+        ["Autorisation de travaux", "Je veux refaire ma clôture sans avoir d'ennuis.", 40, 110, 4]
+    ]
+};
+
+db.exec(`
+    CREATE TABLE IF NOT EXISTS npc_requests (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        npc_id     INTEGER NOT NULL,
+        company_id INTEGER NOT NULL,
+        title      TEXT NOT NULL,
+        text       TEXT NOT NULL,
+        price      INTEGER NOT NULL,                -- $
+        minutes    INTEGER NOT NULL,
+        status     TEXT NOT NULL DEFAULT 'open',    -- open | taken | done | refused | lost
+        countered  INTEGER NOT NULL DEFAULT 0,
+        actor_id   TEXT NOT NULL DEFAULT '',
+        at         INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL,
+        ready_at   INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_npc_requests ON npc_requests(status, company_id);
+`);
+
+const one = (id) => db.prepare("SELECT * FROM npc_requests WHERE id = ?").get(Number(id)) || null;
+const live = (now) => db.prepare("SELECT * FROM npc_requests WHERE status IN ('open', 'taken') AND expires_at > ? ORDER BY id").all(now);
+const busy = (npcId, now = Date.now()) => live(now).some((r) => r.npc_id === npcId);
+const person = (id) => db.prepare("SELECT * FROM npc_people WHERE id = ?").get(id) || null;
+const setStatus = (id, status) => db.prepare("UPDATE npc_requests SET status = ? WHERE id = ?").run(status, id);
+const teamOf = (c) => [c.boss_id, ...company.getEmployees(c.id).map((e) => e.discord_id)].filter(Boolean);
+const tell = (companyId) => {
+    const c = company.getCompany(companyId);
+    if (c) bus.notify(...teamOf(c));
+};
+// Le PNJ quitte la ville (suppression, dans une transaction)
+const dropRaw = (npcId) => db.prepare("UPDATE npc_requests SET status = 'lost' WHERE npc_id = ? AND status IN ('open', 'taken')").run(npcId);
+
+/* ---------- Partagé avec life.js ---------- */
+
+const { weighted } = cast;
+const netToday = (shopId, now) => fund.dayTotal("sale", shopId, now) - fund.dayTotal("refund", shopId, now);
+const licensed = (c) => {
+    try {
+        permits.requireValid(c);
+        return true;
+    } catch (error) {
+        if (error instanceof CompanyError) return false;
+        throw error;
+    }
+};
+
+/* ---------- Nouvelles demandes ---------- */
+
+function spawn(now, random) {
+    const perHour = npcs.getSetting("requests");
+    if (!perHour) return 0;
+    const online = new Set(presence.activeIds());
+    if (!online.size) return 0;
+    const running = live(now);
+    let made = 0;
+    for (const c of company.listCompanies()) {
+        const needs = Object.hasOwn(NEEDS, c.sector || "") ? NEEDS[c.sector] : null;
+        if (!needs || random() >= perHour / 60) continue;
+        // Un commerce doit être ouvert ; un service public répond dès qu'un membre est en jeu
+        if (!teamOf(c).some((id) => online.has(id)) || (!c.is_open && !cast.PUBLIC.includes(c.sector))) continue;
+        if (running.filter((r) => r.company_id === c.id).length >= PER_COMPANY || !licensed(c)) continue;
+        const people = db.prepare("SELECT * FROM npc_people WHERE active = 1 AND kind = 'resident'").all().filter((p) => !running.some((r) => r.npc_id === p.id));
+        const sick = c.sector === "hospital" ? people.filter((p) => p.sick_until > now) : [];
+        const pool = sick.length ? sick : people.filter((p) => p.sick_until <= now && (cast.PUBLIC.includes(c.sector) || cast.servicesOf(p).includes(c.sector)));
+        if (!pool.length) continue;
+        const p = cast.pick(random, pool);
+        const [title, text, min, max, minutes] = cast.pick(random, needs.filter((n) => Boolean(n[5]) === sick.length > 0));
+        const price = cast.between(random, min, max);
+        if (p.wallet < price * 100 || netToday(c.id, now) + price * 100 > npcs.getSetting("cap") * 100) continue;
+        const { lastInsertRowid } = db.prepare("INSERT INTO npc_requests (npc_id, company_id, title, text, price, minutes, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .run(p.id, c.id, title, text, price, minutes, now, now + OPEN_MS);
+        running.push(one(lastInsertRowid));
+        tell(c.id);
+        made += 1;
+    }
+    db.prepare("DELETE FROM npc_requests WHERE at < ?").run(now - OLD);
+    return made;
+}
+
+/* ---------- Ce que voit l'équipe ---------- */
+
+function out(r) {
+    const p = person(r.npc_id);
+    return {
+        id: r.id, title: r.title, text: r.text, price: r.price, minutes: r.minutes, status: r.status, countered: Boolean(r.countered), raiseMax: RAISE_MAX, negotiable: r.price > 0 && company.getCompany(r.company_id)?.sector !== "police",
+        expiresAt: r.expires_at, readyAt: r.ready_at, name: p ? npcs.fullName(p) : "Un habitant", job: p?.job || "", district: p?.district || "", avatar: p ? JSON.parse(p.avatar) : null
+    };
+}
+
+// Les demandes à prendre dans mon entreprise, et celles que j'ai prises
+function liveFor(discordId, now = Date.now()) {
+    const c = company.membershipOf(discordId)?.company;
+    if (!c) return [];
+    return live(now).filter((r) => r.company_id === c.id && (r.status === "open" || r.actor_id === String(discordId))).map(out);
+}
+
+/* ---------- Réponses ---------- */
+
+function requireOne(actorId, id, status, now) {
+    const r = one(id);
+    const c = company.membershipOf(actorId)?.company;
+    if (!r || !c || c.id !== r.company_id) throw new CompanyError("Cette demande n'est pas pour ton entreprise.");
+    if (status === "taken" && r.status === "taken" && r.actor_id !== String(actorId)) throw new CompanyError("C'est un collègue qui s'en occupe.");
+    if (r.status === "taken" && status === "open") throw new CompanyError("Un collègue vient de prendre cette demande.");
+    if (r.status !== status || r.expires_at <= now || !person(r.npc_id)) throw new CompanyError("Cette personne est déjà partie.");
+    return { r, c, p: person(r.npc_id) };
+}
+
+function accept({ actorId, id, now = Date.now() }) {
+    const { r, p } = requireOne(actorId, id, "open", now);
+    if (live(now).some((x) => x.status === "taken" && x.actor_id === String(actorId))) throw new CompanyError("Termine d'abord la demande que tu as déjà acceptée.");
+    db.prepare("UPDATE npc_requests SET status = 'taken', actor_id = ?, ready_at = ?, expires_at = ? WHERE id = ?").run(String(actorId), now + r.minutes * MIN, now + DONE_MS, r.id);
+    tell(r.company_id);
+    return `Tu t'occupes de ${npcs.fullName(p)}. Joue la scène, puis termine.`;
+}
+
+function refuse({ actorId, id, now = Date.now() }) {
+    const { r, p } = requireOne(actorId, id, "open", now);
+    setStatus(r.id, "refused");
+    tell(r.company_id);
+    return `${npcs.fullName(p)} repart.`;
+}
+
+function counter({ actorId, id, price, now = Date.now(), random = Math.random }) {
+    const { r, c, p } = requireOne(actorId, id, "open", now);
+    const n = Number(price);
+    const max = Math.floor(r.price * (1 + RAISE_MAX / 100));
+    if (!r.price || c.sector === "police") throw new CompanyError("Rien à négocier ici.");
+    if (r.countered) throw new CompanyError("Tu as déjà négocié : accepte ou refuse.");
+    if (!Number.isInteger(n) || n <= r.price || n > max) throw new CompanyError(`Demande un prix entre ${r.price + 1} et ${max} $.`);
+    const limit = r.price * (1 + (cast.PERSONALITIES[p.personality]?.tolerance || 0) + random() * 0.12);
+    const agreed = n <= limit && p.wallet >= n * 100;
+    const leaves = !agreed && random() < 0.35;
+    db.prepare("UPDATE npc_requests SET countered = 1, price = ?, status = ? WHERE id = ?").run(agreed ? n : r.price, leaves ? "refused" : "open", r.id);
+    tell(r.company_id);
+    const name = npcs.fullName(p);
+    return agreed ? `${name} accepte ${n} $.` : leaves ? `Trop cher : ${name} s'en va.` : `${name} ne mettra pas plus de ${r.price} $.`;
+}
+
+function finish({ actorId, id, now = Date.now() }) {
+    return transaction(() => {
+        const { r, c, p } = requireOne(actorId, id, "taken", now);
+        if (now < r.ready_at) throw new CompanyError("Prends le temps de jouer la scène : ce n'est pas encore terminé.");
+        const name = npcs.fullName(p);
+        const cents = Math.min(r.price * 100, p.wallet);
+        setStatus(r.id, "done");
+        if (cents > 0) {
+            db.prepare("UPDATE npc_people SET wallet = wallet - ? WHERE id = ?").run(cents, p.id);
+            if (c.sector === "hospital") hospitalFunds.moveRaw(c.id, cents, "bill", `Soins de ${name}, habitant`, actorId);
+            else invoices.moveDaily(c.id, cents, "npc_service", c.sector === "police" ? "Amendes des habitants" : "Habitants : services rendus", now);
+            const tax = publicMoney.collectDailyRaw(c, cents, now);
+            fund.record("sale", cents, now, c.id);
+            if (tax) fund.record("tax", tax, now, c.id);
+        }
+        if (c.sector === "hospital") db.prepare("UPDATE npc_people SET sick_until = 0 WHERE id = ?").run(p.id);
+        npcs.event(p.id, "service", `${c.name} : ${r.title.toLowerCase()}`, { shopId: c.id, amount: -cents, now });
+        tell(c.id);
+        return cents ? `${name} paie ${(cents / 100).toLocaleString("fr-FR")} $. L'argent est dans la caisse.` : `Affaire réglée : ${name} te remercie.`;
+    });
+}
+
+function drop({ actorId, id, now = Date.now() }) {
+    const { r, p } = requireOne(actorId, id, "taken", now);
+    setStatus(r.id, "refused");
+    tell(r.company_id);
+    return `Tu laisses ${npcs.fullName(p)} repartir.`;
+}
+
+module.exports = { NEEDS, spawn, busy, dropRaw, liveFor, accept, refuse, counter, finish, drop, netToday, licensed, weighted };

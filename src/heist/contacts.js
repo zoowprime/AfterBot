@@ -22,6 +22,7 @@ const { getItem } = require("../inventory/catalogue");
 const vehicles = require("../dealership/vehicles");
 const { MODELS, getModel, labelOf } = require("../dealership/models");
 const illegal = require("../illegal/illegal");
+const npcFund = require("../npc/fund");
 const heist = require("./heist");
 const { HOMES, placeOf } = require("./places");
 const { MIN, HANDGUNS, SMASHERS } = require("./rules");
@@ -153,6 +154,7 @@ function order({ discordId, kind, tier, now = Date.now(), random = Math.random }
         if (price > 0) {
             wrapInv(() => inv.removeByItem(discordId, "argent", price, `${c.name} veut ${price.toLocaleString("fr-FR")} $ en liquide. Tu n'as pas assez sur toi.`));
             inv.logHistory(discordId, "contact_pay", "argent", price);
+            npcFund.contrabandRaw(price);
         }
         const id = Number(db.prepare("INSERT INTO contact_jobs (kind, discord_id, tier, price, at, expires_at, data) VALUES (?, ?, ?, ?, ?, ?, ?)")
             .run(kind, String(discordId), tier, price, now, now + getSetting("tip_minutes") * MIN, JSON.stringify(home ? { place: home.id } : pickCar(tier, random))).lastInsertRowid);

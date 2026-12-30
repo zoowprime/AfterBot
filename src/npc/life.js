@@ -12,6 +12,8 @@
 //   - jamais au-dessus du plafond du jour, jamais les dernières unités (gardées aux joueurs) ;
 //   - un prix gonflé fait fuir : sinon un patron pourrait vider les poches des PNJ ;
 //   - la taxe de l'État est prise comme sur une facture ; licence suspendue = aucun achat.
+// Les clients réservés à la drogue sont payés comme les autres mais n'achètent qu'aux joueurs qui vendent dans la rue (buyers.js).
+// Chaque minute aussi : de nouvelles demandes pour les joueurs en service (requests.js).
 // Parfois un client se fait rembourser : la caisse baisse, jamais plus que ce que les PNJ ont dépensé ce jour-là.
 // random et now sont injectables pour les tests.
 // =========================================
@@ -22,13 +24,13 @@ const invoices = require("../farm/invoices");
 const metal = require("../metal/metal");
 const trade = require("../trade/trade");
 const market = require("../trade/market");
-const permits = require("../government/permits");
 const publicMoney = require("../government/money");
 const presence = require("../session/presence");
 const { inParis } = require("../planning/dates");
 const cast = require("./cast");
 const fund = require("./fund");
 const npcs = require("./npcs");
+const requests = require("./requests");
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -37,6 +39,7 @@ const LATE = 10 * 60_000;           // sortie manquée (nuit, bot éteint) : rep
 const PER_TICK = 6;                 // sorties par minute, au plus
 const SAVINGS_DAYS = 20;            // au-delà de 20 jours de salaire, le surplus retourne à la réserve
 const REFUND = 0.04;
+const STREET_LIVING = 0.45;         // un client de la drogue garde plus d'argent pour ses achats
 // Produits pour professionnels : un habitant n'en achète pas
 const NOT_FOR_HOME = new Set(["ble", "cuir", "laine", "engrais", "fumier", "graines_cannabis", "caisse_garage", "kit_custom", "pistolet_peinture", "cle_choc"]);
 
@@ -89,7 +92,7 @@ function settleDay(now, random) {
         }
         let living = 0;
         for (const p of people) {
-            const cost = Math.min(p.wallet, Math.round(p.salary * (cast.PERSONALITIES[p.personality]?.living || 0.7)));
+            const cost = Math.min(p.wallet, Math.round(p.salary * (p.kind === "street" ? STREET_LIVING : cast.PERSONALITIES[p.personality]?.living || 0.7)));
             pay(p.id, -cost);
             p.wallet -= cost;
             living += cost;
@@ -151,23 +154,7 @@ function shopsNow() {
     };
 }
 
-const licensed = (c) => {
-    try {
-        permits.requireValid(c);
-        return true;
-    } catch (error) {
-        if (error instanceof company.CompanyError) return false;
-        throw error;
-    }
-};
-
-// Tirage pondéré : list = [{ w, … }]
-function weighted(list, random) {
-    let r = random() * list.reduce((s, x) => s + x.w, 0);
-    return list.find((x) => (r -= x.w) < 0) || list[list.length - 1];
-}
-
-const netToday = (shopId, now) => fund.dayTotal("sale", shopId, now) - fund.dayTotal("refund", shopId, now);
+const { netToday, licensed, weighted } = requests;
 
 function basket(p, c, budget, random) {
     const nature = cast.PERSONALITIES[p.personality] || cast.PERSONALITIES.steady;
@@ -242,7 +229,8 @@ function tick(now = Date.now(), random = Math.random) {
         fund.set("settled_day", day);
     }
     if (!inHours(now)) return 0;
-    const due = db.prepare("SELECT * FROM npc_people WHERE active = 1 AND next_at <= ? ORDER BY next_at").all(now);
+    requests.spawn(now, random);
+    const due = db.prepare("SELECT * FROM npc_people WHERE kind = 'resident' AND active = 1 AND next_at <= ? ORDER BY next_at").all(now);
     const gap = meanGap();
     const plan = (p, at) => db.prepare("UPDATE npc_people SET next_at = ? WHERE id = ?").run(Math.round(at), p.id);
     const ready = [];
@@ -255,7 +243,7 @@ function tick(now = Date.now(), random = Math.random) {
     let moved = 0;
     for (const p of ready) {
         transaction(() => {
-            if (p.sick_until <= now && outing(p, town, now, random)) moved += 1;
+            if (p.sick_until <= now && !requests.busy(p.id, now) && outing(p, town, now, random)) moved += 1;
             plan(p, now + gap * (0.5 + random()));
         });
     }
