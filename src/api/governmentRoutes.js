@@ -15,6 +15,7 @@
 //   POST /api/panel/government/news                  { kind, title, body }
 //   POST /api/panel/government/posts                 { memberId, post }
 //   POST /api/panel/government/tax                   { rate }
+//   POST /api/panel/government/firm-help             { id, amount } entreprise de PNJ en difficulté
 //   POST /api/panel/government/income-tax            { rate } impôt sur le salaire des habitants (PNJ)
 //   POST /api/panel/government/budgets               { sector, weekly }          budget versé chaque semaine
 //   POST /api/panel/government/grants                { sector, amount, reason }  versement tout de suite
@@ -219,6 +220,11 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         const out = money.setIncome({ actorId: id, rate: req.body?.rate });
         log("Impôt des habitants modifié", id, [["Avant", `${out.old} %`], ["Maintenant", `${out.rate} %`]]);
         done(res, id, `L'impôt des habitants passe à ${out.rate} %.`);
+    }));
+    app.post(`${root}/firm-help`, panelAuth, handle((req, res, id) => {
+        const out = money.helpFirm({ actorId: id, id: req.body?.id, amount: req.body?.amount });
+        log("Aide à une entreprise en difficulté", id, [["Entreprise", out.name], ["Montant", out.amount]]);
+        done(res, id, out.saved ? `${out.name} est sauvée.` : `${out.amount} versés à ${out.name}.`);
     }));
     app.post(`${root}/budgets`, panelAuth, handle((req, res, id) => {
         const out = money.setBudget({ actorId: id, sector: req.body?.sector, weekly: req.body?.weekly });

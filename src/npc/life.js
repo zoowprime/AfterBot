@@ -34,6 +34,8 @@ const work = require("./work");
 const requests = require("./requests");
 const accounts = require("./accounts");
 const family = require("./family");
+const firms = require("./firms");
+const trust = require("./trust");
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -124,6 +126,8 @@ function settleDay(now, random) {
         for (const p of people) lifeEvent(p, now, random);
         accounts.settleRaw(now);
         family.dayRaw(now, random);
+        trust.dayRaw();
+        firms.dayRaw(now, random);
         npcs.prune(now);
     });
 }
@@ -206,10 +210,10 @@ function outing(p, town, now, random) {
     const likes = JSON.parse(p.sectors);
     const known = new Map(db.prepare("SELECT shop_id, COUNT(*) AS n FROM npc_events WHERE npc_id = ? AND kind = 'buy' GROUP BY shop_id").all(p.id).map((r) => [r.shop_id, r.n]));
     // D'abord un secteur, puis un commerce : ses habitudes comptent
-    const near = town.list.filter((s) => likes.includes(s.c.sector) && licensed(s.c));
+    const near = town.list.filter((s) => likes.includes(s.c.sector) && trust.of(p.id, s.c.id) > trust.AVOID && licensed(s.c));
     if (!near.length) return false;
     const sector = cast.pick(random, [...new Set(near.map((s) => s.c.sector))]);
-    const shop = weighted(near.filter((s) => s.c.sector === sector).map((s) => ({ ...s, w: (s.open ? 3 : 1) * (1 + Math.min(3, known.get(s.c.id) || 0)) })), random);
+    const shop = weighted(near.filter((s) => s.c.sector === sector).map((s) => ({ ...s, w: (s.open ? 3 : 1) * (1 + Math.min(3, known.get(s.c.id) || 0)) * trust.weight(p.id, s.c.id) })), random);
     const quiet = npcs.getSetting("closed_percent") / 100;
     if (random() >= (shop.open ? Math.min(1, 0.5 + town.players * 0.1) : quiet)) return false;
     const room = npcs.getSetting("cap") * 100 * (shop.open ? 1 : quiet) - netToday(shop.c.id, now);
@@ -225,6 +229,7 @@ function outing(p, town, now, random) {
     const tax = publicMoney.collectDailyRaw(shop.c, cents, now);
     fund.record("sale", cents, now, shop.c.id);
     if (tax) fund.record("tax", tax, now, shop.c.id);
+    trust.changeRaw(p.id, shop.c.id, "bought");
     npcs.event(p.id, "buy", `${shop.c.name} : ${lines.map((l) => `${l.quantity} × ${l.name}`).join(", ")}`, { shopId: shop.c.id, amount: -cents, now });
     return true;
 }

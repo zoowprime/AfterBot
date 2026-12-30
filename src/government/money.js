@@ -22,6 +22,7 @@ const gov = require("./government");
 const news = require("./news");
 const permits = require("./permits");
 const npcFund = require("../npc/fund");
+const npcFirms = require("../npc/firms");
 
 const { CompanyError } = company;
 const DAY = 24 * 3600_000;
@@ -180,6 +181,16 @@ function grant({ actorId, sector, amount, reason }) {
     return { id: c.id, bossId: c.boss_id, name: c.name, amount: n, reason: text };
 }
 
+// Aide à une entreprise de PNJ en difficulté (src/npc/firms.js)
+function helpFirm({ actorId, id, amount }) {
+    const a = gov.requireMember(actorId, "manage");
+    return transaction(() => {
+        const out = npcFirms.helpRaw({ id, dollars: amount, Refusal: CompanyError, takeRaw: (cents, name) => invoices.moveFunds(a.company.id, -cents, "subsidy", `Aide à ${name}`, actorId) });
+        company.log(a.company.id, "budget", { actorId, note: `${out.amount} à ${out.name}, en difficulté` });
+        return out;
+    });
+}
+
 /* ---------- Salaires ---------- */
 
 const salaryOf = (post) => db.prepare("SELECT weekly FROM gov_salaries WHERE post = ?").get(post)?.weekly || 0;
@@ -276,11 +287,11 @@ function treasury(actorId, now = Date.now()) {
             const b = budgets.get(s.sector);
             return { sector: s.sector, label: s.label, company: targetOf(s.sector)?.name || null, weekly: b?.weekly || 0, nextAt: b?.weekly ? next(b.paid_at + WEEK) : null };
         }),
-        budgetMax: BUDGET_MAX, salaryMax: SALARY_MAX, payday: next(get("payday", 0)),
+        firm: npcFirms.publicView(), budgetMax: BUDGET_MAX, salaryMax: SALARY_MAX, payday: next(get("payday", 0)),
         salaries: gov.POSTS.map((p) => ({ post: p.id, label: p.label, weekly: salaryOf(p.id) }))
     };
 }
 
 const staffSettings = () => [{ id: "taxMax", label: "Taxe maximum (%)", value: taxMax(), min: 0, max: TAX_LIMIT, default: TAX_MAX_DEFAULT }];
 
-module.exports = { WEEK, taxRate, rateFor, collectRaw, collectDailyRaw, incomeRate, incomeTaxOf, collectIncomeRaw, setIncome, setTax, setTaxMax, setBudget, grant, setSalary, sweep, startSweep, accounts, treasury, staffSettings };
+module.exports = { WEEK, taxRate, rateFor, collectRaw, collectDailyRaw, incomeRate, incomeTaxOf, collectIncomeRaw, setIncome, setTax, setTaxMax, setBudget, grant, helpFirm, setSalary, sweep, startSweep, accounts, treasury, staffSettings };

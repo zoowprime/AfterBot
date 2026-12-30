@@ -11,6 +11,7 @@
 // complète. Un patron n'y perd donc jamais l'argent gagné avec de vrais joueurs.
 //   cast.js  identités   ·   fund.js  argent   ·   life.js  journées et achats
 //   work.js  ouvriers de la ferme et de la métallurgie
+//   firms.js  crises et faillites   ·   trust.js  confiance dans les commerces
 //   family.js  couples, enfants, décès   ·   accounts.js  comptes à la banque
 // Les 100 clients de la drogue ont leur propre nombre d'actifs (street_target). Ils n'achètent rien d'autre : buyers.js.
 // Demandes faites aux joueurs en jeu (réparation, course, soins, plainte…) : requests.js.
@@ -47,6 +48,11 @@ const SETTINGS = {
     requests: { label: "Demandes des habitants par heure et par entreprise en service", value: 3, min: 0, max: 12 },
     accounts: { label: "Demandes d'ouverture de compte par heure, quand un banquier est en jeu", value: 4, min: 0, max: 20 },
     year_days: { label: "Un an de la vie d'un PNJ dure (jours réels)", value: 14, min: 1, max: 365 },
+    crisis_every: { label: "Une entreprise de PNJ en difficulté environ tous les (jours, 0 = jamais)", value: 14, min: 0, max: 365 },
+    crisis_days: { label: "Jours pour la sauver", value: 4, min: 1, max: 30 },
+    crisis_need: { label: "Somme à réunir pour la sauver ($)", value: 5000, min: 100, max: 100_000 },
+    shortage_days: { label: "Durée de la pénurie après une faillite (jours)", value: 7, min: 1, max: 60 },
+    crisis_percent: { label: "Prix du grossiste pendant une pénurie (% du prix normal)", value: 150, min: 100, max: 500 },
     keep: { label: "Stock laissé aux joueurs (unités par produit)", value: 5, min: 0, max: 1000 }
 };
 
@@ -340,7 +346,7 @@ function add({ kind, rng = Math.random }) {
 }
 
 function requireFirm(id) {
-    const c = fund.companies().find((x) => x.id === Number(id));
+    const c = fund.allCompanies().find((x) => x.id === Number(id));
     if (!c) throw new CompanyError("Cette entreprise de PNJ n'existe plus.");
     return c;
 }
@@ -360,24 +366,30 @@ function newJobRaw(p, rng, firms) {
     return { job, company: c.name };
 }
 
+// Tous ses employés retrouvent du travail ailleurs
+function layOffRaw(c, others, rng, why) {
+    const staff = db.prepare("SELECT * FROM npc_people WHERE company_id = ?").all(c.id);
+    for (const p of staff) {
+        // Employé par un joueur : il garde son poste, seule l'entreprise qui complète sa paie change
+        if (p.shop_id) {
+            db.prepare("UPDATE npc_people SET company_id = ? WHERE id = ?").run(cast.pick(rng, others).id, p.id);
+            continue;
+        }
+        const next = newJobRaw(p, rng, others);
+        event(p.id, "life", `${c.name} ${why}. Nouvel emploi : ${next.job}, ${next.company}`);
+    }
+    return staff.length;
+}
+
 function removeFirm({ id, rng = Math.random }) {
     const c = requireFirm(id);
     const others = fund.companies().filter((x) => x.id !== c.id);
     if (others.length < MIN_COMPANIES) throw new CompanyError(`Il faut garder au moins ${MIN_COMPANIES} entreprises de PNJ : elles versent leurs salaires.`);
     return transaction(() => {
-        const staff = db.prepare("SELECT * FROM npc_people WHERE company_id = ?").all(c.id);
-        for (const p of staff) {
-            // Employé par un joueur : il garde son poste, seule l'entreprise qui complète sa paie change
-            if (p.shop_id) {
-                db.prepare("UPDATE npc_people SET company_id = ? WHERE id = ?").run(cast.pick(rng, others).id, p.id);
-                continue;
-            }
-            const next = newJobRaw(p, rng, others);
-            event(p.id, "life", `${c.name} a fermé. Nouvel emploi : ${next.job}, ${next.company}`);
-        }
+        const moved = layOffRaw(c, others, rng, "a fermé");
         fund.moveReserve(c.cash);
         db.prepare("DELETE FROM npc_companies WHERE id = ?").run(c.id);
-        return { name: c.name, moved: staff.length };
+        return { name: c.name, moved };
     });
 }
 
@@ -424,7 +436,7 @@ function personOut(p, firms, detail) {
 // detail : responsables et admins, qui voient aussi ce qui touche à la drogue
 function view({ detail = false, now = Date.now() } = {}) {
     const people = db.prepare("SELECT * FROM npc_people ORDER BY active DESC, last_name, first_name").all();
-    const list = fund.companies();
+    const list = fund.allCompanies();
     const firms = new Map(list.map((c) => [c.id, c]));
     const town = sectorsInTown();
     const residents = people.filter((p) => p.kind === "resident");
@@ -437,13 +449,13 @@ function view({ detail = false, now = Date.now() } = {}) {
         money: { start: fund.START, reserve: fund.reserve(), companies: list.reduce((s, c) => s + c.cash, 0), people: people.reduce((s, p) => s + p.wallet, 0), bank: people.reduce((s, p) => s + p.bank, 0) }, register: require("./family").register(), accounts: people.filter((p) => p.bank_status).length,
         settings: settings().filter((s) => detail || s.id !== "street_cap"), report: detail ? report(now) : { ...report(now), drugs: undefined, contraband: undefined }, districts: cast.DISTRICTS,
         people: people.map((p) => personOut(p, firms, detail)),
-        companies: list.map((c) => ({ id: c.id, name: c.name, trade: c.trade, cash: c.cash, staff: people.filter((p) => p.company_id === c.id && !p.shop_id).length }))
+        companies: list.map((c) => ({ id: c.id, name: c.name, trade: c.trade, cash: c.cash, state: c.closed_until ? "closed" : c.trouble_until ? "trouble" : "", until: c.closed_until || c.trouble_until, need: c.need, raised: c.raised, loan: c.loan, staff: people.filter((p) => p.company_id === c.id && !p.shop_id).length }))
     };
 }
 
 function sheet({ id, detail = false }) {
     const p = requireNpc(id);
-    const firms = new Map(fund.companies().map((c) => [c.id, c]));
+    const firms = new Map(fund.allCompanies().map((c) => [c.id, c]));
     const partner = p.partner_id ? one(p.partner_id) : null;
     const habit = detail && p.habit ? JSON.parse(p.habit) : null;
     return {
@@ -458,6 +470,6 @@ function sheet({ id, detail = false }) {
 const prune = (now) => db.prepare("DELETE FROM npc_events WHERE at < ?").run(now - EVENTS_KEPT);
 
 module.exports = {
-    COUNTS, SETTINGS, getSetting, settings, setSettings, paused, setPaused, setTarget, reconcileRaw, edit, remove, replace, add, renameFirm, removeFirm, newJobRaw,
+    COUNTS, SETTINGS, getSetting, settings, setSettings, paused, setPaused, setTarget, reconcileRaw, edit, remove, replace, add, renameFirm, removeFirm, newJobRaw, layOffRaw,
     one, createRaw, befriendRaw, activateRaw, deleteRaw, sectorsInTown, workersAt, frequents, view, sheet, event, prune, fullName
 };

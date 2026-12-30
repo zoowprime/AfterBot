@@ -33,6 +33,7 @@ const government = require("../government/government");
 const hospitalFunds = require("../hospital/finance");
 const market = require("./market");
 const npcFund = require("../npc/fund");
+const npcFirms = require("../npc/firms");
 
 const { CompanyError } = company;
 const HOSPITAL = "hospital";
@@ -268,7 +269,7 @@ function editEntry({ actorId, companyId, itemId, price, description, hidden }) {
 
 // Le grossiste : imports du secteur, et produits d'un secteur absent de la ville
 function wholesaler(c, all = company.listCompanies()) {
-    const list = Object.entries(market.importsOf(c.sector)).map(([itemId, price]) => ({ ...itemOut(itemId), price, shortage: false }));
+    const list = Object.entries(market.importsOf(c.sector)).map(([itemId, price]) => ({ ...itemOut(itemId), price: npcFirms.importPrice(itemId, price), shortage: false, crisis: npcFirms.shortageOf(itemId)?.firm || "", helps: npcFirms.helpedBy(itemId) }));
     const have = new Set(list.map((i) => i.id));
     const present = new Set(all.filter((x) => x.id !== c.id).flatMap((x) => market.offersFor(x.sector, c.sector).map((o) => o.itemId)));
     for (const sector of market.suppliersOf(c.sector)) {
@@ -339,6 +340,7 @@ function order({ actorId, companyId, supplierId, lines, total, note = "" }) {
         const name = supplierName(id);
         moveFunds(a.company, -sum, "order", `Commande chez ${name}`, actorId);
         if (imported) npcFund.wholesaleRaw(sum * 100);      // le grossiste, ce sont les entreprises des PNJ
+        if (imported) npcFirms.boughtRaw(clean);
         const now = Date.now();
         const row = db.prepare("INSERT INTO trade_orders (buyer_id, supplier_id, actor_id, lines, total, note, status, created_at, eta) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
             .run(a.company.id, id, String(actorId), JSON.stringify(clean), sum, String(note || "").trim().slice(0, NOTE_MAX),
