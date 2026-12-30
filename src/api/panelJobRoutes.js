@@ -35,6 +35,7 @@ const realestate = require("../realestate/realestate");
 const deals = require("../realestate/deals");
 const taxi = require("../taxi/taxi");
 const police = require("../police/police");
+const government = require("../government/government");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm, sendLog } = require("./panelLog");
 
@@ -52,7 +53,7 @@ const LOG_LABELS = {
     produce: "Production", assemble: "Assemblage", prices: "Prix modifiés",
     invoice: "Facture", invoice_paid: "Facture payée", invoice_cancel: "Facture annulée",
     order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente", client_order: "Commande d'un client", client_order_cancel: "Commande annulée par le client", client_order_refused: "Commande client refusée",
-    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu", custom: "Custom posée", property: "Bien immobilier"
+    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu", custom: "Custom posée", property: "Bien immobilier", law: "Loi", permit: "Licence d'entreprise"
 };
 
 function registerPanelJobRoutes(app, { panelAuth, client }) {
@@ -102,7 +103,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             openChangedAt: c.open_changed_at || 0,
             staff: employees.length + 1,
             role,
-            rank: role ? police.agentOf(viewerId)?.label || "" : "",
+            rank: role ? (police.agentOf(viewerId) || government.memberOf(viewerId))?.label || "" : "",
             catalogue: sales.sellsToPlayers(c.sector) || realestate.isAgency(c)      // « Voir le catalogue » pour les joueurs
         };
         if (!role) {
@@ -139,7 +140,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         const m = company.membershipOf(req.discordId);
         const access = bankAccess(req);
         return {
-            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: police.agentOf(req.discordId)?.label || "" } : null,
+            company: m ? { id: m.company.id, key: `company:${m.company.id}`, name: m.company.name, role: m.role, sector: m.company.sector || "", rank: (police.agentOf(req.discordId) || government.memberOf(req.discordId))?.label || "" } : null,
             // Agent du gouvernement à la Santé (licences médicales)
             health: licences.isOfficial(req.discordId),
             bank: access ? { role: access.role, label: bankOffice.ROLE_LABELS[access.role] || access.role, canOpen: Boolean(access.can?.operate), canHire: Boolean(access.can?.bankers), billing: billing.bankFor(req.discordId) } : null

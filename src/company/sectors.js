@@ -32,7 +32,7 @@ const SECTORS = [
         emoji: "🏛️",
         icon: "gavel",
         unique: true,
-        description: "Institution d'État : administration, lois et services publics de Leonida.",
+        description: "Institution d'État : lois, licences d'entreprise, certificats médicaux et trésor public. Outils dans la tablette.",
         activity: "Administration de l'État de Leonida."
     },
     {

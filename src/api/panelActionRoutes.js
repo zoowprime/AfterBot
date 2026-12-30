@@ -30,6 +30,7 @@ const custody = require("../police/custody");
 const coma = require("../hospital/coma");
 const trace = require("../police/trace");
 const evidence = require("../police/evidence");
+const news = require("../government/news");
 const inv = require("../inventory/inventory");
 const { categoryOf } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
@@ -82,6 +83,7 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
             dispatch: police.isPolice(id) ? dispatch.listFor(id) : null, custody: custody.stateOf(id), traced: trace.targeting(id),
             // Hôpital : urgences vertes (null si je n'y travaille pas), mon coma, et qui vient de me réveiller
             emergencies: coma.listFor(id), coma: coma.stateOf(id), awake: coma.noteOf(id) });
+            news: news.fresh() });
     }));
 
     app.get("/api/panel/rp/people", panelAuth, handle(async (req, res) => {
