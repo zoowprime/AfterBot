@@ -791,6 +791,7 @@ function startApiServer(client) {
     const { port } = client.config.api;
     startPresenceSweep(client);
     require("../government/money").startSweep();
+    require("../government/elections").startSweep();
     trade.startClock();   // livraisons entre entreprises
     realestate.startClock();   // loyers du vendredi, fins de bail
     return app.listen(port, () => {

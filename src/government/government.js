@@ -10,6 +10,7 @@
 // Personne ne peut le verser sur son propre compte (invoices.payout le refuse).
 //
 //   laws.js     lois et votes         permits.js  licences d'entreprise et demandes
+//   elections.js  élection du gouverneur
 //   news.js     annonces officielles  certificats médicaux : src/hospital/licences.js
 // =========================================
 
@@ -132,7 +133,7 @@ function setPost({ actorId, memberId, post }) {
     const id = String(memberId || "");
     const next = BY_ID.get(String(post));
     if (!next) throw new CompanyError("Ce poste n'existe pas.");
-    if (next.id === "governor") throw new CompanyError("Le gouverneur est nommé par le staff.");
+    if (next.id === "governor") throw new CompanyError("Le gouverneur est élu, ou nommé par le staff.");
     if (!company.getEmployees(a.company.id).some((e) => e.discord_id === id)) throw new CompanyError("Choisis un membre du gouvernement.");
     const old = postIn(a.company, id);
     if (!a.isBoss && (id === a.id || old === "vice" || next.id === "vice")) throw new CompanyError("Seul le gouverneur choisit le vice-gouverneur.");

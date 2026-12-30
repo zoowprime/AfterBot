@@ -5,6 +5,7 @@
 //   GET  /api/panel/government/public                lois, annonces, gouvernement en place, mes demandes de licence
 //   POST /api/panel/government/requests              { name, sector, project }
 //   POST /api/panel/government/requests/:id/withdraw
+//   POST /api/panel/government/election/:op          run { slogan, program } | leave | vote { candidateId }
 // Membres (tablette) :
 //   GET  /api/panel/government                       tout l'accueil, selon les droits du poste
 //   POST /api/panel/government/laws                  { code, title, body, fine, jail, replaces? }
@@ -22,6 +23,7 @@
 //   POST /api/panel/staff/government/laws/:id/repeal { motif }
 //   POST /api/panel/staff/government/permits/:companyId  { on, motif }
 //   POST /api/panel/staff/government/settings        { values: { taxMax } }
+//   POST /api/panel/staff/government/election/:op    open | cancel { motif } | remove { candidateId, motif } | auto { on }
 // Règles : src/government/. Certificats médicaux : panelHospitalRoutes.js (/api/panel/health).
 // =========================================
 
@@ -31,6 +33,7 @@ const laws = require("../government/laws");
 const permits = require("../government/permits");
 const news = require("../government/news");
 const money = require("../government/money");
+const elections = require("../government/elections");
 const licences = require("../hospital/licences");
 const { can } = require("./panelAccess");
 const panelStaff = require("../staff/panelStaff");
@@ -59,12 +62,13 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
     /* ---------- Tout le monde ---------- */
 
     function publicView(id) {
+        const election = elections.view(id); // d'abord : elle peut changer le gouverneur
         const c = gov.theCompany();
         return {
             name: c?.name || null, team: c ? gov.team().map(({ name, label, post }) => ({ name, label, post })) : [],
             codes: laws.CODES, laws: laws.active(), past: laws.past(), news: news.list(), accounts: money.accounts(),
             sectors: permits.requestable(), projectMax: permits.PROJECT_MAX, nameMax: company.NAME_MAX,
-            requests: permits.requestsOf(id), hasJob: Boolean(company.membershipOf(id))
+            requests: permits.requestsOf(id), hasJob: Boolean(company.membershipOf(id)), election
         };
     }
 
@@ -80,6 +84,35 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         permits.withdraw({ discordId: id, requestId: req.params.id });
         res.json({ ok: true, message: "Demande retirée.", view: publicView(id) });
     }));
+
+    app.post(`${root}/election/:op`, panelAuth, handle((req, res, id) => {
+        const reply = (message) => res.json({ ok: true, message, view: publicView(id) });
+        switch (req.params.op) {
+            case "run": {
+                const out = elections.run({ discordId: id, slogan: req.body?.slogan, program: req.body?.program });
+                log(out.isNew ? "Candidature au poste de gouverneur" : "Programme modifié", id, [["Candidat", company.nameOf(id)], ["Slogan", out.slogan], ["Programme", out.program]]);
+                return reply(out.isNew ? "Ta candidature est déposée." : "Ton programme est à jour.");
+            }
+            case "leave":
+                elections.leave({ discordId: id });
+                log("Candidature retirée", id);
+                return reply("Ta candidature est retirée.");
+            case "vote": // secret : jamais dans les logs
+                elections.vote({ discordId: id, candidateId: req.body?.candidateId });
+                return reply("Ton vote est enregistré. Il reste secret.");
+            default: return unknown(res);
+        }
+    }));
+    elections.onEvent((type, e) => {
+        if (type === "open") log("Élection ouverte toute seule", null);
+        if (type === "voting") log("Élection : le vote est ouvert", null, [["Candidats", e.count]]);
+        if (type === "void") log("Élection sans résultat", null);
+        if (type !== "done") return;
+        log("Nouveau résultat d'élection", null, [["Élu", `<@${e.winnerId}> (${e.winner})`], ["Résultat", e.how], ...(e.handed ? [] : [["À faire", "Mettre l'élu à la tête du gouvernement, dans Staff, Entreprises"]])]);
+        if (e.winnerId === e.oldId) return dm(e.winnerId, "🏛️ Tu es réélu", `Tu restes à la tête de Leonida.\n${e.how}`);
+        dm(e.winnerId, "🏛️ Tu remportes l'élection", e.handed ? `Tu es maintenant **Gouverneur**. Ta tablette est dans l'onglet Métiers : nomme ton équipe.\n${e.how}` : `${e.how}\nLe staff te donne bientôt ton poste.`);
+        if (e.handed) dm(e.oldId, "🏛️ Fin de ton mandat", `**${e.winner}** remporte l'élection. Tu restes au gouvernement comme agent de l'État.`);
+    });
 
     /* ---------- Membres du gouvernement ---------- */
 
@@ -203,8 +236,9 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
 
     const need = (permission) => (req, res, next) => (can(req.grade, permission) ? next() : res.status(403).json({ error: "Ton grade ne permet pas cette action.", code: "forbidden" }));
     const staffView = () => {
+        const election = elections.staffView();
         const c = gov.theCompany();
-        return { name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), accounts: money.accounts(), settings: money.staffSettings(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
+        return { election, name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), accounts: money.accounts(), settings: money.staffSettings(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
     };
     async function staffDone(req, { action, title, details }) {
         const m = await directory.member(req.discordId).catch(() => null);
@@ -230,6 +264,33 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         const out = money.setTaxMax({ max: req.body?.values?.taxMax });
         await staffDone(req, { action: "gov_settings", title: "🏛️ Taxe maximum changée", details: `${out.old} % → ${out.max} %` });
         res.json({ ok: true, message: `Taxe maximum : ${out.max} %.`, ...staffView() });
+    }));
+    app.post("/api/panel/staff/government/election/:op", panelAuth, need("company"), handle(async (req, res) => {
+        const reason = req.body?.motif;
+        const finish = async (title, details, message) => {
+            await staffDone(req, { action: "gov_election", title: `🏛️ ${title}`, details });
+            res.json({ ok: true, message, ...staffView() });
+        };
+        switch (req.params.op) {
+            case "open":
+                elections.open({ staffId: req.discordId });
+                return finish("Élection ouverte", "Candidatures pendant 5 jours, puis vote pendant 48 heures", "Élection ouverte : les joueurs en jeu sont prévenus.");
+            case "cancel": {
+                const out = elections.cancel({ reason });
+                return finish("Élection annulée", out.reason, "Élection annulée.");
+            }
+            case "remove": {
+                const out = elections.removeCandidate({ candidateId: req.body?.candidateId, reason });
+                dm(out.id, "🏛️ Candidature retirée par le staff", `Motif : ${out.reason}`);
+                return finish("Candidature retirée", `${out.name} : ${out.reason}`, `${out.name} n'est plus candidat.`);
+            }
+            case "auto": {
+                const on = Boolean(req.body?.on);
+                elections.setAuto({ on });
+                return finish("Élections automatiques", on ? "Activées" : "Arrêtées", on ? "Une élection s'ouvrira toute seule toutes les 4 semaines." : "Les élections ne s'ouvrent plus toutes seules.");
+            }
+            default: return unknown(res);
+        }
     }));
 }
 
