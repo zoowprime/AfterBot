@@ -141,9 +141,10 @@ function log(discordId, action, itemId, quantity, otherId = null, byId = null) {
         otherId ? String(otherId) : null, byId ? String(byId) : null, Date.now());
 }
 
-// Un téléphone a changé de main : son propriétaire est prévenu (src/phone/handsets.js)
+// Un téléphone ou une tablette a changé de main : son propriétaire est prévenu (src/phone/)
 const phoneMoved = (itemId) => {
     if (String(itemId).startsWith("afterphone:")) require("../phone/handsets").moved(itemId);
+    if (String(itemId).startsWith("afterpad:")) require("../phone/tablets").moved(itemId);
 };
 
 // ---------- Lecture ----------
@@ -201,6 +202,7 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     const item = requireItem(itemId);
     checkQuantity(quantity);
     if (itemId === "afterphone") throw new InventoryError("Un téléphone appartient toujours à un joueur.");
+    if (itemId === "afterpad") throw new InventoryError("Un AfterPad appartient toujours à un joueur.");
     if (item.serial && !itemId.includes(":")) throw new InventoryError("Cet objet va avec un véhicule ou un logement : il est remis à la vente.");
     phoneMoved(itemId);
     const slots = getSlots(discordId);
@@ -434,6 +436,19 @@ function staffAdd({ discordId, itemId, quantity, staffId }) {
         if (handsets.statusOf(discordId) === "held") throw new InventoryError("Ce joueur a déjà son téléphone sur lui.");
         return transaction(() => {
             handsets.issueRaw(discordId);
+            log(discordId, "staff_add", itemId, 1, null, staffId);
+            return { item, quantity };
+        });
+    }
+    // AfterPad : une nouvelle tablette reliée au téléphone du joueur (l'ancienne est bloquée)
+    if (item.id.startsWith("afterpad")) {
+        const tablets = require("../phone/tablets");
+        if (item.id !== tablets.ITEM) throw new InventoryError("Cet AfterPad existe déjà.");
+        if (quantity !== 1) throw new InventoryError("Un joueur n'a qu'un seul AfterPad.");
+        if (!bank.getPlayer(discordId)) throw new InventoryError("Ce joueur doit d'abord créer son personnage.");
+        if (tablets.stateOf(discordId)?.held) throw new InventoryError("Ce joueur a déjà son AfterPad sur lui.");
+        return transaction(() => {
+            tablets.issueRaw(discordId, null, "ce joueur");
             log(discordId, "staff_add", itemId, 1, null, staffId);
             return { item, quantity };
         });

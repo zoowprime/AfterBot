@@ -86,6 +86,9 @@ function logCall(call, status) {
 
 const serviceOut = (call) => (call.service ? { number: call.service.number, name: services.nameOf(call.service) } : undefined);
 
+// Téléphone et AfterPad sonnent ensemble : dès que l'un répond ou refuse, l'autre se tait
+const elsewhere = (discordId, call) => emit(discordId, "call", { kind: "elsewhere", callId: call.id });
+
 // Termine un appel ; reason : ended | declined | missed | busy
 function finish(call, reason, byId) {
     if (!calls.has(call.id)) return;
@@ -95,6 +98,7 @@ function finish(call, reason, byId) {
     logCall(call, status);
     const data = { kind: "ended", callId: call.id, reason: call.answeredAt ? "ended" : reason };
     emit([call.from.discord_id, ...calledIds(call)].filter((id) => id !== byId), "call", data);
+    if (byId) elsewhere(byId, call);
     if (status === "missed" && !call.service) {
         emit(call.to.discord_id, "call", { kind: "missed", callId: call.id, from: call.from.phone_number, avatar: pictureUrl(call.from.discord_id) });
     }
@@ -169,6 +173,7 @@ function answer(me, id) {
     clearTimeout(call.timer);
     call.timer = setTimeout(() => finish(call, "ended"), MAX_CALL_MS);
     emit(call.from.discord_id, "call", { kind: "answered", callId: call.id });
+    elsewhere(me.discord_id, call);
 }
 
 function hangUp(me, id) {

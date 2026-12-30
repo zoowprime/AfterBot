@@ -45,8 +45,8 @@ const COMA_OPEN = [...CUFF_OPEN, "/api/panel/theatre"];
 const FRISK_ANSWER = /^\/api\/panel\/frisk\/\d+\/(accept|decline|close)$/;
 
 const pathOf = (req) => String(req.originalUrl || req.url || "").split("?")[0]
-    // Téléphone d'un autre joueur : /api/p/<n° d'appareil>/… (voir server.js)
-    .replace(/^\/api\/p\/\d+\//, "/api/");
+    // Téléphone d'un autre joueur : /api/p/<n° d'appareil>/… ; AfterPad : /api/t/<n°>/… (voir server.js)
+    .replace(/^\/api\/[pt]\/\d+\//, "/api/");
 const within = (list, path) => list.some((p) => path === p || path.startsWith(`${p}/`));
 const isOpen = (path) => within(OPEN, path);
 

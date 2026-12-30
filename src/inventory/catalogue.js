@@ -180,6 +180,8 @@ const ITEMS = [
     // ---- Équipement ----
     // Un appareil par joueur : l'objet réel s'appelle « afterphone:<n° d'appareil> » (src/phone/handsets.js)
     { id: "afterphone", category: "equipement", name: "AfterPhone", emoji: "📱", weight: 200, stackable: false, description: "Un AfterPhone. Celui qui l'a sur lui peut l'ouvrir et s'en servir." },
+    // Une tablette par joueur : l'objet réel s'appelle « afterpad:<n° de tablette> » (src/phone/tablets.js)
+    { id: "afterpad", category: "equipement", name: "AfterPad", emoji: "📲", weight: 450, stackable: false, description: "La tablette reliée à l'AfterPhone de son propriétaire. Celui qui l'a sur lui peut l'ouvrir et s'en servir." },
     { id: "jumelles", category: "equipement", name: "Jumelles", emoji: "🔭", weight: 700, stackable: false },
     { id: "lampe_torche", category: "equipement", name: "Lampe de poche", emoji: "🔦", weight: 300, stackable: false },
     { id: "canne_peche", category: "equipement", name: "Canne à pêche", emoji: "🎣", weight: 1200, stackable: false },

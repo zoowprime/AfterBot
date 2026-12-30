@@ -60,6 +60,7 @@ const realestate = require("../realestate/realestate");
 const { sendLog } = require("./panelLog");
 const { ensurePhone } = require("../phone/ensurePhone");
 const handsets = require("../phone/handsets");
+const tablets = require("../phone/tablets");
 const rpGate = require("./rpGate");
 const { registerPoliceRoutes } = require("./policeRoutes");
 const { registerPanelComaRoutes } = require("./panelComaRoutes");
@@ -140,11 +141,12 @@ function createApiServer(client) {
     app.disable("x-powered-by");
     // Téléphone d'un autre joueur (volé, prêté) : les mêmes adresses, précédées de
     // /api/p/<n° d'appareil>. auth vérifie que le joueur a bien cet appareil sur lui.
+    // AfterPad (le sien ou celui d'un autre) : pareil avec /api/t/<n° de tablette>.
     app.use((req, res, next) => {
-        const match = /^\/api\/p\/(\d{1,12})(\/.*)$/.exec(req.url);
+        const match = /^\/api\/([pt])\/(\d{1,12})(\/.*)$/.exec(req.url);
         if (match) {
-            req.handsetId = Number(match[1]);
-            req.url = `/api${match[2]}`;
+            req[match[1] === "t" ? "tabletId" : "handsetId"] = Number(match[2]);
+            req.url = `/api${match[3]}`;
         }
         next();
     });
@@ -200,22 +202,25 @@ function createApiServer(client) {
         // Verrou RP : téléphone fermé tant que le joueur n'est pas pointé en jeu
         if (!rpGate.allow(req, res, player.discord_id)) return;
 
-        // Téléphone d'un autre : tout se passe comme si son propriétaire l'utilisait
-        if (req.handsetId) {
+        // Téléphone d'un autre, ou AfterPad : tout se passe comme si son propriétaire l'utilisait
+        if (req.handsetId || req.tabletId) {
+            const device = req.tabletId ? "AfterPad" : "Téléphone";
             try {
-                const opened = handsets.openStolen({ session, handsetId: req.handsetId });
+                const opened = req.tabletId
+                    ? tablets.open({ session, tabletId: req.tabletId })
+                    : handsets.openStolen({ session, handsetId: req.handsetId });
                 req.stolen = opened.player.discord_id !== session.discord_id;
                 req.player = opened.player;
                 req.session = opened.session;
                 if (opened.first && req.stolen) {
                     sendLog(client, {
-                        title: "📱 Téléphone d'un autre joueur ouvert", memberId: session.discord_id,
-                        fields: [{ name: "📱 Téléphone de", value: `${bank.fullName(opened.player)} (<@${opened.player.discord_id}>)`, inline: true }]
+                        title: `📱 ${device} d'un autre joueur ouvert`, memberId: session.discord_id,
+                        fields: [{ name: `📱 ${device} de`, value: `${bank.fullName(opened.player)} (<@${opened.player.discord_id}>)`, inline: true }]
                     });
                 }
             } catch (error) {
                 if (error instanceof PhoneError) return res.status(error.status).json({ error: error.message, code: error.code });
-                console.error("❌ Ouverture d'un téléphone :", error);
+                console.error("❌ Ouverture d'un appareil :", error);
                 return res.status(500).json({ error: "Erreur du serveur, réessayez." });
             }
             return next();
@@ -376,7 +381,7 @@ function createApiServer(client) {
     });
 
     app.get("/api/me", auth, (req, res) => {
-        res.json({ player: profileOut(req.player) });
+        res.json({ player: profileOut(req.player), own: !req.stolen });
     });
 
     // Le téléphone a été remis à neuf pour ce joueur : on ne l'effacera plus
@@ -736,6 +741,16 @@ function createApiServer(client) {
     registerImperialCompanyRoutes(app, { auth, handle, txOut, notifyAccount });
     registerPhoneBankRoutes(app, { auth, handle, notifyAccount });
     handsets.registerHandsetRoutes(app, tools);
+    tablets.registerTabletRoutes(app, {
+        ...tools,
+        onBought: (discordId, pay) => {
+            notifyAccount(bank.getPlayer(discordId).account_number);
+            sendLog(client, {
+                title: "📱 AfterPad acheté", memberId: discordId,
+                fields: [{ name: "💵 Prix", value: `${bank.formatMoney(tablets.PRICE * 100)} (${pay === "cash" ? "liquide" : "Buckme"})`, inline: true }]
+            });
+        }
+    });
     registerMessagesRoutes(app, tools);
     registerCallRoutes(app, tools);
     registerMediaRoutes(app, tools);
