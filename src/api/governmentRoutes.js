@@ -15,6 +15,7 @@
 //   POST /api/panel/government/news                  { kind, title, body }
 //   POST /api/panel/government/posts                 { memberId, post }
 //   POST /api/panel/government/tax                   { rate }
+//   POST /api/panel/government/income-tax            { rate } impôt sur le salaire des habitants (PNJ)
 //   POST /api/panel/government/budgets               { sector, weekly }          budget versé chaque semaine
 //   POST /api/panel/government/grants                { sector, amount, reason }  versement tout de suite
 //   POST /api/panel/government/salaries              { post, weekly }
@@ -213,6 +214,11 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
         const out = money.setTax({ actorId: id, rate: req.body?.rate });
         log("Taxe modifiée", id, [["Avant", `${out.old} %`], ["Maintenant", `${out.rate} %`]]);
         done(res, id, `La taxe passe à ${out.rate} %. Tous les joueurs en jeu sont prévenus.`);
+    }));
+    app.post(`${root}/income-tax`, panelAuth, handle((req, res, id) => {
+        const out = money.setIncome({ actorId: id, rate: req.body?.rate });
+        log("Impôt des habitants modifié", id, [["Avant", `${out.old} %`], ["Maintenant", `${out.rate} %`]]);
+        done(res, id, `L'impôt des habitants passe à ${out.rate} %.`);
     }));
     app.post(`${root}/budgets`, panelAuth, handle((req, res, id) => {
         const out = money.setBudget({ actorId: id, sector: req.body?.sector, weekly: req.body?.weekly });

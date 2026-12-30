@@ -243,7 +243,7 @@ test("budgets : chaque semaine, sans cumul, et versements à la main", async () 
     const at = () => invoices.balanceOf(cop);
     const budget = (who, sector, weekly) => call(who, "POST", "/government/budgets", { sector, weekly });
     await refused(budget("AGEN", "police", 1000), /Ton poste/);
-    await refused(budget("GOVE", "garage", 1000), /police ou l'hôpital/);
+    await refused(budget("GOVE", "garage", 1000), /la police, l'hôpital ou les habitants/);
     await refused(budget("GOVE", "hospital", 1000), /n'existe pas encore/);
     const start = at();
     await ok(budget("GOVE", "police", 1000));

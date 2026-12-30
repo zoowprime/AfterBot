@@ -5,6 +5,7 @@
 //   Taxe      : un pourcentage de chaque facture PAYÉE à une entreprise, pris dans sa caisse. Le client ne
 //               paie rien de plus. Police, hôpital, banque et gouvernement ne la paient pas.
 //               Le Trésor règle le taux (une fois par 24 h), sous le maximum fixé par le staff.
+//   Impôt     : un pourcentage du salaire des habitants (PNJ, src/npc/life.js), retenu chaque jour.
 //   Budgets   : versés chaque semaine à la police et à l'hôpital, plus des versements à la main.
 //   Salaires  : un montant par poste, versé chaque semaine à tous les membres le même jour.
 // Trésor trop bas : le versement attend, puis part dès qu'il y a assez. Les semaines ratées ne se cumulent pas.
@@ -20,6 +21,7 @@ const hospitalFunds = require("../hospital/finance");
 const gov = require("./government");
 const news = require("./news");
 const permits = require("./permits");
+const npcFund = require("../npc/fund");
 
 const { CompanyError } = company;
 const DAY = 24 * 3600_000;
@@ -30,7 +32,10 @@ const TAX_LIMIT = 30;           // % : le staff ne peut pas mettre plus
 const BUDGET_MAX = 5_000_000;   // $ par semaine ou par versement
 const SALARY_MAX = 25_000;      // $ par semaine et par membre
 const SWEEP_MS = 10 * 60_000;
-const SERVICES = [{ sector: "police", label: "Police" }, { sector: "hospital", label: "Hôpital" }];
+const INCOME_DEFAULT = 5;       // % du salaire des habitants
+const INCOME_MAX = 20;
+const CITIZENS = "citizens";
+const SERVICES = [{ sector: "police", label: "Police" }, { sector: "hospital", label: "Hôpital" }, { sector: CITIZENS, label: "Aides aux habitants" }];
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS gov_settings (
@@ -109,14 +114,36 @@ function setTaxMax({ max }) {
     return { old, max: n };
 }
 
+/* ---------- Impôt sur le revenu des habitants (PNJ) ---------- */
+
+const incomeRate = () => (gov.theCompany() ? get("income", INCOME_DEFAULT) : 0);
+const incomeTaxOf = (cents) => Math.floor((cents * incomeRate()) / 100);
+const collectIncomeRaw = (cents, now) => invoices.moveDaily(gov.theCompany().id, cents, "tax", "Impôt sur le revenu des habitants", now);
+
+function setIncome({ actorId, rate, now = Date.now() }) {
+    const a = gov.requireMember(actorId, "manage");
+    const n = whole(rate, INCOME_MAX, "Impôt des habitants (%)");
+    const old = get("income", INCOME_DEFAULT);
+    if (n === old) throw new CompanyError(`L'impôt est déjà à ${n} %.`);
+    const wait = get("income_at", 0) + DAY - now;
+    if (wait > 0) throw new CompanyError(`L'impôt ne change qu'une fois par 24 heures : encore ${Math.ceil(wait / 3600_000)} h.`);
+    transaction(() => {
+        set("income", n);
+        set("income_at", now);
+        company.log(a.company.id, "tax", { actorId, note: `Impôt des habitants : ${old} % → ${n} %` });
+    });
+    return { old, rate: n };
+}
+
 /* ---------- Budgets ---------- */
 
 const serviceOf = (sector) => SERVICES.find((s) => s.sector === sector);
-const targetOf = (sector) => db.prepare("SELECT * FROM rp_companies WHERE sector = ? ORDER BY id LIMIT 1").get(sector) || null;
+// Les habitants ne sont pas une entreprise : leur aide va directement aux PNJ
+const targetOf = (sector) => sector === CITIZENS ? { id: 0, name: "Habitants de Leonida", sector: CITIZENS, boss_id: null } : db.prepare("SELECT * FROM rp_companies WHERE sector = ? ORDER BY id LIMIT 1").get(sector) || null;
 
 function requireService(sector) {
     const s = serviceOf(String(sector));
-    if (!s) throw new CompanyError("Choisis la police ou l'hôpital.");
+    if (!s) throw new CompanyError("Choisis la police, l'hôpital ou les habitants.");
     const c = targetOf(s.sector);
     if (!c) throw new CompanyError(`${s.label} : ce service n'existe pas encore en ville.`);
     return c;
@@ -124,6 +151,7 @@ function requireService(sector) {
 
 function giveRaw(state, c, cents, kind, label, actorId) {
     invoices.moveFunds(state.id, -cents, kind, `${label} · ${c.name}`, actorId);
+    if (c.sector === CITIZENS) return npcFund.reliefRaw(cents);
     const move = c.sector === "hospital" ? hospitalFunds.moveRaw : invoices.moveFunds;
     move(c.id, cents, "state", `${label} du gouvernement`, actorId);
 }
@@ -218,8 +246,8 @@ function startSweep() {
 /* ---------- Ce qu'on affiche ---------- */
 
 const LINES = [
-    { id: "tax", label: "Taxes des entreprises" }, { id: "other_in", label: "Autres recettes" },
-    { id: "budget", label: "Budgets de la police et de l'hôpital" }, { id: "salary", label: "Salaires du gouvernement" }, { id: "other_out", label: "Commandes et autres dépenses" }
+    { id: "tax", label: "Taxes et impôts" }, { id: "other_in", label: "Autres recettes" },
+    { id: "budget", label: "Police, hôpital et aides aux habitants" }, { id: "salary", label: "Salaires du gouvernement" }, { id: "other_out", label: "Commandes et autres dépenses" }
 ];
 const lineOf = (r) => (r.kind === "tax" ? "tax" : r.kind === "budget" || r.kind === "subsidy" ? "budget" : r.kind === "salary" ? "salary" : r.sign > 0 ? "other_in" : "other_out");
 
@@ -232,7 +260,7 @@ function accounts(now = Date.now()) {
         WHERE company_id = ? AND at > ? AND kind != 'grant' GROUP BY kind, amount > 0`).all(state.id, now - 30 * DAY)) sums[lineOf(r)] += r.total;
     const lines = LINES.map((l) => ({ ...l, amount: sums[l.id] })).filter((l) => l.amount);
     const sum = (test) => lines.filter(test).reduce((s, l) => s + l.amount, 0);
-    return { tax: taxRate(), balance: invoices.balanceOf(state.id), days: 30, income: sum((l) => l.amount > 0), spent: -sum((l) => l.amount < 0), lines };
+    return { tax: taxRate(), income_tax: incomeRate(), balance: invoices.balanceOf(state.id), days: 30, income: sum((l) => l.amount > 0), spent: -sum((l) => l.amount < 0), lines };
 }
 
 // Trésor de la tablette (droit « manage »)
@@ -243,6 +271,7 @@ function treasury(actorId, now = Date.now()) {
     return {
         ...base, accounts: accounts(now),
         tax: { rate: taxRate(), max: taxMax(), changeAt: next(get("tax_at", 0) + DAY) },
+        incomeTax: { rate: incomeRate(), max: INCOME_MAX, changeAt: next(get("income_at", 0) + DAY) },
         budgets: SERVICES.map((s) => {
             const b = budgets.get(s.sector);
             return { sector: s.sector, label: s.label, company: targetOf(s.sector)?.name || null, weekly: b?.weekly || 0, nextAt: b?.weekly ? next(b.paid_at + WEEK) : null };
@@ -254,4 +283,4 @@ function treasury(actorId, now = Date.now()) {
 
 const staffSettings = () => [{ id: "taxMax", label: "Taxe maximum (%)", value: taxMax(), min: 0, max: TAX_LIMIT, default: TAX_MAX_DEFAULT }];
 
-module.exports = { WEEK, taxRate, rateFor, collectRaw, collectDailyRaw, setTax, setTaxMax, setBudget, grant, setSalary, sweep, startSweep, accounts, treasury, staffSettings };
+module.exports = { WEEK, taxRate, rateFor, collectRaw, collectDailyRaw, incomeRate, incomeTaxOf, collectIncomeRaw, setIncome, setTax, setTaxMax, setBudget, grant, setSalary, sweep, startSweep, accounts, treasury, staffSettings };

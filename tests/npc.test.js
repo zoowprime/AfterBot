@@ -138,7 +138,7 @@ test("licence suspendue par le gouvernement : aucun achat ; sinon la taxe va au 
     evening(9);
     const sales = fund.dayTotal("sale", c.id, paris(9, 20));
     assert.ok(sales > 0);
-    const tax = invoices.balanceOf(ids.government) - treasury;
+    const tax = invoices.balanceOf(ids.government) - treasury - fund.dayTotal("incometax", 0, paris(9, 20));
     assert.ok(tax > 0 && tax <= sales * 0.05);
     assert.strictEqual(world(), before);
 });

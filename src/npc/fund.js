@@ -2,10 +2,11 @@
 // PNJ DE LEONIDA — leur argent, en circuit fermé
 // -----------------------------------------
 // Une somme de départ (START), versée UNE seule fois dans la vie du serveur, puis plus rien n'est créé.
-// Cet argent est toujours dans l'une de ces trois poches, en centimes :
+// Cet argent est toujours dans l'une de ces quatre poches, en centimes :
 //   npc_state.reserve    la réserve commune
 //   npc_companies.cash   la caisse des entreprises des PNJ
 //   npc_people.wallet    ce que chaque PNJ a sur lui
+//   npc_people.bank      ce qu'il a sur son compte à la banque de la ville (src/npc/accounts.js)
 // Il en SORT quand un PNJ achète chez un joueur. Il y RENTRE quand un joueur achète au
 // « Grossiste du port » ou qu'un hôpital achète à ses fournisseurs : avant, cet argent disparaissait.
 // Même chose pour ce que les groupes illégaux paient à l'étranger ou à leurs contacts (contrabandRaw).
@@ -34,7 +35,7 @@ db.exec(`
     );
     CREATE TABLE IF NOT EXISTS npc_days (
         day     TEXT NOT NULL,          -- AAAA-MM-JJ
-        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale | drug | contraband
+        kind    TEXT NOT NULL,          -- sale | refund | tax | wage | shopwage | living | wholesale | drug | contraband | incometax | relief | bankfee
         ref     INTEGER NOT NULL DEFAULT 0,   -- entreprise du joueur (sale, refund, tax, shopwage)
         amount  INTEGER NOT NULL,
         n       INTEGER NOT NULL,
@@ -90,7 +91,27 @@ function contrabandRaw(dollars, now = Date.now()) {
     record("contraband", dollars * 100, now);
 }
 
-// Tout l'argent des PNJ
-const total = () => reserve() + companies().reduce((s, c) => s + c.cash, 0) + (db.prepare("SELECT SUM(wallet) AS n FROM npc_people").get().n || 0);
+/* Ce qu'un PNJ peut dépenser : son compte s'il est ouvert et pas gelé, puis son liquide */
+const cardOf = (p) => (p.bank_status === "open" ? p.bank : 0);
+const spendable = (p) => p.wallet + cardOf(p);
+function payRaw(p, cents) {
+    const card = Math.min(cents, cardOf(p));
+    if (cents > spendable(p)) throw new Error("Ce PNJ n'a pas assez d'argent");
+    p.bank -= card;
+    p.wallet -= cents - card;
+    db.prepare("UPDATE npc_people SET wallet = ?, bank = ? WHERE id = ?").run(p.wallet, p.bank, p.id);
+}
 
-module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, contrabandRaw, total };
+// Aide de l'État, partagée entre les habitants actifs ; sans personne, elle va à la réserve
+function reliefRaw(cents, now = Date.now()) {
+    const ids = db.prepare("SELECT id FROM npc_people WHERE active = 1 AND kind = 'resident'").all();
+    const each = ids.length ? Math.floor(cents / ids.length) : 0;
+    if (each) db.prepare("UPDATE npc_people SET wallet = wallet + ? WHERE active = 1 AND kind = 'resident'").run(each);
+    moveReserve(cents - each * ids.length);
+    record("relief", cents, now);
+}
+
+// Tout l'argent des PNJ
+const total = () => reserve() + companies().reduce((s, c) => s + c.cash, 0) + (db.prepare("SELECT SUM(wallet + bank) AS n FROM npc_people").get().n || 0);
+
+module.exports = { START, CAPITAL, get, set, dayOf, record, dayTotal, companies, reserve, moveReserve, moveCash, shareRaw, wholesaleRaw, contrabandRaw, spendable, payRaw, reliefRaw, total };
