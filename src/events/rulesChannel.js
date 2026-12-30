@@ -1,4 +1,5 @@
-// Règlement : il est dans le wiki du panel. Une fois le wiki en ligne, le bot retire ses anciens posts du forum.
+// Règlement : il est dans le wiki du panel. Une fois le wiki en ligne, le bot met un message
+// qui y renvoie dans le salon prévu, puis retire ses anciens posts du forum.
 
 const { retireRules } = require("../rules/retire");
 
@@ -9,8 +10,8 @@ module.exports = {
     once: true,
 
     async execute(client) {
-        const id = client.config.channels.rules;
-        if (!id) return;
+        const { wiki, rules } = client.config.channels;
+        if (!wiki) return;
         let timer = null;
         const run = async () => {
             try {
@@ -18,7 +19,7 @@ module.exports = {
                 clearInterval(timer);
                 console.log("📖 Règlement : tout est dans le wiki du panel.");
             } catch (error) {
-                console.error(`❌ Ancien règlement impossible à retirer (${error.message}). Le bot doit pouvoir voir le forum ${id}, lire l'historique, créer des posts, joindre des fichiers et gérer les fils.`);
+                console.error(`❌ Message du wiki ou ancien règlement (${error.message}). Le bot doit pouvoir voir le salon ${wiki}, y lire l'historique, y écrire et y joindre des fichiers, et gérer les fils du forum ${rules}.`);
             }
         };
         timer = setInterval(run, EVERY_MS);

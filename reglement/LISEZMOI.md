@@ -2,7 +2,7 @@
 
 Chaque fichier `N-nom.md` de ce dossier est **une catégorie** du wiki du panel, dans l'ordre des numéros.
 Modifie le texte, puis fusionne : le wiki est à jour dès que le bot a redémarré.
-Le règlement n'est plus publié sur Discord : un seul post du forum renvoie vers le wiki (`src/rules/retire.js`).
+Le règlement n'est plus publié sur Discord : un seul message du bot renvoie vers le wiki (`src/rules/retire.js`).
 
 Ne renomme pas un fichier : le panel s'en sert pour l'image de la catégorie.
 

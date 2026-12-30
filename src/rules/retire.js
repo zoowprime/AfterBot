@@ -2,8 +2,8 @@
 // RÈGLEMENT : il se lit dans le wiki du panel, plus sur Discord
 // -----------------------------------------
 // Les anciens posts du forum ne partent qu'une fois le wiki vraiment en ligne (sa fiche
-// de patch note est servie avec le site). Le bot met d'abord un post qui y renvoie, puis
-// retire les siens, et seulement les siens. Coupé en route, il reprend au passage suivant.
+// de patch note est servie avec le site). Le bot met d'abord un message qui y renvoie dans
+// le salon « wiki » (config.channels.wiki), puis retire les siens, et seulement les siens. Coupé en route, il reprend au passage suivant.
 // Le texte reste dans reglement/ : rien n'est perdu.
 // =========================================
 
@@ -36,30 +36,43 @@ async function pointerMessage(url) {
     };
 }
 
+// Les posts du bot dans un forum, avec leur premier message (il porte le même identifiant que le post)
+async function ownPosts(client, forum) {
+    const active = await forum.threads.fetchActive();
+    const archived = await forum.threads.fetchArchived({ limit: 100 });
+    const threads = [...new Map([...active.threads, ...archived.threads]).values()].filter((t) => t.parentId === forum.id && t.ownerId === client.user.id);
+    return Promise.all(threads.map(async (thread) => ({ thread, first: contentOf(await thread.messages.fetch(thread.id).catch(() => null)) })));
+}
+
+// Un seul message : rien n'est republié s'il est déjà dans le salon
+async function publishPointer(client, url) {
+    const channel = await client.channels.fetch(client.config.channels.wiki);
+    if (channel.type === ChannelType.GuildForum) {
+        if ((await ownPosts(client, channel)).some((p) => p.first.includes(POINTER))) return;
+        const tag = channel.flags?.has(ChannelFlags.RequireTag) ? channel.availableTags[0]?.id : null;
+        const thread = await channel.threads.create({ name: "📖・Lire le règlement", message: await pointerMessage(url), ...(tag ? { appliedTags: [tag] } : {}) });
+        await thread.setLocked(true).catch(() => {});
+        return;
+    }
+    const recent = await channel.messages.fetch({ limit: 100 });
+    if ([...recent.values()].some((m) => m.author.id === client.user.id && contentOf(m).includes(POINTER))) return;
+    await channel.send(await pointerMessage(url));
+}
+
 // true quand il n'y a plus rien à faire, false si le wiki n'est pas encore en ligne
 async function retireRules(client, { notes = fetchPanelNotes } = {}) {
     const url = wikiUrl(client.config.api?.phoneUrl);
     if (!url || !(await notes(client.config.api.phoneUrl)).some((n) => n.id === WIKI_NOTE)) return false;
 
-    const forum = await client.channels.fetch(client.config.channels.rules);
-    if (forum?.type !== ChannelType.GuildForum) throw new Error("ce salon n'est pas un forum");
-    const active = await forum.threads.fetchActive();
-    const archived = await forum.threads.fetchArchived({ limit: 100 });
-    const old = [];
-    let pointer = false;
-    for (const thread of new Map([...active.threads, ...archived.threads]).values()) {
-        if (thread.parentId !== forum.id || thread.ownerId !== client.user.id) continue;
-        // Le premier message d'un post porte le même identifiant que le post
-        const first = contentOf(await thread.messages.fetch(thread.id).catch(() => null));
-        if (first.includes(POINTER)) pointer = true;
-        else if (OLD_POST.test(first)) old.push(thread);
+    await publishPointer(client, url);
+    const forum = await client.channels.fetch(client.config.channels.rules).catch((error) => {
+        if (error.code === 10003) return null; // forum supprimé : plus rien à retirer
+        throw error;
+    });
+    if (forum?.type !== ChannelType.GuildForum) return true;
+    for (const { thread, first } of await ownPosts(client, forum)) {
+        if (OLD_POST.test(first)) await thread.delete("Le règlement est dans le wiki du panel");
     }
-    if (!pointer) {
-        const tag = forum.flags?.has(ChannelFlags.RequireTag) ? forum.availableTags[0]?.id : null;
-        const thread = await forum.threads.create({ name: "📖・Lire le règlement", message: await pointerMessage(url), ...(tag ? { appliedTags: [tag] } : {}) });
-        await thread.setLocked(true).catch(() => {});
-    }
-    for (const thread of old) await thread.delete("Le règlement est dans le wiki du panel");
     return true;
 }
 
