@@ -10,6 +10,7 @@
 //   GET  /api/panel/bank/clients/:id              fiche client (tous ses comptes)
 //   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial,
 //                                                 card, card-limits, card-status (toutes les cartes du client)
+//   GET  /api/panel/bank/residents                habitants (PNJ) qui ont un compte ; POST /:id/<freeze|unfreeze|close>
 //   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
 //   GET  /api/panel/bank/bankers                  banquiers ; POST ajout = staff ; rang, retrait, code = staff ou patron
 //   GET  /api/panel/bank/vault                    coffre : solde, semaine, derniers mouvements
@@ -44,6 +45,7 @@ const { CompanyError } = require("../company/company");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds").themed("banque");
 const live = require("./live");
+const npcAccounts = require("../npc/accounts");
 const { sendDm, userOf } = require("./panelLog");
 
 const GOLD = 0xC9A45C;
@@ -160,6 +162,13 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
     route.get("/bank/clients", panelAuth, need("view"), handle(async (req, res) => {
         const clients = office.listClients({ query: String(req.query.q || ""), filter: String(req.query.filter || "all") });
         res.json({ clients: clients.slice(0, 300), total: clients.length });
+    }));
+
+    route.get("/bank/residents", panelAuth, need("view"), handle((req, res) => res.json(npcAccounts.view())));
+
+    route.post("/bank/residents/:id/:op", panelAuth, need("operate"), handle(async (req, res) => {
+        const message = npcAccounts.act(await actorOf(req), { id: req.params.id, op: req.params.op, reason: req.body?.note });
+        res.json({ message, ...npcAccounts.view() });
     }));
 
     route.get("/bank/clients/:id", panelAuth, need("view"), handle(async (req, res) => {

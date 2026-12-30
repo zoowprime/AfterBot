@@ -30,7 +30,10 @@ const { inParis } = require("../planning/dates");
 const cast = require("./cast");
 const fund = require("./fund");
 const npcs = require("./npcs");
+const work = require("./work");
 const requests = require("./requests");
+const accounts = require("./accounts");
+const family = require("./family");
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -62,12 +65,14 @@ function settleDay(now, random) {
     transaction(() => {
         const people = db.prepare("SELECT * FROM npc_people WHERE active = 1").all();
         let wages = 0;
-        // Employés chez un joueur : la part du patron, prise sur les achats des PNJ de la veille
+        let taxes = 0;
+        // Employés chez un joueur : la part du patron, prise sur les achats des PNJ de la veille et sur ce que ses ouvriers produisent
         const percent = npcs.getSetting("wage_percent");
         for (const shopId of new Set(people.map((p) => p.shop_id).filter(Boolean))) {
             const c = company.getCompany(shopId);
             const team = people.filter((p) => p.shop_id === shopId);
-            const share = Math.floor((netToday(shopId, now - DAY) * percent) / 100);
+            const value = work.produceRaw(c, team.filter((p) => p.sick_until <= now).length, { output: npcs.getSetting("output"), max: npcs.getSetting("output_max") });
+            const share = Math.floor(((netToday(shopId, now - DAY) + value) * percent) / 100);
             const part = c && c.sector !== "hospital" ? Math.min(share, invoices.balanceOf(shopId), team.reduce((s, p) => s + p.salary, 0)) : 0;
             if (part <= 0) continue;
             invoices.moveDaily(shopId, -part, "npc_wage", "Paie des employés PNJ", now);
@@ -85,20 +90,24 @@ function settleDay(now, random) {
             for (const p of team) {
                 const n = Math.floor(p.salary * ratio);
                 fund.moveCash(c.id, -n);
-                pay(p.id, n);
-                p.wallet += n;
+                const net = n - publicMoney.incomeTaxOf(n);
+                taxes += n - net;
+                pay(p.id, net);
+                p.wallet += net;
                 wages += n;
             }
         }
+        if (taxes) publicMoney.collectIncomeRaw(taxes, now);
+        if (taxes) fund.record("incometax", taxes, now);
         let living = 0;
         for (const p of people) {
-            const cost = Math.min(p.wallet, Math.round(p.salary * (p.kind === "street" ? STREET_LIVING : cast.PERSONALITIES[p.personality]?.living || 0.7)));
-            pay(p.id, -cost);
-            p.wallet -= cost;
+            const share = family.LIVING_CHILD * family.childrenOf(p.id).length;
+            const cost = Math.min(fund.spendable(p), Math.round(p.salary * (p.kind === "street" ? STREET_LIVING : cast.PERSONALITIES[p.personality]?.living || 0.7) + p.salary * share));
+            fund.payRaw(p, cost);
             living += cost;
-            const extra = Math.max(0, p.wallet - p.salary * SAVINGS_DAYS);
+            const extra = Math.max(0, fund.spendable(p) - p.salary * SAVINGS_DAYS);
             if (extra) {
-                pay(p.id, -extra);
+                fund.payRaw(p, extra);
                 fund.moveReserve(extra);
             }
         }
@@ -113,6 +122,8 @@ function settleDay(now, random) {
         if (wages) fund.record("wage", wages, now);
         if (living) fund.record("living", living, now);
         for (const p of people) lifeEvent(p, now, random);
+        accounts.settleRaw(now);
+        family.dayRaw(now, random);
         npcs.prune(now);
     });
 }
@@ -203,13 +214,13 @@ function outing(p, town, now, random) {
     if (random() >= (shop.open ? Math.min(1, 0.5 + town.players * 0.1) : quiet)) return false;
     const room = npcs.getSetting("cap") * 100 * (shop.open ? 1 : quiet) - netToday(shop.c.id, now);
     const nature = cast.PERSONALITIES[p.personality] || cast.PERSONALITIES.steady;
-    const budget = Math.floor(Math.min(room, p.wallet * nature.spend) / 100);
+    const budget = Math.floor(Math.min(room, fund.spendable(p) * nature.spend) / 100);
     if (budget < 1) return false;
     const lines = basket(p, shop.c, budget, random);
     if (!lines.length) return false;
     const cents = lines.reduce((s, l) => s + l.quantity * l.price, 0) * 100;
     for (const l of lines) metal.takeStock(shop.c.id, l.id, l.quantity);
-    pay(p.id, -cents);
+    fund.payRaw(p, cents);
     invoices.moveDaily(shop.c.id, cents, "npc_sale", "Habitants : achats du jour", now);
     const tax = publicMoney.collectDailyRaw(shop.c, cents, now);
     fund.record("sale", cents, now, shop.c.id);

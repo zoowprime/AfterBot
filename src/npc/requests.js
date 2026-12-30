@@ -4,6 +4,9 @@
 // Un habitant a besoin d'un service : réparation, course, soins, plainte, démarche…
 //   spawn()   chaque minute, de 15 h à 3 h : une entreprise avec quelqu'un en jeu peut recevoir une demande.
 //             Toute l'équipe en jeu la voit (carte en direct du panel) ; le premier qui accepte la prend.
+//   Trois cas à part : ouvrir un compte à la banque (accounts.js, banquiers autorisés seulement), les
+//   démarches de la vie (naissance, décès, mariage : family.js) chez le gouvernement, et une amende
+//   prévue par une loi en vigueur au VDPD.
 //   counter   négocier, une seule fois : le PNJ accepte, garde son prix, ou s'en va
 //   finish    après le temps du service (à jouer en RP) : le PNJ paie
 // L'argent sort toujours du portefeuille du PNJ et compte dans le plafond du jour de l'entreprise.
@@ -17,11 +20,14 @@ const invoices = require("../farm/invoices");
 const hospitalFunds = require("../hospital/finance");
 const permits = require("../government/permits");
 const publicMoney = require("../government/money");
+require("../government/laws");      // table des lois
 const presence = require("../session/presence");
 const bus = require("../actions/panelBus");
 const cast = require("./cast");
 const fund = require("./fund");
 const npcs = require("./npcs");
+const accounts = require("./accounts");
+const family = require("./family");
 
 const { CompanyError } = company;
 const MIN = 60_000;
@@ -29,6 +35,8 @@ const OPEN_MS = 8 * MIN;            // sans réponse, le PNJ renonce
 const DONE_MS = 60 * MIN;           // demande acceptée mais jamais terminée
 const PER_COMPANY = 2;              // demandes à la fois
 const RAISE_MAX = 30;               // % : on ne demande pas plus
+const BANK_WAITING = 3;             // demandes de compte à la fois
+const BANK_OPEN_MS = 20 * MIN;
 const OLD = 30 * 24 * 60 * MIN;
 
 // [titre, ce que dit le PNJ, prix min, prix max ($), minutes]. sick : pour les malades d'abord
@@ -99,6 +107,10 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_npc_requests ON npc_requests(status, company_id);
 `);
 
+const has = new Set(db.prepare("PRAGMA table_info(npc_requests)").all().map((c) => c.name));
+if (!has.has("kind")) db.exec("ALTER TABLE npc_requests ADD COLUMN kind TEXT NOT NULL DEFAULT ''");          // '' | account | errand
+if (!has.has("errand_id")) db.exec("ALTER TABLE npc_requests ADD COLUMN errand_id INTEGER NOT NULL DEFAULT 0");
+
 const one = (id) => db.prepare("SELECT * FROM npc_requests WHERE id = ?").get(Number(id)) || null;
 const live = (now) => db.prepare("SELECT * FROM npc_requests WHERE status IN ('open', 'taken') AND expires_at > ? ORDER BY id").all(now);
 const busy = (npcId, now = Date.now()) => live(now).some((r) => r.npc_id === npcId);
@@ -130,33 +142,66 @@ const licensed = (c) => {
 
 function spawn(now, random) {
     const perHour = npcs.getSetting("requests");
-    if (!perHour) return 0;
     const online = new Set(presence.activeIds());
     if (!online.size) return 0;
     const running = live(now);
     let made = 0;
     for (const c of company.listCompanies()) {
+        if (c.sector === accounts.SECTOR) {
+            made += spawnAccount(c, online, running, now, random);
+            continue;
+        }
         const needs = Object.hasOwn(NEEDS, c.sector || "") ? NEEDS[c.sector] : null;
         if (!needs || random() >= perHour / 60) continue;
         // Un commerce doit être ouvert ; un service public répond dès qu'un membre est en jeu
         if (!teamOf(c).some((id) => online.has(id)) || (!c.is_open && !cast.PUBLIC.includes(c.sector))) continue;
         if (running.filter((r) => r.company_id === c.id).length >= PER_COMPANY || !licensed(c)) continue;
         const people = db.prepare("SELECT * FROM npc_people WHERE active = 1 AND kind = 'resident'").all().filter((p) => !running.some((r) => r.npc_id === p.id));
+        const errand = c.sector === "government" ? family.errands().find((e) => people.some((p) => p.id === e.npc_id)) : null;
+        if (errand) {
+            running.push(addRaw({ npcId: errand.npc_id, c, title: errand.title, text: errand.text, price: errand.price, minutes: 3, kind: "errand", errandId: errand.id, now }));
+            made += 1;
+            continue;
+        }
         const sick = c.sector === "hospital" ? people.filter((p) => p.sick_until > now) : [];
         const pool = sick.length ? sick : people.filter((p) => p.sick_until <= now && (cast.PUBLIC.includes(c.sector) || cast.servicesOf(p).includes(c.sector)));
         if (!pool.length) continue;
         const p = cast.pick(random, pool);
-        const [title, text, min, max, minutes] = cast.pick(random, needs.filter((n) => Boolean(n[5]) === sick.length > 0));
+        const [title, text, min, max, minutes] = (c.sector === "police" && lawBroken(p, random)) || cast.pick(random, needs.filter((n) => Boolean(n[5]) === sick.length > 0));
         const price = cast.between(random, min, max);
-        if (p.wallet < price * 100 || netToday(c.id, now) + price * 100 > npcs.getSetting("cap") * 100) continue;
-        const { lastInsertRowid } = db.prepare("INSERT INTO npc_requests (npc_id, company_id, title, text, price, minutes, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            .run(p.id, c.id, title, text, price, minutes, now, now + OPEN_MS);
-        running.push(one(lastInsertRowid));
-        tell(c.id);
+        if (fund.spendable(p) < price * 100 || netToday(c.id, now) + price * 100 > npcs.getSetting("cap") * 100) continue;
+        running.push(addRaw({ npcId: p.id, c, title, text, price, minutes, now }));
         made += 1;
     }
     db.prepare("DELETE FROM npc_requests WHERE at < ?").run(now - OLD);
     return made;
+}
+
+function addRaw({ npcId, c, title, text, price, minutes, kind = "", errandId = 0, now, openMs = OPEN_MS }) {
+    const { lastInsertRowid } = db.prepare("INSERT INTO npc_requests (npc_id, company_id, title, text, price, minutes, kind, errand_id, at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(npcId, c.id, title, text, price, minutes, kind, errandId, now, now + openMs);
+    tell(c.id);
+    return one(lastInsertRowid);
+}
+
+// La banque est ouverte et un banquier qui a le droit d'ouvrir des comptes est en jeu
+function spawnAccount(c, online, running, now, random) {
+    if (!c.is_open || random() >= npcs.getSetting("accounts") / 60) return 0;
+    if (running.filter((r) => r.company_id === c.id).length >= BANK_WAITING || !teamOf(c).some((id) => online.has(id) && accounts.canOpen(id))) return 0;
+    const list = accounts.waiting(now).filter((p) => !running.some((r) => r.npc_id === p.id));
+    if (!list.length) return 0;
+    const p = cast.pick(random, list);
+    running.push(addRaw({ npcId: p.id, c, title: "Ouvrir un compte", text: cast.pick(random, accounts.REASONS), price: 0, minutes: 2, kind: "account", now, openMs: BANK_OPEN_MS }));
+    return 1;
+}
+
+// Une loi votée par le gouvernement s'applique aussi aux habitants, si l'amende est à leur portée
+function lawBroken(p, random) {
+    if (random() < 0.5) return null;
+    const list = db.prepare("SELECT title, fine FROM gov_laws WHERE status = 'active' AND code IN ('route', 'civil', 'commerce') AND fine > 0 AND fine <= ?").all(Math.floor(fund.spendable(p) / 200));
+    if (!list.length) return null;
+    const law = cast.pick(random, list);
+    return [law.title.slice(0, 80), "Je ne savais pas que c'était dans la loi. Je suis obligé de payer ?", law.fine, law.fine, 4];
 }
 
 /* ---------- Ce que voit l'équipe ---------- */
@@ -164,7 +209,7 @@ function spawn(now, random) {
 function out(r) {
     const p = person(r.npc_id);
     return {
-        id: r.id, title: r.title, text: r.text, price: r.price, minutes: r.minutes, status: r.status, countered: Boolean(r.countered), raiseMax: RAISE_MAX, negotiable: r.price > 0 && company.getCompany(r.company_id)?.sector !== "police",
+        id: r.id, kind: r.kind, title: r.title, text: r.text, price: r.price, minutes: r.minutes, status: r.status, countered: Boolean(r.countered), raiseMax: RAISE_MAX, negotiable: r.price > 0 && company.getCompany(r.company_id)?.sector !== "police",
         expiresAt: r.expires_at, readyAt: r.ready_at, name: p ? npcs.fullName(p) : "Un habitant", job: p?.job || "", district: p?.district || "", avatar: p ? JSON.parse(p.avatar) : null
     };
 }
@@ -172,7 +217,7 @@ function out(r) {
 // Les demandes à prendre dans mon entreprise, et celles que j'ai prises
 function liveFor(discordId, now = Date.now()) {
     const c = company.membershipOf(discordId)?.company;
-    if (!c) return [];
+    if (!c || (c.sector === accounts.SECTOR && !accounts.canOpen(discordId))) return [];
     return live(now).filter((r) => r.company_id === c.id && (r.status === "open" || r.actor_id === String(discordId))).map(out);
 }
 
@@ -182,6 +227,7 @@ function requireOne(actorId, id, status, now) {
     const r = one(id);
     const c = company.membershipOf(actorId)?.company;
     if (!r || !c || c.id !== r.company_id) throw new CompanyError("Cette demande n'est pas pour ton entreprise.");
+    if (r.kind === "account" && !accounts.canOpen(actorId)) throw new CompanyError("Ton rang à la banque ne permet pas d'ouvrir un compte.");
     if (status === "taken" && r.status === "taken" && r.actor_id !== String(actorId)) throw new CompanyError("C'est un collègue qui s'en occupe.");
     if (r.status === "taken" && status === "open") throw new CompanyError("Un collègue vient de prendre cette demande.");
     if (r.status !== status || r.expires_at <= now || !person(r.npc_id)) throw new CompanyError("Cette personne est déjà partie.");
@@ -199,6 +245,7 @@ function accept({ actorId, id, now = Date.now() }) {
 function refuse({ actorId, id, now = Date.now() }) {
     const { r, p } = requireOne(actorId, id, "open", now);
     setStatus(r.id, "refused");
+    if (r.kind === "account") accounts.refused({ actorId, npc: p, now });
     tell(r.company_id);
     return `${npcs.fullName(p)} repart.`;
 }
@@ -211,7 +258,7 @@ function counter({ actorId, id, price, now = Date.now(), random = Math.random })
     if (r.countered) throw new CompanyError("Tu as déjà négocié : accepte ou refuse.");
     if (!Number.isInteger(n) || n <= r.price || n > max) throw new CompanyError(`Demande un prix entre ${r.price + 1} et ${max} $.`);
     const limit = r.price * (1 + (cast.PERSONALITIES[p.personality]?.tolerance || 0) + random() * 0.12);
-    const agreed = n <= limit && p.wallet >= n * 100;
+    const agreed = n <= limit && fund.spendable(p) >= n * 100;
     const leaves = !agreed && random() < 0.35;
     db.prepare("UPDATE npc_requests SET countered = 1, price = ?, status = ? WHERE id = ?").run(agreed ? n : r.price, leaves ? "refused" : "open", r.id);
     tell(r.company_id);
@@ -224,10 +271,17 @@ function finish({ actorId, id, now = Date.now() }) {
         const { r, c, p } = requireOne(actorId, id, "taken", now);
         if (now < r.ready_at) throw new CompanyError("Prends le temps de jouer la scène : ce n'est pas encore terminé.");
         const name = npcs.fullName(p);
-        const cents = Math.min(r.price * 100, p.wallet);
+        if (r.kind === "account") {
+            const number = accounts.openRaw({ actorId, npc: p, now });
+            setStatus(r.id, "done");
+            tell(c.id);
+            return `Compte ouvert pour ${name} : ${number}.`;
+        }
+        const cents = Math.min(r.price * 100, fund.spendable(p));
         setStatus(r.id, "done");
+        if (r.errand_id) family.errandDoneRaw(r.errand_id, now);
         if (cents > 0) {
-            db.prepare("UPDATE npc_people SET wallet = wallet - ? WHERE id = ?").run(cents, p.id);
+            fund.payRaw(p, cents);
             if (c.sector === "hospital") hospitalFunds.moveRaw(c.id, cents, "bill", `Soins de ${name}, habitant`, actorId);
             else invoices.moveDaily(c.id, cents, "npc_service", c.sector === "police" ? "Amendes des habitants" : "Habitants : services rendus", now);
             const tax = publicMoney.collectDailyRaw(c, cents, now);
