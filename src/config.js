@@ -41,6 +41,8 @@ const config = {
         welcome: process.env.CHANNEL_WELCOME_ID || "1570252867632111628",
         // Salon des annonces de /wl (sinon : le salon du serveur nommé « whitelist »)
         whitelist: process.env.CHANNEL_WHITELIST_ID,
+        // Salon des spoilers (/spoiler)
+        spoilers: process.env.CHANNEL_SPOILERS_ID || "1578270756050047058",
         // Forum du règlement (voir reglement/LISEZMOI.md)
         rules: process.env.CHANNEL_RULES_ID || "1585706801024733306",
         // Premier salon du règlement : le bot en retire ses anciens messages
