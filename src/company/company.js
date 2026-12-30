@@ -235,6 +235,8 @@ function resetCharacter({ discordId, staffId, reason = "" }) {
         require("../hospital/coma").forgetRaw(discordId);
         // Sa demande de licence d'entreprise
         require("../government/permits").forgetRaw(discordId);
+        // Sa candidature au poste de gouverneur
+        require("../government/elections").forgetRaw(discordId);
         const m = membershipOf(discordId);
         if (!m) return { character, company: null };
         const note = `Personnage réinitialisé${reason ? ` : ${reason}` : ""}`;
