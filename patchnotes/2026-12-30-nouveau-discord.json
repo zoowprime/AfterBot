@@ -1,0 +1,15 @@
+{
+  "titre": "Le Discord fait peau neuve",
+  "intro": "Le nouveau rangement se met en place très bientôt : moins de salons, et tu trouves tout plus vite.",
+  "ajouts": [
+    "**Salon d'accueil** : la prochaine session, les joueurs en ville et un bouton « Par où je commence ? » qui te répond en privé.",
+    "**Espaces responsables** : les chefs de groupe, les patrons et la direction du VDPD ont leurs salons pour parler avec le staff.",
+    "**Un vocal pour les joueurs** : pour se retrouver hors RP."
+  ],
+  "ameliorations": [
+    "**Salons regroupés** : l'accueil, l'actu et la discussion ont chacun leur catégorie."
+  ],
+  "suppressions": [
+    "Les anciens salons roleplay (police, lois, actions) : tout se passe sur le panel."
+  ]
+}

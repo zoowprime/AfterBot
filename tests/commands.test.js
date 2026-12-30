@@ -26,10 +26,10 @@ test("toutes les commandes sont valides pour Discord", () => {
     }
 });
 
-// Plus aucune commande RP : tout se passe sur le panel. /session annonce les sessions, /plan-discord décrit le serveur.
-test("seules les commandes de modération, /session et /plan-discord restent sur Discord", () => {
+// Plus aucune commande RP : tout se passe sur le panel. /session annonce les sessions, /plan-discord et /ranger-discord gèrent le serveur.
+test("seules les commandes de modération, /session, /plan-discord et /ranger-discord restent sur Discord", () => {
     const names = fs.readdirSync(dir).filter(f => f.endsWith(".js")).map(f => require(path.join(dir, f)).data.name).sort();
-    assert.deepEqual(names, ["ban", "kick", "mute", "plan-discord", "session", "warn", "wl"]);
+    assert.deepEqual(names, ["ban", "kick", "mute", "plan-discord", "ranger-discord", "session", "warn", "wl"]);
 });
 
 test("personnage créé => téléphone attribué automatiquement (ex-/telephone)", () => {
