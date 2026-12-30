@@ -11,6 +11,8 @@ const invoices = require("../src/farm/invoices");
 const presence = require("../src/session/presence");
 const gov = require("../src/government/government");
 const laws = require("../src/government/laws");
+const money = require("../src/government/money");
+const hospitalFunds = require("../src/hospital/finance");
 const { createApiServer } = require("../src/api/server");
 
 const client = {
@@ -44,7 +46,7 @@ async function refused(promise, pattern, status = 400) {
     assert.strictEqual(r.status, status, JSON.stringify(r.body));
     assert.match(r.body.error, pattern);
 }
-const PEOPLE = ["GOVE", "VICE", "JUST", "SANT", "AGEN", "GARA", "CIVI", "COPE", "NEXT", "ADMIN", "MODO"];
+const PEOPLE = ["GOVE", "VICE", "JUST", "SANT", "AGEN", "GARA", "CIVI", "COPE", "NEXT", "DOCT", "ADMIN", "MODO"];
 const text = "Tout vol commis avec une arme est puni par la loi.";
 
 test.before(async () => {
@@ -202,12 +204,96 @@ test("certificats : le secrétaire à la Santé les délivre", async () => {
     assert.strictEqual(inv.countOf("CIVI", "licence_medecin"), 1);
 });
 
+const billed = async (price) => {
+    const before = invoices.balanceOf(garage.id);
+    await ok(call("GARA", "POST", `/trade/${garage.id}/invoices`, { buyerId: "CIVI", lines: [{ name: "Révision", quantity: 1, price }] }));
+    await ok(call("CIVI", "POST", `/invoices/${(await ok(call("CIVI", "GET", "/invoices"))).invoices[0].id}/pay`, { method: "buckme" }));
+    return invoices.balanceOf(garage.id) - before;
+};
+
+test("taxe : 5 % des factures payées aux entreprises, taux réglé sous le maximum du staff", async () => {
+    const start = invoices.balanceOf(state.id);
+    assert.strictEqual(await billed(200), 190_00);
+    assert.strictEqual(invoices.balanceOf(state.id), start + 10_00);
+    // Une amende va en entier au VDPD
+    const cop = company.membershipOf("COPE").company.id;
+    const till = invoices.balanceOf(cop);
+    await ok(call("COPE", "POST", "/police/people/CIVI/fine", { amount: 100, reason: "Stationnement" }));
+    const fine = (await ok(call("CIVI", "GET", "/invoices"))).invoices[0].id;
+    await ok(call("CIVI", "POST", `/invoices/${fine}/pay`, { method: "buckme" }));
+    assert.strictEqual(invoices.balanceOf(cop), till + 100_00);
+
+    const tax = (who, rate) => call(who, "POST", "/government/tax", { rate });
+    await refused(tax("AGEN", 10), /Ton poste/);
+    await refused(tax("GOVE", 16), /entre 0 et 15/);
+    await refused(tax("GOVE", ""), /nombre entier/);
+    assert.strictEqual((await ok(tax("GOVE", 10))).home.treasury.tax.rate, 10);
+    await refused(tax("GOVE", 12), /24 heures/);
+    assert.strictEqual(await billed(200), 180_00);
+    const max = (who, taxMax) => call(who, "POST", "/staff/government/settings", { values: { taxMax } });
+    await refused(max("MODO", 0), /grade/, 403);
+    await ok(max("ADMIN", 0));
+    assert.strictEqual(await billed(200), 200_00);
+    await ok(max("ADMIN", 15));
+    assert.strictEqual(money.taxRate(), 0); // elle ne remonte pas toute seule
+});
+
+test("budgets : chaque semaine, sans cumul, et versements à la main", async () => {
+    const cop = company.membershipOf("COPE").company.id;
+    const at = () => invoices.balanceOf(cop);
+    const budget = (who, sector, weekly) => call(who, "POST", "/government/budgets", { sector, weekly });
+    await refused(budget("AGEN", "police", 1000), /Ton poste/);
+    await refused(budget("GOVE", "garage", 1000), /police ou l'hôpital/);
+    await refused(budget("GOVE", "hospital", 1000), /n'existe pas encore/);
+    const start = at();
+    await ok(budget("GOVE", "police", 1000));
+    assert.strictEqual(at(), start + 1000_00);
+    await ok(budget("GOVE", "police", 0));
+    await ok(budget("GOVE", "police", 2000)); // pas de second versement la même semaine
+    assert.strictEqual(at(), start + 1000_00);
+    const now = Date.now();
+    money.sweep(now + 3 * money.WEEK);
+    money.sweep(now + 3 * money.WEEK);
+    assert.strictEqual(at(), start + 3000_00);
+    const hosp = company.createCompany({ bossId: "DOCT", name: "Hôpital", staffId: "S", sector: "hospital" });
+    await refused(call("GOVE", "POST", "/government/grants", { sector: "hospital", amount: 500 }), /motif/);
+    await ok(call("GOVE", "POST", "/government/grants", { sector: "hospital", amount: 500, reason: "Ambulance" }));
+    assert.strictEqual(hospitalFunds.balanceOf(hosp.id), 500_00);
+});
+
+test("salaires : une paie par semaine, attend si le trésor est trop bas ; bilan public", async () => {
+    const salary = (who, post, weekly) => call(who, "POST", "/government/salaries", { post, weekly });
+    await refused(salary("JUST", "justice", 100), /Ton poste/);
+    await refused(salary("GOVE", "justice", 25_001), /entre 0/);
+    const home = (await ok(salary("GOVE", "justice", 1500))).home;
+    assert.ok(home.treasury.payday > Date.now());
+    const mine = () => bank.getPlayer("JUST").current_balance;
+    const start = mine();
+    const later = home.treasury.payday + 1;
+    money.sweep();
+    assert.strictEqual(mine(), start);
+    const all = invoices.balanceOf(state.id);
+    invoices.moveFunds(state.id, -all, "test", "Vide", "");
+    money.sweep(later);
+    assert.strictEqual(mine(), start);
+    invoices.moveFunds(state.id, all, "test", "Remis", "");
+    money.sweep(later);
+    money.sweep(later);
+    assert.strictEqual(mine(), start + 1500_00);
+    const { accounts } = await ok(call("CIVI", "GET", "/government/public"));
+    const line = (id) => accounts.lines.find((l) => l.id === id)?.amount;
+    assert.strictEqual(line("salary"), -1500_00);
+    assert.strictEqual(line("budget"), -3500_00);
+    assert.strictEqual(accounts.balance, invoices.balanceOf(state.id));
+});
+
 test("gouvernement recréé : il retrouve le trésor, sans nouveau versement", () => {
+    const held = invoices.balanceOf(state.id);
     invoices.moveFunds(state.id, -1000, "test", "Dépense", "");
     company.deleteCompany({ companyId: state.id, staffId: "S", reason: "test" });
     assert.strictEqual(gov.theCompany(), null);
     const again = company.createCompany({ bossId: "NEXT", name: "Nouvel État", staffId: "S", sector: "government" });
     assert.ok(gov.memberOf("NEXT").can.sign);
-    assert.strictEqual(invoices.balanceOf(again.id), gov.GRANT - 1000);
+    assert.strictEqual(invoices.balanceOf(again.id), held - 1000);
     assert.strictEqual(invoices.balanceOf(state.id), 0);
 });
