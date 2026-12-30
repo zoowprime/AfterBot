@@ -82,7 +82,8 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
             // VDPD : cercles de la carte (null si je ne suis pas de la police), menottes et cellule, traçage de mon téléphone
             dispatch: police.isPolice(id) ? dispatch.listFor(id) : null, custody: custody.stateOf(id), traced: trace.targeting(id),
             // Hôpital : urgences vertes (null si je n'y travaille pas), mon coma, et qui vient de me réveiller
-            emergencies: coma.listFor(id), coma: coma.stateOf(id), awake: coma.noteOf(id) });
+            emergencies: coma.listFor(id), coma: coma.stateOf(id), awake: coma.noteOf(id),
+            // Annonces du gouvernement et nouvelles lois
             news: news.fresh() });
     }));
 

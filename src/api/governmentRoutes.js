@@ -206,4 +206,10 @@ const summary = (a) => {
     return { laws: laws.waiting(me), requests: me.can.permits ? permits.waiting() : 0, health: licences.isOfficial(me.id) };
 };
 
-module.exports = { registerGovernmentRoutes, summary };
+// Ce qui attend ce membre : votes, signatures, demandes de licence (pastille de Métiers)
+const waitingFor = (discordId) => {
+    const me = gov.memberOf(discordId);
+    return me ? laws.waiting(me) + (me.can.permits ? permits.waiting() : 0) : 0;
+};
+
+module.exports = { registerGovernmentRoutes, summary, waitingFor };
