@@ -119,6 +119,8 @@ function stateOf(discordId, now = Date.now()) {
         active: Boolean(p),
         // En cellule ou menotté (src/police/custody.js)
         custody: require("../police/custody").stateOf(discordId, now),
+        // Dans le coma (src/hospital/coma.js)
+        coma: require("../hospital/coma").stateOf(discordId, now),
         // Son téléphone : "held" (sur lui), "lost" (volé, perdu…) ou null (pas encore de téléphone)
         phone: require("../phone/handsets").statusOf(discordId),
         since: p ? p.since : null,
