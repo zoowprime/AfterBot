@@ -22,6 +22,7 @@ const bank = require("../economy/bank");
 const company = require("../company/company");
 const hospital = require("./hospital");
 const pharmacy = require("./pharmacy");
+const npcFund = require("../npc/fund");
 
 const { CompanyError } = company;
 const { formatMoney } = bank;
@@ -192,6 +193,7 @@ function buy({ actorId, companyId, channel, itemId, quantity, random = Math.rand
     return transaction(() => {
         moveRaw(a.company.id, -total, channel, `${CHANNEL_LABELS[channel]} : ${qty} × ${name}`, actorId);
         if (channel !== "black") {
+            npcFund.wholesaleRaw(total);        // fournisseurs légaux : l'argent va aux entreprises des PNJ
             pharmacy.addRaw(a.company.id, itemId, qty, "standard");
             if (channel === "crate") pharmacy.registryRaw(a.company.id, { direction: "in", itemId, quantity: qty, reason: "Caisse livrée", actorId });
             return { channel, item: name, quantity: qty, total, outcome: "delivered", quality: "standard" };

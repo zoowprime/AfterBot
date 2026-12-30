@@ -75,6 +75,16 @@ function collectRaw(c, invoiceId, total, move) {
     return tax;
 }
 
+// La même taxe sur les achats des PNJ (src/npc/life.js) : une ligne par soirée dans les deux journaux
+function collectDailyRaw(c, total, now) {
+    const rate = rateFor(c);
+    const tax = Math.floor((total * rate) / 100);
+    if (tax <= 0) return 0;
+    invoices.moveDaily(c.id, -tax, "tax", `Taxe de l'État (${rate} %), achats des habitants`, now);
+    invoices.moveDaily(gov.theCompany().id, tax, "tax", `Taxe · ${c.name}, achats des habitants`, now);
+    return tax;
+}
+
 function setTax({ actorId, rate, now = Date.now() }) {
     const a = gov.requireMember(actorId, "manage");
     const n = whole(rate, taxMax(), "Taxe (%)");
@@ -244,4 +254,4 @@ function treasury(actorId, now = Date.now()) {
 
 const staffSettings = () => [{ id: "taxMax", label: "Taxe maximum (%)", value: taxMax(), min: 0, max: TAX_LIMIT, default: TAX_MAX_DEFAULT }];
 
-module.exports = { WEEK, taxRate, rateFor, collectRaw, setTax, setTaxMax, setBudget, grant, setSalary, sweep, startSweep, accounts, treasury, staffSettings };
+module.exports = { WEEK, taxRate, rateFor, collectRaw, collectDailyRaw, setTax, setTaxMax, setBudget, grant, setSalary, sweep, startSweep, accounts, treasury, staffSettings };

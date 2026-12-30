@@ -191,6 +191,18 @@ function moveFunds(companyId, delta, kind, label, actorId) {
         .run(Number(companyId), kind, delta, label, String(actorId || ""), Date.now());
 }
 
+// Beaucoup de petits mouvements (achats des PNJ, src/npc/) : une seule ligne de journal par soirée et par type
+function moveDaily(companyId, delta, kind, label, now = Date.now()) {
+    const balance = balanceOf(companyId) + delta;
+    if (balance < 0) throw new CompanyError(`La caisse n'a que ${formatMoney(balanceOf(companyId))}.`);
+    db.prepare(`INSERT INTO farm_funds (company_id, balance) VALUES (?, ?)
+        ON CONFLICT(company_id) DO UPDATE SET balance = excluded.balance`).run(Number(companyId), balance);
+    const line = db.prepare("SELECT id FROM farm_ledger WHERE company_id = ? AND kind = ? AND label = ? AND at > ? ORDER BY id DESC LIMIT 1")
+        .get(Number(companyId), kind, label, now - 14 * 3_600_000);
+    if (line) db.prepare("UPDATE farm_ledger SET amount = amount + ? WHERE id = ?").run(delta, line.id);
+    else db.prepare("INSERT INTO farm_ledger (company_id, kind, amount, label, at) VALUES (?, ?, ?, ?, ?)").run(Number(companyId), kind, delta, label, now);
+}
+
 function ledger(companyId, limit = 40) {
     return db.prepare("SELECT * FROM farm_ledger WHERE company_id = ? ORDER BY id DESC LIMIT ?").all(Number(companyId), limit)
         .map((r) => ({ id: r.id, kind: r.kind, amount: r.amount, label: r.label, actor: r.actor_id ? company.nameOf(r.actor_id) || "" : "", at: r.at }));
@@ -392,4 +404,4 @@ function companyView(actorId, companyId) {
     };
 }
 
-module.exports = { registerSeller, onInvoice, moveFunds, addFunds, charge, issue, cancelRaw, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };
+module.exports = { registerSeller, onInvoice, moveFunds, moveDaily, addFunds, charge, issue, cancelRaw, PAPER, PRODUCTS, prices, setPrices, companyPrices, setCompanyPrices, balanceOf, ledger, payout, create, cancel, mine, dismiss, pay, payOptions, companyView, invoiceView };

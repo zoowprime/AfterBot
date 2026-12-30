@@ -116,4 +116,4 @@ function suggestTimes(typed) {
     return all.filter((t) => t.startsWith(text)).map((t) => ({ name: t, value: t }));
 }
 
-module.exports = { weekStart, monthStart, parseDate, parseTime, fromParis, dayLabel, timeLabel, suggestDates, suggestTimes };
+module.exports = { inParis, weekStart, monthStart, parseDate, parseTime, fromParis, dayLabel, timeLabel, suggestDates, suggestTimes };

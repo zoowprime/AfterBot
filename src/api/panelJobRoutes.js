@@ -29,6 +29,7 @@ const market = require("../trade/market");
 const sales = require("../trade/sales");
 const billing = require("../trade/billing");
 const team = require("../economy/bankTeam");
+const npcs = require("../npc/npcs");
 const { isBanker } = require("../economy/imperialBankers");
 const trade = require("../trade/trade");
 const vitrine = require("../vitrine/vitrine");
@@ -124,6 +125,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at, rank: c.sector === "bank" ? rankOf(c, e.discord_id) : "" })),
+            npcs: npcs.workersAt(c.id),      // PNJ de Leonida qui y travaillent
             stock: {
                 weight: stock.weight,
                 maxWeight: stock.maxWeight,
