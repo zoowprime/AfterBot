@@ -98,6 +98,9 @@ function createDirectory(client) {
         return null;
     }
 
+    // Rôles changés par le bot : la prochaine lecture repart de Discord
+    const forget = (discordId) => cache.delete(String(discordId));
+
     // Recherche par pseudo du serveur ou nom d'utilisateur Discord (25 max)
     async function search(query) {
         const g = await guild();
@@ -112,7 +115,7 @@ function createDirectory(client) {
         });
     }
 
-    return { member, isWhitelisted, staffGrade, search };
+    return { member, isWhitelisted, staffGrade, search, forget };
 }
 
 // Compatibilité : vérification du rôle whitelist seule

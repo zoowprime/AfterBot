@@ -1,5 +1,6 @@
 
 const ui = require("../utils/embeds");
+const applications = require("../applications/applications");
 
 const VOICE = 0x4CC9F0;
 const ORAL = 0xF5A524;
@@ -60,6 +61,19 @@ module.exports = {
                     await sendLog("📋 Rôle retiré", [field("➖ Rôle retiré", `<@&${arrivantRole}>`), field("📝 Motif", "Entrée en entretien")], ORAL);
                 } catch (error) {
                     console.error("Erreur lors du retrait du rôle Arrivant :", error);
+                }
+            }
+
+            // Candidature validée : elle a servi, le rôle ne revient pas à la sortie
+            const validatedRole = config.roles.candidatureValidee;
+            applications.markInterviewed(member.id);
+            if (validatedRole && member.roles.cache.has(validatedRole)) {
+                try {
+                    await member.roles.remove(validatedRole, "Entrée dans un salon d'entretien");
+
+                    await sendLog("📋 Rôle retiré", [field("➖ Rôle retiré", `<@&${validatedRole}>`), field("📝 Motif", "Entrée en entretien")], ORAL);
+                } catch (error) {
+                    console.error("Erreur lors du retrait du rôle Candidature validée :", error);
                 }
             }
 

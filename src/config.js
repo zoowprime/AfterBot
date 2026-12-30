@@ -16,6 +16,8 @@ const config = {
         recruteur: process.env.ROLE_RECRUTEUR,
         arrivant: process.env.ROLE_ARRIVANT,
         oralEnCours: process.env.ROLE_ORAL_EN_COURS,
+        // Donné quand le staff accepte une candidature, retiré à l'entrée en entretien
+        candidatureValidee: process.env.ROLE_CANDIDATURE_VALIDEE || "1587878816402120815",
         whitelist: process.env.ROLE_WHITELIST,
         warn1: process.env.ROLE_WARN_1,
         warn2: process.env.ROLE_WARN_2,
@@ -43,10 +45,8 @@ const config = {
         whitelist: process.env.CHANNEL_WHITELIST_ID,
         // Salon des spoilers (/spoiler)
         spoilers: process.env.CHANNEL_SPOILERS_ID || "1578270756050047058",
-        // Forum du règlement (voir reglement/LISEZMOI.md)
-        rules: process.env.CHANNEL_RULES_ID || "1585706801024733306",
-        // Premier salon du règlement : le bot en retire ses anciens messages
-        oldRules: "1574853473869234297"
+        // Forum de l'ancien règlement : un seul post y renvoie vers le wiki du panel
+        rules: process.env.CHANNEL_RULES_ID || "1585706801024733306"
     },
 
     ticketCategories: {

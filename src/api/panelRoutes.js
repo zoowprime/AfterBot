@@ -44,6 +44,7 @@ const realestate = require("../realestate/realestate");
 const { renderRegistration } = require("../dealership/render");
 const presence = require("../session/presence");
 const handsets = require("../phone/handsets");
+const applications = require("../applications/applications");
 const { memojiUrl } = require("../phone/pictures");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
@@ -265,7 +266,7 @@ function makeLimiter(max) {
 // « 3 × Pain » ou « 150,00 $ » (comme sur Discord)
 const qtyText = (item, qty) => item.cash ? bank.formatMoney(qty * 100) : `${inv.formatCount(qty)} × ${item.name}`;
 
-function registerPanelRoutes(app, { panelAuth, client, directory }) {
+function registerPanelRoutes(app, { panelAuth, client, directory, portalAccess }) {
     const previewLimiter = makeLimiter(20);
     const createLimiter = makeLimiter(5);
 
@@ -301,8 +302,10 @@ function registerPanelRoutes(app, { panelAuth, client, directory }) {
         }
     };
 
-    app.get("/api/panel/me", panelAuth, (req, res) => {
-        res.json(panelMe(req.discordId, req.player, req.grade));
+    app.get("/api/panel/me", panelAuth, async (req, res) => {
+        // Candidatures et dossiers à lire (pastille de l'onglet Wiki) : null si on n'en traite pas
+        const review = (await portalAccess(req.discordId).catch(() => null))?.review || [];
+        res.json({ ...panelMe(req.discordId, req.player, req.grade), applications: review.length ? applications.waiting(review) : null });
     });
 
     app.get("/api/panel/inventory", panelAuth, (req, res) => {

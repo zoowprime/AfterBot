@@ -64,6 +64,7 @@ const rpGate = require("./rpGate");
 const { registerPoliceRoutes } = require("./policeRoutes");
 const { registerPanelComaRoutes } = require("./panelComaRoutes");
 const { registerGovernmentRoutes } = require("./governmentRoutes");
+const { registerApplicationRoutes, createPortalAccess } = require("./applicationRoutes");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
 const SESSION_COOKIE = "ap_session";
@@ -264,6 +265,9 @@ function createApiServer(client) {
         next();
     }
 
+    // Wiki et candidatures : ouverts aussi aux arrivants (voir applicationRoutes.js)
+    const portalAccess = createPortalAccess({ directory, config });
+
     // Transforme les erreurs de la banque en message lisible
     const handle = (fn) => async (req, res) => {
         try {
@@ -355,10 +359,10 @@ function createApiServer(client) {
         const user = await userRes.json();
 
         // Avec un téléphone (/telephone) : connexion comme avant.
-        // Sans téléphone : connexion au panel seulement, s'il est whitelisté.
+        // Sans téléphone : whitelisté, staff ou arrivant (qui ne voit que l'espace candidature).
         if (!bank.getPlayer(user.id)) {
-            const ok = await isWhitelisted(user.id).catch(() => false) || Boolean(await directory.staffGrade(user.id).catch(() => null));
-            if (!ok) return back("not_whitelisted", `${user.id} n'a pas le rôle whitelist`);
+            const access = await portalAccess(user.id).catch(() => null);
+            if (!access) return back("not_whitelisted", `${user.id} n'est ni arrivant, ni whitelisté, ni staff`);
         }
 
         openSession(res, user.id);
@@ -739,7 +743,7 @@ function createApiServer(client) {
     // Photo de profil et Memoji (panel + téléphone)
     registerPictureRoutes(app, { auth, panelAuth, handle });
     // Panel After Story (même connexion que le téléphone)
-    registerPanelRoutes(app, { panelAuth, handle, client, directory });
+    registerPanelRoutes(app, { panelAuth, handle, client, directory, portalAccess });
     registerPanelStaffRoutes(app, { panelAuth, client, directory });
     registerPanelBankRoutes(app, { panelAuth, client, directory });
     registerPanelJobRoutes(app, { panelAuth, client });
@@ -763,6 +767,7 @@ function createApiServer(client) {
     registerPoliceRoutes(app, { panelAuth, client });
     registerPanelComaRoutes(app, { panelAuth, client });
     registerGovernmentRoutes(app, { panelAuth, client, directory });
+    registerApplicationRoutes(app, { sessionOf, portalAccess, client, directory });
     registerPanelSessionRoutes(app, { panelAuth, client });
     registerPanelMapRoutes(app, { panelAuth, client, directory });
 

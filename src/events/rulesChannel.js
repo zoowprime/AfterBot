@@ -1,9 +1,8 @@
-// Règlement : les posts du forum CHANNEL_RULES_ID, vérifiés au démarrage puis une fois
-// par jour (Discord range les posts sans activité au bout d'une semaine, on les ressort).
+// Règlement : il est dans le wiki du panel. Une fois le wiki en ligne, le bot retire ses anciens posts du forum.
 
-const { publishRules } = require("../rules/publisher");
+const { retireRules } = require("../rules/retire");
 
-const EVERY_MS = 24 * 3600_000;
+const EVERY_MS = 10 * 60_000;
 
 module.exports = {
     name: "clientReady",
@@ -12,15 +11,18 @@ module.exports = {
     async execute(client) {
         const id = client.config.channels.rules;
         if (!id) return;
+        let timer = null;
         const run = async () => {
             try {
-                const changed = await publishRules(client);
-                console.log(`📜 Règlement ${changed ? `mis à jour (${changed} message(s))` : "déjà à jour"}.`);
+                if (!(await retireRules(client))) return;
+                clearInterval(timer);
+                console.log("📖 Règlement : tout est dans le wiki du panel.");
             } catch (error) {
-                console.error(`❌ Règlement impossible à publier (${error.message}). Le bot doit pouvoir voir le forum ${id}, lire l'historique, créer des posts, y écrire, joindre des fichiers et gérer les fils.`);
+                console.error(`❌ Ancien règlement impossible à retirer (${error.message}). Le bot doit pouvoir voir le forum ${id}, lire l'historique, créer des posts, joindre des fichiers et gérer les fils.`);
             }
         };
-        setInterval(run, EVERY_MS).unref();
+        timer = setInterval(run, EVERY_MS);
+        timer.unref();
         await run();
     }
 };
