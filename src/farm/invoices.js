@@ -29,6 +29,7 @@ const { getItem } = require("../inventory/catalogue");
 const farm = require("./farm");
 const metal = require("../metal/metal");
 const metalRecipes = require("../metal/recipes");
+const permits = require("../government/permits");
 
 const { CompanyError } = company;
 const { formatMoney } = bank;
@@ -199,6 +200,7 @@ function ledger(companyId, limit = 40) {
 function payout({ actorId, companyId, amount }) {
     const a = requireSeller(actorId, companyId);
     if (!a.isBoss) throw new CompanyError("Seul le patron peut reprendre l'argent de la caisse.");
+    if (a.company.sector === "government") throw new CompanyError("Le trésor public ne se verse pas sur un compte personnel.");
     const n = Math.round(Number(amount) * 100);
     if (!Number.isInteger(n) || n < 100 || n > MAX_TOTAL * 100) throw new CompanyError(`Montant invalide (entre 1 $ et ${formatMoney(MAX_TOTAL * 100)}).`);
     return transaction(() => {
@@ -270,6 +272,7 @@ function create({ actorId, companyId, buyerId, lines, note = "" }) {
 
 // Enregistre la facture et remet le papier (à appeler dans une transaction, tout est déjà vérifié)
 function issue({ company: c, actorId, buyer, lines, totalDollars, note = "" }) {
+    permits.requireValid(c); // licence suspendue par le gouvernement
     const info = db.prepare(`INSERT INTO farm_invoices (company_id, seller_id, buyer_id, lines, total, note, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`).run(c.id, String(actorId), buyer, JSON.stringify(lines), totalDollars * 100, String(note || "").trim().slice(0, 200), Date.now());
     const id = Number(info.lastInsertRowid);

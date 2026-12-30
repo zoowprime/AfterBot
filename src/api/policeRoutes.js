@@ -35,6 +35,7 @@ const trace = require("../police/trace");
 const account = require("../police/account");
 const radio = require("../police/radio");
 const { MIRANDA, CODES } = require("../police/codes");
+const laws = require("../government/laws");
 const calls = require("../phone/calls");
 const { PhoneError } = require("../phone/common");
 const live = require("./live");
@@ -70,7 +71,7 @@ function registerPoliceRoutes(app, { panelAuth, client }) {
             company: { id: a.company.id, name: a.company.name },
             ranks: police.RANKS, team: police.team(), cells: custody.cells(), cuffed: custody.cuffed(), wanted: files.wanted(),
             alerts: dispatch.listFor(id), traces: trace.mine(id), account: account.view(id), cuffs: inv.countOf(id, custody.CUFFS),
-            miranda: MIRANDA, codes: CODES
+            miranda: MIRANDA, codes: CODES, laws: laws.articles()
         };
     }
     const done = (res, id, message, more = {}) => res.json({ ok: true, message, ...more, home: home(id) });

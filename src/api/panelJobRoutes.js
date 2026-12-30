@@ -36,6 +36,8 @@ const realestate = require("../realestate/realestate");
 const deals = require("../realestate/deals");
 const taxi = require("../taxi/taxi");
 const police = require("../police/police");
+const government = require("../government/government");
+const governmentRoutes = require("./governmentRoutes");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm } = require("./panelLog");
 
@@ -51,7 +53,7 @@ const LOG_LABELS = {
     produce: "Production", assemble: "Assemblage", prices: "Prix modifiés",
     invoice: "Facture", invoice_paid: "Facture payée", invoice_cancel: "Facture annulée",
     order_received: "Commande reçue", order_shipped: "Commande expédiée", order_refused: "Commande refusée", shop_sale: "Vente", client_order: "Commande d'un client", client_order_cancel: "Commande annulée par le client", client_order_refused: "Commande client refusée",
-    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu", custom: "Custom posée", property: "Bien immobilier"
+    catalogue: "Catalogue", order: "Commande", order_cancel: "Commande annulée", delivery: "Livraison reçue", sale: "Véhicule vendu", custom: "Custom posée", property: "Bien immobilier", law: "Loi", permit: "Licence d'entreprise"
 };
 
 function registerPanelJobRoutes(app, { panelAuth, client }) {
@@ -87,7 +89,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
     }
 
     // Grade affiché : VDPD et banque
-    const rankOf = (c, id) => (c.sector === "bank" ? bankOffice.accessOf(id)?.label : police.agentOf(id)?.label) || "";
+    const rankOf = (c, id) => (c.sector === "bank" ? bankOffice.accessOf(id)?.label : (police.agentOf(id) || government.memberOf(id))?.label) || "";
 
     // Fiche d'une entreprise : l'équipe voit tout, les autres l'essentiel
     function companyOut(c, viewerId) {
@@ -118,7 +120,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
-            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id),   // commandes à préparer, courses à prendre (tablette)
+            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id) + (c.sector === "government" ? governmentRoutes.waitingFor(viewerId) : 0),   // commandes à préparer, courses à prendre, lois et licences (tablette)
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at, rank: c.sector === "bank" ? rankOf(c, e.discord_id) : "" })),

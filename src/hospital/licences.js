@@ -193,7 +193,9 @@ db.exec(`
 `);
 
 function isOfficial(discordId) {
-    return Boolean(db.prepare("SELECT 1 FROM health_officials WHERE discord_id = ?").get(String(discordId)));
+    // Nommé par le staff, ou par son poste au gouvernement (chargé ici : government.js dépend des factures)
+    return Boolean(db.prepare("SELECT 1 FROM health_officials WHERE discord_id = ?").get(String(discordId)))
+        || Boolean(require("../government/government").memberOf(discordId)?.can.health);
 }
 
 function setOfficial({ discordId, on, staffId }) {
@@ -204,7 +206,7 @@ function setOfficial({ discordId, on, staffId }) {
     } else {
         db.prepare("DELETE FROM health_officials WHERE discord_id = ?").run(String(discordId));
     }
-    return isOfficial(discordId);
+    return Boolean(on);
 }
 
 // Pour dessiner le papier : la licence liée à l'objet de l'inventaire (null si ce n'est pas une licence)
