@@ -3,7 +3,7 @@
 // -----------------------------------------
 // Le fond de carte, les noms des quartiers et les lieux du jeu (banques, boutiques…) sont des
 // fichiers d'AfterPhone (public/map/). Ici, seulement ce qui change :
-// - map_points : une icône. Elle est reliée à une entreprise (link « company:<id> » ou « bank »),
+// - map_points : une icône. Elle est reliée à une entreprise (link « company:<id> »),
 //   ou c'est un lieu libre du staff (link NULL) avec son propre nom et son propre statut.
 //   Entreprise : le nom et ouvert / fermé viennent toujours de l'entreprise (une icône au plus).
 // - map_photos : la photo du bâtiment, envoyée à la main.
@@ -14,7 +14,6 @@
 
 const { db, transaction } = require("../database/db");
 const company = require("../company/company");
-const jobs = require("../company/jobs");
 
 const { CompanyError } = company;
 const SIZE = 1024;
@@ -39,7 +38,7 @@ const STATES = ["", "open", "closed"];
 db.exec(`
     CREATE TABLE IF NOT EXISTS map_points (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
-        link         TEXT UNIQUE,                       -- company:<id> | bank | NULL (lieu libre)
+        link         TEXT UNIQUE,                       -- company:<id> | NULL (lieu libre)
         name         TEXT NOT NULL DEFAULT '',          -- lieu libre seulement
         category     TEXT NOT NULL,
         state        TEXT NOT NULL DEFAULT '',          -- lieu libre seulement : '' | open | closed
@@ -67,7 +66,8 @@ const text = (value, max) => String(value ?? "").replace(/\r/g, "").trim().slice
 
 // { name, open, sector, activity, companyId } ou null si l'entreprise n'existe plus
 function linked(link) {
-    if (link === jobs.BANK) return { name: "Banque Winchester", open: Boolean(jobs.bankState().open), sector: "bank", activity: "Comptes, cartes, crédits et services aux entreprises.", companyId: null };
+    // Icône de l'ancienne banque automatique : gardée telle quelle jusqu'à la création de l'entreprise (bankTeam.js)
+    if (link === "bank") return { name: "Banque Winchester", open: false, sector: "bank", activity: "Comptes, cartes, crédits et services aux entreprises.", companyId: null };
     const id = /^company:(\d+)$/.exec(String(link || ""))?.[1];
     const c = id ? company.getCompany(Number(id)) : null;
     return c ? { name: c.name, open: Boolean(c.is_open), sector: c.sector || "", activity: c.activity || "", companyId: c.id } : null;
@@ -118,7 +118,7 @@ function view(who) {
         // Le patron : son entreprise, et si elle est déjà sur la carte
         mine: mine ? { ...option(`company:${mine.id}`), pointId: points.find((p) => p.companyId === mine.id)?.id ?? null } : null,
         // Le staff : les entreprises qui n'ont pas encore d'icône
-        companies: who.staff ? [jobs.BANK, ...company.listCompanies().map((c) => `company:${c.id}`)].filter((l) => !placed.has(l)).map(option) : [],
+        companies: who.staff ? company.listCompanies().map((c) => `company:${c.id}`).filter((l) => !placed.has(l)).map(option) : [],
         limits: { name: NAME_MAX, description: DESCRIPTION_MAX }
     };
 }
@@ -168,6 +168,7 @@ function create(who, { link, name, category, state = "", description, x, y } = {
         const c = to ? linked(to) : null;
         if (to && !c) throw new CompanyError("Cette entreprise n'existe plus.");
         if (to && !who.staff && bossCompany(who.discordId)?.id !== (c.companyId ?? 0)) throw new CompanyError("Seul le patron peut placer son entreprise sur la carte.");
+        if (to === "bank") throw new CompanyError("Place l'entreprise de la banque : elle est dans la liste.");
         if (to && db.prepare("SELECT 1 FROM map_points WHERE link = ?").get(to)) throw new CompanyError(`${c.name} est déjà sur la carte : modifie son icône.`);
         const info = db.prepare(`
             INSERT INTO map_points (link, name, category, state, description, x, y, created_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)

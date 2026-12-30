@@ -16,6 +16,7 @@ const { db } = require("../database/db");
 const bank = require("./bank");
 const plans = require("./bankPlans");
 const loans = require("./bankLoans");
+const vault = require("./bankVault");
 const contracts = require("./imperialContracts");
 
 const { BankError, formatMoney, fullName } = bank;
@@ -179,6 +180,7 @@ function debit(target, amount, label, byName) {
     const balance = bank.balanceOf(target);
     if (balance < amount) throw new BankError(`Solde insuffisant (${formatMoney(balance)}) : à relancer en RP.`);
     bank.applyMovement(target, -amount, { type: "bank_fee", label, counterpartName: "Banque Winchester", byName });
+    vault.moveRaw(amount, `${label} · ${target.name}`, byName);
 }
 
 // Une ligne, dans sa propre transaction quand c'est possible
@@ -218,6 +220,7 @@ function runLine(line, amount, actor) {
         return transaction(() => {
             const p = bank.getPlayer(id);
             if (!p) throw new BankError("Client introuvable.");
+            vault.moveRaw(-amount, `Intérêts du livret · ${fullName(p)}`, byName);
             bank.applySavingsMovement(p, amount, { type: "savings_interest", label: "Intérêts de la semaine", counterpartName: "Banque Winchester", byName });
             return `${formatMoney(amount)} versés sur le livret`;
         });

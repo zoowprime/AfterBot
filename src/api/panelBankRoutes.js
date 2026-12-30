@@ -2,15 +2,19 @@
 // PANEL : CATÉGORIE BANQUE (Banque Winchester)
 // -----------------------------------------
 // Toutes les anciennes commandes de banquier deviennent des outils du panel.
-// Accès revérifié à CHAQUE appel (bankOffice.accessOf) :
-//   Resp. staff / Admin = Directeur d'office ; sinon banquier nommé par le staff.
+// Chaque adresse existe deux fois, l'accès est revérifié à CHAQUE appel :
+//   /api/panel/bank/…        onglet Métiers : poste RP à la banque (bankOffice.accessOf), en jeu seulement
+//   /api/panel/staff/bank/…  onglet Staff : grade Discord (bankOffice.staffAccessOf), aussi hors jeu
 //   GET  /api/panel/bank/overview                 tableau de bord
 //   GET  /api/panel/bank/clients?q=&filter=       une ligne par client
 //   GET  /api/panel/bank/clients/:id              fiche client (tous ses comptes)
 //   POST /api/panel/bank/clients/:id/<action>     open, close, savings, plan, freeze, move, pro, pro-code, imperial,
 //                                                 card, card-limits, card-status (toutes les cartes du client)
 //   GET  /api/panel/bank/plans                    formules ; POST /plans/:plan (/reset) = Directeur
-//   GET  /api/panel/bank/bankers                  banquiers ; POST (ajout, rang, retrait, code) = staff
+//   GET  /api/panel/bank/bankers                  banquiers ; POST ajout = staff ; rang, retrait, code = staff ou patron
+//   GET  /api/panel/bank/vault                    coffre : solde, semaine, derniers mouvements
+//   POST /api/panel/bank/vault/cash               { deposit, amount, note } liquide (en jeu ; sortie = Directeur)
+//   POST /api/panel/bank/my-code                  le banquier reçoit son propre code
 //   GET  /api/panel/bank/audit?target=&before=    journal de la banque
 //   GET  /api/panel/bank/loans?filter=            crédits (tableau) ; GET /loans/:id détail ; GET /blacklist
 //   POST /api/panel/bank/simulate                 simulateur ; POST /loans = nouveau contrat
@@ -34,6 +38,9 @@ const ritual = require("../economy/bankRitual");
 const business = require("../economy/bankBusiness");
 const officeBusiness = require("../economy/bankOfficeBusiness");
 const pilot = require("../economy/bankPilot");
+const team = require("../economy/bankTeam");
+const vault = require("../economy/bankVault");
+const { CompanyError } = require("../company/company");
 const inv = require("../inventory/inventory");
 const ui = require("../utils/embeds").themed("banque");
 const live = require("./live");
@@ -68,9 +75,17 @@ function auditOut(a) {
 }
 
 function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
+    team.sync(); // au démarrage : reprend ce qui restait de l'ancienne banque automatique
+
+    // Déclare l'adresse des deux côtés : Métiers et Staff
+    const route = Object.fromEntries(["get", "post"].map((method) => [method, (path, ...handlers) => {
+        app[method](`/api/panel${path}`, ...handlers);
+        app[method](`/api/panel/staff${path}`, (req, res, next) => { req.staffDoor = true; next(); }, ...handlers);
+    }]));
+
     // Rang minimum pour une route : view | operate | plans | bankers
     const need = (perm) => (req, res, next) => {
-        const access = office.accessOf(req.discordId, req.grade);
+        const access = req.staffDoor ? office.staffAccessOf(req.grade) : office.accessOf(req.discordId);
         if (!access) return res.status(403).json({ error: "Tu n'as pas accès à la banque.", code: "forbidden" });
         if (!access.can[perm]) return res.status(403).json({ error: "Ton rang à la banque ne permet pas cette action.", code: "forbidden" });
         req.bankAccess = access;
@@ -81,8 +96,8 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         try {
             await fn(req, res);
         } catch (error) {
-            if (error instanceof bank.BankError || error instanceof plans.PlanError) {
-                return res.status(400).json({ error: error.message });
+            if (error instanceof bank.BankError || error instanceof plans.PlanError || error instanceof CompanyError || error instanceof inv.InventoryError) {
+                return res.status(400).json({ error: error.message.replace(/\*\*/g, "") });
             }
             console.error("❌ Erreur banque panel :", error);
             res.status(500).json({ error: "Erreur du serveur, réessaie." });
@@ -115,7 +130,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
             const staff = await userOf(client, req.discordId);
             const embed = ui.logEmbed({
                 title, color, member, staff,
-                fields: [...fields, { name: "🏦 Rang", value: req.bankAccess?.label || "—", inline: true }, { name: "🖥️ Depuis", value: "Panel · Banque", inline: true }]
+                fields: [...fields, { name: "🏦 Rang", value: req.bankAccess?.label || "—", inline: true }, { name: "🖥️ Depuis", value: req.staffDoor ? "Panel · Staff" : "Panel · Banque", inline: true }]
             });
             const channel = await client.channels.fetch(channelId).catch(() => null);
             await channel?.send({ embeds: [embed] }).catch(() => {});
@@ -138,16 +153,16 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
 
     /* ---------- Lecture ---------- */
 
-    app.get("/api/panel/bank/overview", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/overview", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ access: req.bankAccess, overview: { ...office.overview(), pilot: { alerts: pilot.alerts().open, crisis: pilot.crisis() } } });
     }));
 
-    app.get("/api/panel/bank/clients", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/clients", panelAuth, need("view"), handle(async (req, res) => {
         const clients = office.listClients({ query: String(req.query.q || ""), filter: String(req.query.filter || "all") });
         res.json({ clients: clients.slice(0, 300), total: clients.length });
     }));
 
-    app.get("/api/panel/bank/clients/:id", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/clients/:id", panelAuth, need("view"), handle(async (req, res) => {
         const file = office.clientFile(targetOf(req));
         const m = await directory.member(file.id).catch(() => null);
         res.json({
@@ -173,23 +188,23 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         });
     }));
 
-    app.get("/api/panel/bank/plans", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/plans", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ plans: plans.getPlans(), order: plans.ALL });
     }));
 
-    app.get("/api/panel/bank/audit", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/audit", panelAuth, need("view"), handle(async (req, res) => {
         const target = String(req.query.target || "");
         if (target && !validId(target)) throw fail("Joueur introuvable.");
         const rows = office.listAudit({ targetId: target, before: req.query.before, limit: 60 });
         res.json({ entries: rows.map(auditOut), next: rows.length === 60 ? rows[rows.length - 1].id : null });
     }));
 
-    app.get("/api/panel/bank/bankers", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/bankers", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ bankers: office.listBankers(), roles: office.ROLES.map((r) => ({ id: r, label: office.ROLE_LABELS[r] })) });
     }));
 
     // Joueurs ayant un téléphone (pour choisir un nouveau banquier)
-    app.get("/api/panel/bank/players", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/players", panelAuth, need("view"), handle(async (req, res) => {
         const players = office.listClients({ query: String(req.query.q || "") }).slice(0, 40);
         res.json({
             players: players.map((c) => ({ id: c.id, rpName: c.name, displayName: c.phone, username: null, avatar: null }))
@@ -362,7 +377,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
     };
 
     // Déclarée avant la route générique /clients/:id/:action
-    app.post("/api/panel/bank/clients/:id/score", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/clients/:id/score", panelAuth, need("operate"), handle(async (req, res) => {
         const id = targetOf(req);
         const actor = await actorOf(req);
         if (!actor.access?.staff && id === actor.id) throw fail("Tu ne peux pas modifier ton propre score.");
@@ -374,7 +389,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
     }));
 
     // Une action inconnue ici laisse passer aux routes plus précises (/statement…)
-    app.post("/api/panel/bank/clients/:id/:action", (req, res, next) => next(ops[req.params.action] ? undefined : "route"), panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/clients/:id/:action", (req, res, next) => next(ops[req.params.action] ? undefined : "route"), panelAuth, need("operate"), handle(async (req, res) => {
         const op = ops[req.params.action];
         if (!op) return res.status(404).json({ error: "Action inconnue." });
         const out = await op(req, targetOf(req));
@@ -410,25 +425,25 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         ];
     }
 
-    app.get("/api/panel/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ loans: loans.listLoans(String(req.query.filter || "current")), summary: loans.summary(), rules: loans.RULES });
     }));
 
-    app.get("/api/panel/bank/loans/:loanId", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/loans/:loanId", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ loan: loans.detail(loanId(req)), rules: loans.RULES });
     }));
 
-    app.get("/api/panel/bank/blacklist", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/blacklist", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ entries: loans.listBlacklist() });
     }));
 
-    app.post("/api/panel/bank/simulate", panelAuth, need("view"), handle(async (req, res) => {
+    route.post("/bank/simulate", panelAuth, need("view"), handle(async (req, res) => {
         const b = req.body || {};
         const clientId = b.clientId && validId(b.clientId) ? String(b.clientId) : null;
         res.json({ simulation: officeLoans.simulate(await actorOf(req), { ...b, clientId }) });
     }));
 
-    app.post("/api/panel/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
+    route.post("/bank/loans", panelAuth, need("view"), handle(async (req, res) => {
         const b = req.body || {};
         if (!validId(b.clientId)) throw fail("Client introuvable.");
         const loan = officeLoans.create(await actorOf(req), {
@@ -518,7 +533,7 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         }
     };
 
-    app.post("/api/panel/bank/loans/:loanId/:action", panelAuth, need("view"), handle(async (req, res) => {
+    route.post("/bank/loans/:loanId/:action", panelAuth, need("view"), handle(async (req, res) => {
         const op = loanOps[req.params.action];
         if (!op) return res.status(404).json({ error: "Action inconnue." });
         const out = await op(req, loanId(req));
@@ -550,11 +565,11 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         return sendDm(client, id, { embeds: [statementEmbed(st)] });
     }
 
-    app.get("/api/panel/bank/ritual", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/ritual", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ ritual: ritual.preview() });
     }));
 
-    app.post("/api/panel/bank/ritual", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/ritual", panelAuth, need("operate"), handle(async (req, res) => {
         const actor = await actorOf(req);
         const out = ritual.execute(actor, req.body?.choices || []);
         const t = out.totals;
@@ -582,11 +597,11 @@ function registerPanelBankRoutes(app, { panelAuth, client, directory }) {
         res.json({ ok: true, ...out, sent, message: `Rituel validé. ${out.results.filter((r) => r.ok && !r.skipped).length} mouvement(s), ${t.failed} refus${req.body?.statements ? `, ${sent} relevé(s) envoyé(s) en MP` : ""}.` });
     }));
 
-    app.get("/api/panel/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ statement: ritual.statementOf(targetOf(req)) });
     }));
 
-    app.post("/api/panel/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
+    route.post("/bank/clients/:id/statement", panelAuth, need("view"), handle(async (req, res) => {
         const sent = await sendStatement(targetOf(req));
         res.json({ ok: true, message: sent ? "Relevé envoyé en MP." : "MP fermés ou aucun compte ouvert : relevé non envoyé." });
     }));
@@ -622,11 +637,11 @@ Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · 
         return key;
     };
 
-    app.get("/api/panel/bank/business", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/business", panelAuth, need("view"), handle(async (req, res) => {
         res.json({ services: business.overview() });
     }));
 
-    app.get("/api/panel/bank/business/:key", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/business/:key", panelAuth, need("view"), handle(async (req, res) => {
         const key = bizKey(req);
         const b = business.businessOf(key);
         res.json({
@@ -639,7 +654,7 @@ Abonnements ${money(p.totals.fee)} · intérêts ${money(p.totals.interest)} · 
         });
     }));
 
-    app.post("/api/panel/bank/business/:key/:service", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/business/:key/:service", panelAuth, need("operate"), handle(async (req, res) => {
         const key = bizKey(req);
         const actor = await actorOf(req);
         const body = { ...(req.body || {}), key };
@@ -681,7 +696,7 @@ Tu peux la payer en un clic dans l'app Buckme.`
         res.json({ ok: true, ...out });
     }));
 
-    app.post("/api/panel/bank/escrow", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/escrow", panelAuth, need("operate"), handle(async (req, res) => {
         const b = req.body || {};
         if (!validId(b.buyerId)) throw fail("Acheteur introuvable.");
         const out = officeBusiness.escrow(await actorOf(req), { ...b, op: "create" });
@@ -699,7 +714,7 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         res.json({ ok: true, ...out });
     }));
 
-    app.post("/api/panel/bank/escrow/:escrowId/:op", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/escrow/:escrowId/:op", panelAuth, need("operate"), handle(async (req, res) => {
         const id = Number(req.params.escrowId);
         if (!Number.isInteger(id) || id <= 0) throw fail("Séquestre introuvable.");
         const out = officeBusiness.escrow(await actorOf(req), { ...(req.body || {}), op: req.params.op, id });
@@ -711,7 +726,7 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
 
     /* ---------- Pilotage : diagnostic, alertes, mode crise, Score Buck ---------- */
 
-    app.get("/api/panel/bank/pilot", panelAuth, need("view"), handle(async (req, res) => {
+    route.get("/bank/pilot", panelAuth, need("view"), handle(async (req, res) => {
         res.json({
             diagnostic: pilot.diagnostic(),
             alerts: pilot.alerts({ includeDismissed: req.query.all === "1" }),
@@ -720,7 +735,7 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         });
     }));
 
-    app.post("/api/panel/bank/pilot/crisis", panelAuth, need("plans"), handle(async (req, res) => {
+    route.post("/bank/pilot/crisis", panelAuth, need("plans"), handle(async (req, res) => {
         const actor = await actorOf(req);
         const on = Boolean(req.body?.on);
         const value = pilot.setCrisis(on, { note: req.body?.note, byName: actor.name });
@@ -729,14 +744,14 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         res.json({ ok: true, crisis: value, message: on ? "Mode crise activé : nouveaux crédits et tirages réservés aux Directeurs." : "Mode crise levé." });
     }));
 
-    app.post("/api/panel/bank/pilot/thresholds", panelAuth, need("plans"), handle(async (req, res) => {
+    route.post("/bank/pilot/thresholds", panelAuth, need("plans"), handle(async (req, res) => {
         const actor = await actorOf(req);
         const t = pilot.setThresholds(req.body?.thresholds || {}, actor.name);
         office.audit(actor, { action: "pilot_thresholds", newValue: `Gros mouvement ${money(t.bigMovement)} · transit ${money(t.passThrough)} · ${t.fanInCount} expéditeurs · ATM ${t.atmCount}× / ${money(t.atmTotal)}` });
         res.json({ ok: true, thresholds: t, message: "Seuils des alertes enregistrés." });
     }));
 
-    app.post("/api/panel/bank/pilot/alerts/dismiss", panelAuth, need("operate"), handle(async (req, res) => {
+    route.post("/bank/pilot/alerts/dismiss", panelAuth, need("operate"), handle(async (req, res) => {
         const actor = await actorOf(req);
         const key = String(req.body?.key || "").slice(0, 80);
         if (!/^[a-z]+:[0-9A-Za-z:]+$/.test(key)) throw fail("Alerte introuvable.");
@@ -748,27 +763,29 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
 
     /* ---------- Formules (Directeur) ---------- */
 
-    app.post("/api/panel/bank/plans/:plan", panelAuth, need("plans"), handle(async (req, res) => {
+    route.post("/bank/plans/:plan", panelAuth, need("plans"), handle(async (req, res) => {
         const plan = office.updatePlan(await actorOf(req), { plan: String(req.params.plan), changes: req.body?.changes || {} });
         await bankLog(req, { title: "⚙️ Formule modifiée", fields: [{ name: "💳 Formule", value: plan.label, inline: true }] });
         res.json({ ok: true, message: `${plan.label} enregistrée.`, plan });
     }));
 
-    app.post("/api/panel/bank/plans/:plan/reset", panelAuth, need("plans"), handle(async (req, res) => {
+    route.post("/bank/plans/:plan/reset", panelAuth, need("plans"), handle(async (req, res) => {
         const plan = office.resetPlan(await actorOf(req), { plan: String(req.params.plan) });
         await bankLog(req, { title: "↩️ Formule remise par défaut", fields: [{ name: "💳 Formule", value: plan.label, inline: true }] });
         res.json({ ok: true, message: `${plan.label} remise aux chiffres de départ.`, plan });
     }));
 
-    /* ---------- Banquiers (staff seulement) ---------- */
+    /* ---------- Banquiers (staff, et le patron pour son équipe) ---------- */
 
     async function sendBankerCode(id, code, title) {
         return sendCode(id, { title, app: "Buck Me Imperial (Espace banquier)", code });
     }
 
-    app.post("/api/panel/bank/bankers", panelAuth, need("bankers"), handle(async (req, res) => {
+    route.post("/bank/bankers", panelAuth, need("bankers"), handle(async (req, res) => {
         const id = String(req.body?.id || "");
         if (!validId(id)) throw fail("Joueur introuvable.");
+        // Le patron recrute comme les autres : par les candidatures
+        if (!req.bankAccess.staff) throw fail("Les joueurs postulent depuis l'onglet Métiers : réponds dans « Candidatures ».");
         const role = String(req.body?.role || "conseiller");
         const { player, code } = office.addBanker(await actorOf(req), { discordId: id, role, note: req.body?.note });
         const sent = await sendBankerCode(id, code, "🏦 Tu rejoins la Banque Winchester");
@@ -776,7 +793,7 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         res.json({ ok: true, message: sent ? `${bank.fullName(player)} a accès à la banque. Son code banquier lui a été envoyé en MP.` : `${bank.fullName(player)} a accès à la banque. MP fermés : donne-lui ce code banquier en privé.`, code: sent ? null : code });
     }));
 
-    app.post("/api/panel/bank/bankers/:id/role", panelAuth, need("bankers"), handle(async (req, res) => {
+    route.post("/bank/bankers/:id/role", panelAuth, need("bankers"), handle(async (req, res) => {
         const id = targetOf(req);
         const role = String(req.body?.role || "");
         const p = office.setBankerRole(await actorOf(req), { discordId: id, role });
@@ -784,7 +801,7 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         res.json({ ok: true, message: `${bank.fullName(p)} est maintenant ${office.ROLE_LABELS[role]}.` });
     }));
 
-    app.post("/api/panel/bank/bankers/:id/remove", panelAuth, need("bankers"), handle(async (req, res) => {
+    route.post("/bank/bankers/:id/remove", panelAuth, need("bankers"), handle(async (req, res) => {
         const id = targetOf(req);
         const { player } = office.removeBanker(await actorOf(req), { discordId: id, note: req.body?.note });
         await bankLog(req, { title: "🚪 Banquier retiré", targetId: id, color: 0xE74C3C, fields: [{ name: "🪪 Banquier", value: bank.fullName(player), inline: true }] });
@@ -792,12 +809,42 @@ Les fonds seront libérés au vendeur après la livraison (commission ${e.feePct
         res.json({ ok: true, message: `${bank.fullName(player)} n'a plus accès à la banque.` });
     }));
 
-    app.post("/api/panel/bank/bankers/:id/code", panelAuth, need("bankers"), handle(async (req, res) => {
+    route.post("/bank/bankers/:id/code", panelAuth, need("bankers"), handle(async (req, res) => {
         const id = targetOf(req);
         const { player, code } = office.newBankerCode(await actorOf(req), { discordId: id });
         const sent = await sendBankerCode(id, code, "🔑 Nouveau code banquier");
         await bankLog(req, { title: "🔑 Nouveau code banquier", targetId: id, fields: [{ name: "🪪 Banquier", value: bank.fullName(player), inline: true }] });
         res.json({ ok: true, message: sent ? "Nouveau code envoyé en MP." : "MP fermés : donne-lui ce code en privé.", code: sent ? null : code });
+    }));
+
+    /* ---------- Coffre ---------- */
+
+    route.get("/bank/vault", panelAuth, need("view"), handle(async (req, res) => {
+        res.json({ vault: vault.view(), cash: req.staffDoor ? null : inv.countOf(req.discordId, "argent") });
+    }));
+
+    route.post("/bank/vault/cash", panelAuth, need("operate"), handle(async (req, res) => {
+        if (req.staffDoor) throw fail("Le liquide du coffre se manipule en jeu, par un banquier.");
+        const deposit = Boolean(req.body?.deposit);
+        if (!deposit && !req.bankAccess.can.plans) throw fail("Seul un Directeur sort du liquide du coffre.");
+        const actor = await actorOf(req);
+        const dollars = Number(req.body?.amount);
+        vault.cash({ discordId: req.discordId, dollars, deposit, note: req.body?.note, byName: actor.name });
+        office.audit(actor, { action: deposit ? "vault_in" : "vault_out", amount: (deposit ? 1 : -1) * dollars * 100, note: req.body?.note });
+        await bankLog(req, {
+            title: deposit ? "🏦 Liquide déposé au coffre" : "🏦 Liquide sorti du coffre", targetId: req.discordId,
+            fields: [{ name: "💵 Montant", value: money(dollars * 100), inline: true }, { name: "📊 Coffre", value: money(vault.balance()), inline: true }, { name: "📝 Motif", value: String(req.body?.note || "—").slice(0, 200) }]
+        });
+        res.json({ ok: true, message: `${money(dollars * 100)} ${deposit ? "déposés au" : "sortis du"} coffre.`, vault: vault.view(), cash: inv.countOf(req.discordId, "argent") });
+    }));
+
+    // Embauché par le patron ou le staff : le banquier se crée son code tout seul
+    route.post("/bank/my-code", panelAuth, need("view"), handle(async (req, res) => {
+        if (req.staffDoor) throw fail("Ce code est réservé aux banquiers.");
+        team.sync(); // il a peut-être eu son téléphone après son embauche
+        const { code } = office.newBankerCode(await actorOf(req), { discordId: req.discordId });
+        const sent = await sendBankerCode(req.discordId, code, "🔑 Ton code banquier");
+        res.json({ ok: true, message: sent ? "Ton code est parti en MP. L'ancien ne marche plus." : "Tes MP sont fermés : note ce code.", code: sent ? null : code });
     }));
 }
 

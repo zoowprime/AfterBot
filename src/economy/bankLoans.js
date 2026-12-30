@@ -27,6 +27,7 @@
 const { db, transaction } = require("../database/db");
 const bank = require("./bank");
 const plans = require("./bankPlans");
+const vault = require("./bankVault");
 const imperial = require("./imperial");
 const imperialCompanies = require("./imperialCompanies");
 
@@ -450,6 +451,7 @@ function startLoan(loanId, { byName, every }) {
         counterpartName: "Banque Winchester",
         byName
     });
+    vault.moveRaw(-loan.principal, `Crédit n°${loan.id} versé · ${playerName(loan.client_id)}`, byName);
     db.prepare("UPDATE bank_loans SET status = 'active', started_at = ?, started_by = ?, signed = 1 WHERE id = ?").run(now, text(byName, 80), loan.id);
     writeOp(loan.id, "start", loan.principal, byName, loan.payee_account ? `Versé au vendeur ${loan.payee_name}` : "Versé sur le compte du client");
     return q.loan.get(loan.id);
@@ -479,6 +481,7 @@ function repay(loanId, { amountCents, byName, note = "" }) {
         }
         // Le remboursement passe même si le compte est gelé : la dette est prioritaire
         bank.applyMovement(target, -amount, { type: "loan_repay", label: `Remboursement · ${loan.title}`.slice(0, 80), counterpartName: "Banque Winchester", byName });
+        vault.moveRaw(amount, `Crédit n°${loan.id} remboursé · ${playerName(loan.client_id)}`, byName);
         // D'abord les pénalités appliquées, puis les échéances dans l'ordre
         let left = Math.max(0, amount - st.penaltiesDue);
         for (const i of q.inst.all(loan.id)) {

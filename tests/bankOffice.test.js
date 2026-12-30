@@ -55,21 +55,22 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-test("accès : staff = Directeur, modo et joueur = rien", () => {
-    assert.equal(office.accessOf("RESP", "respStaff").role, "directeur");
-    assert.equal(office.accessOf("RESP", "respStaff").can.bankers, true);
-    assert.equal(office.accessOf("MOD", "moderateur"), null);
-    assert.equal(office.accessOf("C1", null), null);
+test("accès staff : Resp. staff = tout, modérateur = consultation, jamais comme métier RP", () => {
+    assert.equal(office.staffAccessOf("respStaff").role, "directeur");
+    assert.equal(office.staffAccessOf("respStaff").can.bankers, true);
+    assert.deepEqual(office.staffAccessOf("moderateur").can, { view: true, operate: false, plans: false, bankers: false });
+    assert.equal(office.staffAccessOf(null), null);
+    for (const id of ["RESP", "MOD", "C1"]) assert.equal(office.accessOf(id), null);
 });
 
 test("banquier ajouté par le staff, rang modifiable, droits selon le rang", () => {
     const { code } = office.addBanker(staff, { discordId: "BK", role: "conseiller" });
     assert.match(code, /^\d{6}$/);
-    let access = office.accessOf("BK", null);
+    let access = office.accessOf("BK");
     assert.equal(access.role, "conseiller");
     assert.deepEqual([access.can.view, access.can.operate, access.can.plans, access.can.bankers], [true, false, false, false]);
     office.setBankerRole(staff, { discordId: "BK", role: "senior" });
-    access = office.accessOf("BK", null);
+    access = office.accessOf("BK");
     assert.deepEqual([access.can.operate, access.can.plans], [true, false]);
 });
 
@@ -114,17 +115,26 @@ test("clôture refusée tant qu'il reste de l'argent", () => {
 });
 
 test("un banquier n'agit pas sur son propre dossier", () => {
-    const bk = { id: "BK", name: "Ben", access: office.accessOf("BK", null) };
+    const bk = { id: "BK", name: "Ben", access: office.accessOf("BK") };
     assert.throws(() => office.openAccount(bk, { discordId: "BK" }), /propre dossier/);
 });
 
 test("API : routes protégées par le rang", async () => {
     const mod = login("MOD");
+    // Modérateur : consulte depuis l'onglet Staff, rien depuis Métiers, aucune opération
+    assert.equal((await get(mod, "/api/panel/staff/bank/overview")).status, 200);
     assert.equal((await get(mod, "/api/panel/bank/overview")).status, 403);
+    assert.equal((await post(mod, "/api/panel/staff/bank/clients/C1/move", { credit: true, amount: 100, note: "Test" })).status, 403);
     const me = (await get(mod, "/api/panel/me")).body;
     assert.equal(me.bank, null);
+    assert.equal(me.staff.bank.can.operate, false);
 
+    // La porte Staff ne s'ouvre pas à un joueur ; hors jeu, le staff y entre quand même
+    assert.equal((await get(login("C1"), "/api/panel/staff/bank/overview")).status, 403);
+    require("../src/session/presence").checkOut?.("MOD");
+    assert.equal((await get(mod, "/api/panel/staff/bank/clients")).status, 200);
     const bk = login("BK");
+    assert.equal((await get(bk, "/api/panel/staff/bank/clients")).status, 403);
     assert.equal((await get(bk, "/api/panel/me")).body.bank.role, "senior");
     assert.equal((await get(bk, "/api/panel/bank/clients")).status, 200);
     // Senior : pas de modification des formules, pas de gestion des banquiers
@@ -132,16 +142,16 @@ test("API : routes protégées par le rang", async () => {
     assert.equal((await post(bk, "/api/panel/bank/bankers", { id: "C2" })).status, 403);
 
     const resp = login("RESP");
-    const file = (await get(resp, "/api/panel/bank/clients/C1")).body.client;
+    const file = (await get(resp, "/api/panel/staff/bank/clients/C1")).body.client;
     assert.equal(file.plan, "premium");
     assert.ok(file.audit.length > 0);
-    const r = await post(resp, "/api/panel/bank/clients/C2/imperial", { action: "activate" });
+    const r = await post(resp, "/api/panel/staff/bank/clients/C2/imperial", { action: "activate" });
     assert.equal(r.status, 200);
     assert.match(r.body.code, /^\d{6}$/); // pas de vrai Discord : MP impossible, code montré
-    assert.equal((await get(resp, "/api/panel/bank/clients/C2")).body.client.plan, "imperial");
-    const ov = (await get(resp, "/api/panel/bank/overview")).body.overview;
+    assert.equal((await get(resp, "/api/panel/staff/bank/clients/C2")).body.client.plan, "imperial");
+    const ov = (await get(resp, "/api/panel/staff/bank/overview")).body.overview;
     assert.equal(ov.byPlan.imperial, 1);
-    const audit = (await get(resp, "/api/panel/bank/audit")).body.entries;
+    const audit = (await get(resp, "/api/panel/staff/bank/audit")).body.entries;
     assert.ok(audit.some((a) => a.action === "imperial_activate"));
 });
 
@@ -187,7 +197,7 @@ test("cartes : ORIGIN puis ÉCLIPSE selon la formule, plafonds, gel, /carte", ()
 test("crédits : simulation, brouillon du conseiller, versement, retards, saisie, liste noire", async () => {
     const loans = require("../src/economy/bankLoans");
     const officeLoans = require("../src/economy/bankOfficeLoans");
-    staff.access = office.accessOf("RESP", "respStaff"); // Directeur complet (droits par rang)
+    staff.access = office.staffAccessOf("respStaff"); // Directeur complet (droits par rang)
     // Simulation : 10 000 $ à 5 %/sem sur 1 sem + 2 % de frais = 10 700 $
     const sim = loans.simulate({ principal: 10000, rate: 5, fee: 2, weeks: 1, count: 1, every: 7 });
     assert.equal(sim.total, 10_700_00);
@@ -259,12 +269,12 @@ test("crédits : simulation, brouillon du conseiller, versement, retards, saisie
 
     // API : un conseiller ne peut que préparer
     const resp = login("RESP");
-    const list = (await get(resp, "/api/panel/bank/loans?filter=all")).body;
+    const list = (await get(resp, "/api/panel/staff/bank/loans?filter=all")).body;
     assert.ok(list.loans.length >= 2);
-    const file = (await get(resp, "/api/panel/bank/clients/C3")).body.client;
+    const file = (await get(resp, "/api/panel/staff/bank/clients/C3")).body.client;
     assert.ok(file.loans.length >= 2);
     assert.ok(file.loanAccounts.some((a) => a.key === "player"));
-    const simRes = await post(resp, "/api/panel/bank/simulate", { clientId: "C3", principal: 10000, rate: 5, fee: 2, weeks: 1 });
+    const simRes = await post(resp, "/api/panel/staff/bank/simulate", { clientId: "C3", principal: 10000, rate: 5, fee: 2, weeks: 1 });
     assert.equal(simRes.body.simulation.total, 10_700_00);
 });
 
@@ -305,7 +315,7 @@ test("entreprises : paie groupée, factures, affacturage, séquestre, ligne de t
     const biz = require("../src/economy/bankBusiness");
     const ob = require("../src/economy/bankOfficeBusiness");
     const ritual = require("../src/economy/bankRitual");
-    staff.access = office.accessOf("RESP", "respStaff");
+    staff.access = office.staffAccessOf("respStaff");
     // C1 a un compte Pro
     office.createPro(staff, { discordId: "C1", name: "Garage Ana" });
     const key = `company:${bank.getCompanyFor("C1").company.id}`;
@@ -348,16 +358,16 @@ test("entreprises : paie groupée, factures, affacturage, séquestre, ligne de t
     assert.equal(bank.getCompanyFor("C1").company.balance, before - 120_00);
     // API
     const resp = login("RESP");
-    const r = await get(resp, `/api/panel/bank/business/${key}`);
+    const r = await get(resp, `/api/panel/staff/bank/business/${key}`);
     assert.equal(r.status, 200);
     assert.equal(r.body.payroll.employees.length, 2);
-    assert.ok((await get(resp, "/api/panel/bank/business")).body.services.lines.length >= 1);
+    assert.ok((await get(resp, "/api/panel/staff/bank/business")).body.services.lines.length >= 1);
 });
 
 test("pilotage : Score Buck, correction, capacité, mode crise, alertes", async () => {
     const pilot = require("../src/economy/bankPilot");
     const officeLoans = require("../src/economy/bankOfficeLoans");
-    staff.access = office.accessOf("RESP", "respStaff");
+    staff.access = office.staffAccessOf("respStaff");
     // Score calculé entre 0 et 1000, puis corrigé avec un motif
     const s = pilot.scoreOf("C2");
     assert.ok(s.value >= 0 && s.value <= 1000);
@@ -380,7 +390,7 @@ test("pilotage : Score Buck, correction, capacité, mode crise, alertes", async 
     assert.ok(a);
     pilot.dismissAlert(a.key, { note: "Héritage vérifié", byName: "Resp" });
     assert.ok(!pilot.alerts().list.some((x) => x.key === a.key));
-    const r = await get(login("RESP"), "/api/panel/bank/pilot");
+    const r = await get(login("RESP"), "/api/panel/staff/bank/pilot");
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body.scores));
 });
@@ -391,9 +401,9 @@ test("routes précises de la fiche client : relevé et score ne tombent pas dans
         const res = await fetch(base + url, { method: "POST", headers: { cookie: resp, "content-type": "application/json" }, body: JSON.stringify(body) });
         return { status: res.status, body: await res.json() };
     };
-    const st = await post("/api/panel/bank/clients/C2/statement", {});
+    const st = await post("/api/panel/staff/bank/clients/C2/statement", {});
     assert.equal(st.status, 200);
-    const sc = await post("/api/panel/bank/clients/C2/score", { value: 700, note: "Test de route" });
+    const sc = await post("/api/panel/staff/bank/clients/C2/score", { value: 700, note: "Test de route" });
     assert.equal(sc.status, 200);
     assert.equal(sc.body.score.value, 700);
 });
@@ -401,7 +411,7 @@ test("routes précises de la fiche client : relevé et score ne tombent pas dans
 test("téléphone : Buckme montre comptes, cartes, crédits, factures ; paiement d'une facture et d'une échéance", async () => {
     const loans = require("../src/economy/bankLoans");
     const biz = require("../src/economy/bankBusiness");
-    staff.access = office.accessOf("RESP", "respStaff");
+    staff.access = office.staffAccessOf("respStaff");
     bank.createPlayer({ discordId: "C9", firstName: "Zoe", lastName: "Test" });
     office.openAccount(staff, { discordId: "C9", plan: "buckme" });
     office.moveMoney(staff, { discordId: "C9", credit: true, amountCents: 50_000_00, note: "Paie" });

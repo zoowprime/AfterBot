@@ -1,12 +1,14 @@
 // =========================================
 // CATÉGORIE BANQUE DU PANEL — le bureau de la Banque Winchester
 // -----------------------------------------
-// Qui entre :
-//   - Resp. staff et Admin : Directeur d'office (grade lu sur Discord) ;
-//   - les joueurs ajoutés par le staff comme banquiers (table imperial_bankers),
-//     avec un rang : Conseiller < Banquier senior < Directeur.
-// Ce que chaque rang peut faire : voir ROLE_PERMS. Ajouter / retirer un
-// banquier reste réservé au staff (choix de Lenzo).
+// Deux portes, jamais mélangées (choix de Lenzo) :
+//   - Métiers (accessOf) : l'équipe de l'entreprise « banque », selon son poste RP.
+//     Patron = Directeur, et gère son équipe ; employés = Conseiller < Banquier senior < Directeur.
+//     L'équipe et la table imperial_bankers avancent ensemble : voir bankTeam.js.
+//   - Staff (staffAccessOf) : selon le grade Discord, dès Modérateur, sans métier RP.
+//     Modérateur = consultation (l'argent reste aux Resp. staff, comme PERMISSIONS.bank) ;
+//     Resp. staff et Admin = tous les droits.
+// Ce que chaque rang peut faire : voir ROLE_PERMS.
 // Un banquier n'agit jamais sur son propre dossier (le staff, lui, peut tester sur lui).
 // Chaque action est écrite dans bank_audit (qui, quand, quoi, combien, motif).
 // Les règles d'argent restent dans bank.js / imperial*.js : ici on les appelle.
@@ -19,6 +21,9 @@ const imperial = require("./imperial");
 const imperialBankers = require("./imperialBankers");
 const imperialCompanies = require("./imperialCompanies");
 const loans = require("./bankLoans");
+const team = require("./bankTeam");
+const vault = require("./bankVault");
+const company = require("../company/company");
 
 const { BankError, formatMoney, fullName } = bank;
 
@@ -72,25 +77,34 @@ const q = {
 
 /* ---------- Accès ---------- */
 
-// Accès du joueur à la catégorie Banque. grade = grade staff lu sur Discord.
-// Renvoie null (pas d'accès) ou { role, label, staff, can: { view, operate, plans, bankers } }
-function accessOf(discordId, grade) {
-    const isStaff = grade === "respStaff" || grade === "admin";
-    let role = null;
-    if (isStaff) role = "directeur";
-    else {
-        const banker = imperialBankers.getBanker(discordId);
-        if (banker?.active) role = ROLES.includes(banker.bank_role) ? banker.bank_role : "senior";
+const canOf = (role, bankers) => ({
+    ...Object.fromEntries(Object.entries(ROLE_PERMS).map(([perm, min]) => [perm, rank(role) >= rank(min)])),
+    bankers
+});
+
+const bankName = () => team.bankCompany()?.name || "Banque Winchester";
+
+// Poste RP du joueur à la banque : null ou { role, label, staff: false, can: { view, operate, plans, bankers } }
+function accessOf(discordId) {
+    if (team.memberOf(discordId)?.role === "boss") {
+        return { role: "directeur", label: ROLE_LABELS.directeur, staff: false, bankName: bankName(), can: canOf("directeur", true) };
     }
-    if (!role) return null;
-    const can = Object.fromEntries(Object.entries(ROLE_PERMS).map(([perm, min]) => [perm, rank(role) >= rank(min)]));
-    can.bankers = isStaff;
-    return {
-        role,
-        label: isStaff ? "Direction (staff)" : ROLE_LABELS[role],
-        staff: isStaff,
-        can
-    };
+    const banker = imperialBankers.getBanker(discordId);
+    // Dans l'équipe mais sans téléphone : pas encore de ligne banquier
+    if (!banker?.active && !team.memberOf(discordId)) return null;
+    const role = !banker?.active ? "conseiller" : ROLES.includes(banker.bank_role) ? banker.bank_role : "senior";
+    return { role, label: ROLE_LABELS[role], staff: false, bankName: bankName(), can: canOf(role, false) };
+}
+
+// Accès depuis l'onglet Staff. staff: true = peut agir sur son propre dossier (tests)
+function staffAccessOf(grade) {
+    if (grade === "respStaff" || grade === "admin") {
+        return { role: "directeur", label: "Direction (staff)", staff: true, bankName: bankName(), can: canOf("directeur", true) };
+    }
+    if (grade === "moderateur") {
+        return { role: "conseiller", label: "Consultation (modérateur)", staff: false, bankName: bankName(), can: canOf("conseiller", false) };
+    }
+    return null;
 }
 
 // actor = { id, name, access } : refuse un banquier sur son propre dossier
@@ -349,7 +363,7 @@ function moveMoney(actor, { discordId, account = "current", credit, amountCents,
         accountNumber = p.account_number;
     }
     const target = bank.staffMove({
-        accountNumber, amountCents, reason, staffId: actor.id, staffName: actor.name, credit
+        accountNumber, amountCents, reason, staffId: actor.id, staffName: actor.name, credit, fromVault: !actor.access?.staff
     });
     audit(actor, {
         action: credit ? "credit" : "debit", target: p.discord_id, targetName: target.name,
@@ -400,12 +414,14 @@ function imperialAction(actor, { discordId, action, note }) {
 /* ---------- Banquiers (staff seulement) ---------- */
 
 function listBankers() {
+    const bossId = team.bankCompany()?.boss_id;
     return q.bankers.all().map((b) => ({
         id: b.discord_id,
         name: fullName(b),
         phone: b.phone_number,
-        role: ROLES.includes(b.bank_role) ? b.bank_role : "senior",
-        roleLabel: ROLE_LABELS[b.bank_role] || ROLE_LABELS.senior,
+        boss: b.discord_id === bossId,
+        role: b.discord_id === bossId ? "directeur" : ROLES.includes(b.bank_role) ? b.bank_role : "senior",
+        roleLabel: b.discord_id === bossId ? "Patron · Directeur" : ROLE_LABELS[b.bank_role] || ROLE_LABELS.senior,
         addedAt: b.added_at,
         addedBy: b.added_by_name
     }));
@@ -418,17 +434,34 @@ function checkRole(role) {
 // Renvoie le code de l'espace banquier du téléphone (en clair, une fois)
 function addBanker(actor, { discordId, role = "conseiller", note }) {
     checkRole(role);
-    // (addBanker a sa propre transaction : pas de transaction autour)
-    const result = imperialBankers.addBanker({ discordId, staff: { id: actor.id, name: actor.name }, note });
+    // (chaque appel a sa propre transaction : pas de transaction autour)
+    const c = team.bankCompany();
+    let result;
+    if (c && !imperialBankers.isBanker(discordId)) {
+        // Embauché dans l'entreprise : elle lui donne l'accès, il reste à lui créer son code
+        requirePlayer(discordId);
+        company.staffHire({ companyId: c.id, employeeId: discordId, staffId: actor.id });
+        result = imperialBankers.newBankerCode({ discordId, staff: { id: actor.id, name: actor.name }, note });
+    } else {
+        result = imperialBankers.addBanker({ discordId, staff: { id: actor.id, name: actor.name }, note });
+    }
     q.setRole.run(role, Date.now(), String(discordId));
     audit(actor, { action: "banker_add", target: discordId, targetName: fullName(result.player), newValue: role, note: cleanNote(note) });
     return result;
+}
+
+function checkNotBoss(discordId) {
+    if (team.memberOf(discordId)?.role === "boss") {
+        throw new BankError("C'est le patron de la banque : il est Directeur d'office. Pour le remplacer, le staff change le patron de l'entreprise.");
+    }
 }
 
 function setBankerRole(actor, { discordId, role }) {
     checkRole(role);
     const banker = imperialBankers.getBanker(discordId);
     if (!banker?.active) throw new BankError("Ce joueur n'est pas banquier.");
+    checkNotBoss(discordId);
+    checkNotSelf(actor, discordId);
     if (banker.bank_role === role) throw new BankError(`Il est déjà ${ROLE_LABELS[role]}.`);
     q.setRole.run(role, Date.now(), String(discordId));
     const p = requirePlayer(discordId);
@@ -437,7 +470,16 @@ function setBankerRole(actor, { discordId, role }) {
 }
 
 function removeBanker(actor, { discordId, note }) {
-    const result = imperialBankers.removeBanker({ discordId, staff: { id: actor.id, name: actor.name }, note });
+    checkNotBoss(discordId);
+    const m = team.memberOf(discordId);
+    let result;
+    if (m) {
+        const player = requirePlayer(discordId);
+        company.staffFire({ companyId: m.company.id, employeeId: discordId, staffId: actor.id, reason: cleanNote(note) });
+        result = { player };
+    } else {
+        result = imperialBankers.removeBanker({ discordId, staff: { id: actor.id, name: actor.name }, note });
+    }
     audit(actor, { action: "banker_remove", target: discordId, targetName: fullName(result.player), note: cleanNote(note) });
     return result;
 }
@@ -507,6 +549,7 @@ function overview() {
             corporate: sums.corporate,
             total: sums.current + sums.savings + sums.pro + sums.imperial + sums.corporate
         },
+        vault: vault.balance(),
         bankers: listBankers().length,
         loans: loans.summary()
     };
@@ -531,6 +574,7 @@ module.exports = {
     newProCode,
     imperialAction,
     listBankers,
+    staffAccessOf,
     addBanker,
     setBankerRole,
     removeBanker,

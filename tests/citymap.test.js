@@ -97,7 +97,7 @@ test("photo du bâtiment : le contenu est vérifié, seuls le patron et le staff
 test("le staff gère tout : lieux libres, entreprises, lieux du jeu", async () => {
     const start = await ok(call("MODO"));
     assert.strictEqual(start.staff, true);
-    assert.deepStrictEqual(start.companies.map((c) => c.name), ["Banque Winchester", "Auto Vice"]);
+    assert.deepStrictEqual(start.companies.map((c) => c.name), ["Auto Vice"]);
     await refused(call("MODO", "/points", { name: "X", category: "police", x: 1, y: 1 }), /nom/);
     await refused(call("MODO", "/points", { name: "Mairie", category: "licorne", x: 1, y: 1 }), /icône/);
     const { id, map } = await ok(call("MODO", "/points", { name: "Mairie", category: "government", state: "open", x: 472, y: 568 }));
@@ -110,8 +110,7 @@ test("le staff gère tout : lieux libres, entreprises, lieux du jeu", async () =
     const burger = map.points[0].id;
     await ok(call("MODO", `/points/${burger}`, { category: "hospital" }));
     await ok(call("BOSS", `/points/${burger}`, { category: "hospital", description: "Clinique" }));
-    await ok(call("MODO", "/points", { link: "bank", x: 490, y: 515 }));
-    assert.ok(!(await ok(call("MODO"))).companies.some((c) => c.link === "bank"));
+    await refused(call("MODO", "/points", { link: "bank", x: 490, y: 515 }), /existe plus|entreprise/);
 
     await refused(call("BOSS", "/hidden", { id: "bank-001", on: true }), /staff/);
     assert.deepStrictEqual((await ok(call("MODO", "/hidden", { id: "bank-001", on: true, name: "Fleeca" }))).map.hidden, ["bank-001"]);
