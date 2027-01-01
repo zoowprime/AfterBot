@@ -157,3 +157,36 @@ test("personnage supprimé par le staff : l'image disparaît", () => {
     inv.resetCharacter({ discordId: "A", staffId: "S" });
     assert.equal(pictures.pictureUrl("A"), null);
 });
+
+test("inventaire : photo du personnage détouré à la place de la silhouette", async () => {
+    const c = login("A");
+    const photo = async () => (await call(c, "GET", "/api/panel/inventory")).body.body.photo;
+    assert.equal(await photo(), null);
+
+    let r = await call(c, "POST", "/api/panel/body-photo", { image: image("perso", "webp") });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const first = r.body.photo;
+    assert.equal(await photo(), first);
+    r = await call(c, "GET", first);
+    assert.equal(r.type, "image/webp");
+    assert.equal(r.body.toString(), "perso");
+
+    // L'adresse change à chaque photo, et chacun ne voit que la sienne
+    r = await call(c, "POST", "/api/panel/body-photo", { image: image("perso 2", "png") });
+    assert.notEqual(r.body.photo, first);
+    assert.equal((await call(login("B"), "GET", "/api/panel/body-photo")).status, 404);
+
+    // Pas de JPEG (pas de transparence), pas d'adresse, pas d'image trop lourde
+    for (const bad of [image("x", "jpeg"), "https://exemple.fr/a.png", null]) {
+        assert.equal((await call(c, "POST", "/api/panel/body-photo", { image: bad })).status, 400);
+    }
+    assert.equal((await call(c, "POST", "/api/panel/body-photo", { image: image("x".repeat(310_000), "png") })).status, 413);
+
+    await call(c, "DELETE", "/api/panel/body-photo");
+    assert.equal(await photo(), null);
+
+    // Personnage supprimé par le staff : la photo part avec lui
+    await call(c, "POST", "/api/panel/body-photo", { image: image("perso", "webp") });
+    pictures.removePictures("A");
+    assert.equal(await photo(), null);
+});
