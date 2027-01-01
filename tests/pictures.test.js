@@ -176,6 +176,11 @@ test("inventaire : photo du personnage détouré à la place de la silhouette", 
     assert.notEqual(r.body.photo, first);
     assert.equal((await call(login("B"), "GET", "/api/panel/body-photo")).status, 404);
 
+    // Vu par le staff : pas d'adresse, elle montrerait la photo du staff et pas celle du joueur
+    const { panelInventory } = require("../src/api/panelRoutes");
+    assert.equal(panelInventory("A", { withImages: false }).body.photo, null);
+    assert.equal(panelInventory("A").body.photo, r.body.photo);
+
     // Pas de JPEG (pas de transparence), pas d'adresse, pas d'image trop lourde
     for (const bad of [image("x", "jpeg"), "https://exemple.fr/a.png", null]) {
         assert.equal((await call(c, "POST", "/api/panel/body-photo", { image: bad })).status, 400);

@@ -183,7 +183,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
             return {
                 sex: body.sex,
                 // Photo du personnage détouré, à la place de la silhouette (null = silhouette)
-                photo: bodyPhotoUrl(discordId),
+                photo: withImages ? bodyPhotoUrl(discordId) : null,
                 slots: body.slots.map((sl) => ({
                     id: sl.id,
                     name: sl.name,
