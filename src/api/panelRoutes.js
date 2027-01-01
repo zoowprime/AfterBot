@@ -46,7 +46,7 @@ const presence = require("../session/presence");
 const handsets = require("../phone/handsets");
 const tablets = require("../phone/tablets");
 const applications = require("../applications/applications");
-const { memojiUrl } = require("../phone/pictures");
+const { memojiUrl, bodyPhotoUrl } = require("../phone/pictures");
 
 const ICONS = path.join(__dirname, "..", "..", "assets", "inventory", "icons");
 const DOCUMENTS = ["carte_identite", "permis", "licence_medecin", "autorisation_infirmier"];
@@ -182,6 +182,8 @@ function panelInventory(discordId, { withImages = true } = {}) {
             const body = equipment.bodyOf(discordId);
             return {
                 sex: body.sex,
+                // Photo du personnage détouré, à la place de la silhouette (null = silhouette)
+                photo: withImages ? bodyPhotoUrl(discordId) : null,
                 slots: body.slots.map((sl) => ({
                     id: sl.id,
                     name: sl.name,

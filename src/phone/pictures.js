@@ -14,6 +14,9 @@
 //   GET    /api/picture              mon image de profil actuelle (avec l'image)
 //   POST   /api/picture              { photo } photo de « Ma fiche » (null = retirer)
 //   GET    /api/pictures/:number     image d'un joueur, par son numéro
+//   GET    /api/panel/body-photo     mon personnage détouré (silhouette de l'inventaire)
+//   POST   /api/panel/body-photo     { image } déjà détourée par le panel, fond transparent
+//   DELETE /api/panel/body-photo     retour à la silhouette dessinée
 // =========================================
 
 const { db } = require("../database/db");
@@ -21,6 +24,8 @@ const { emit } = require("../api/live");
 const { PhoneError, normalizeNumber } = require("./common");
 
 const IMAGE_MAX = 250_000;
+// Personnage détouré : en grand dans l'inventaire (la limite des requêtes est de 512 ko)
+const BODY_MAX = 400_000;
 const CONFIG_MAX = 6_000;
 const IMAGE_RULE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
@@ -31,6 +36,11 @@ db.exec(`
         memoji_image   TEXT,                        -- image (data:) du Memoji
         photo          TEXT,                        -- photo de « Ma fiche » (data:)
         kind           TEXT,                        -- memoji | photo | NULL (aucune image)
+        updated_at     INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS character_cutouts (
+        discord_id     TEXT PRIMARY KEY,
+        image          TEXT NOT NULL,               -- personnage détouré (data:), fond transparent
         updated_at     INTEGER NOT NULL
     );
 `);
@@ -50,13 +60,20 @@ const q = {
         VALUES (:id, :config, :image, :photo, :kind, :at)
         ON CONFLICT(discord_id) DO UPDATE SET memoji_config = excluded.memoji_config, memoji_image = excluded.memoji_image,
             photo = excluded.photo, kind = excluded.kind, updated_at = excluded.updated_at`),
-    remove: db.prepare("DELETE FROM player_pictures WHERE discord_id = ?")
+    remove: db.prepare("DELETE FROM player_pictures WHERE discord_id = ?"),
+    body: db.prepare("SELECT image FROM character_cutouts WHERE discord_id = ?"),
+    bodyAt: db.prepare("SELECT updated_at FROM character_cutouts WHERE discord_id = ?"),
+    saveBody: db.prepare(`
+        INSERT INTO character_cutouts (discord_id, image, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(discord_id) DO UPDATE SET image = excluded.image,
+            updated_at = MAX(excluded.updated_at, character_cutouts.updated_at + 1)`),
+    removeBody: db.prepare("DELETE FROM character_cutouts WHERE discord_id = ?")
 };
 
 // Refuse tout ce qui n'est pas une petite image PNG, JPEG ou WebP
-function cleanImage(value) {
+function cleanImage(value, max = IMAGE_MAX) {
     if (typeof value !== "string" || !IMAGE_RULE.test(value)) throw new PhoneError("Image invalide.");
-    if (value.length > IMAGE_MAX) throw new PhoneError("Image trop lourde.", 413);
+    if (value.length > max) throw new PhoneError("Image trop lourde.", 413);
     return value;
 }
 
@@ -95,7 +112,26 @@ const savePhoto = (discordId, photo) =>
     save(discordId, photo ? { photo: cleanImage(photo), kind: "photo" } : { photo: null });
 
 // Personnage supprimé par le staff : son image part avec lui
-const removePictures = (discordId) => q.remove.run(String(discordId));
+function removePictures(discordId) {
+    q.remove.run(String(discordId));
+    q.removeBody.run(String(discordId));
+}
+
+// ---------- Personnage détouré (silhouette de l'inventaire) ----------
+
+function saveBodyPhoto(discordId, image) {
+    // Le JPEG n'a pas de transparence : ce ne serait pas un personnage détouré
+    if (typeof image === "string" && image.startsWith("data:image/jpeg")) throw new PhoneError("Image invalide.");
+    q.saveBody.run(String(discordId), cleanImage(image, BODY_MAX), Date.now());
+}
+
+const removeBodyPhoto = (discordId) => q.removeBody.run(String(discordId));
+
+// null = pas de photo : le panel dessine la silhouette
+function bodyPhotoUrl(discordId) {
+    const row = q.bodyAt.get(String(discordId));
+    return row ? `/api/panel/body-photo?v=${row.updated_at}` : null;
+}
 
 // ---------- Lecture ----------
 
@@ -160,6 +196,16 @@ function registerPictureRoutes(app, { auth, panelAuth, handle }) {
         sendImage(res, q.get.get(String(req.discordId))?.memoji_image);
     });
 
+    app.get("/api/panel/body-photo", panelAuth, (req, res) => sendImage(res, q.body.get(String(req.discordId))?.image));
+    app.post("/api/panel/body-photo", panelAuth, handle((req, res) => {
+        saveBodyPhoto(req.discordId, req.body?.image);
+        res.json({ photo: bodyPhotoUrl(req.discordId) });
+    }));
+    app.delete("/api/panel/body-photo", panelAuth, handle((req, res) => {
+        removeBodyPhoto(req.discordId);
+        res.json({ photo: null });
+    }));
+
     app.get("/api/picture", auth, (req, res) => res.json(pictureOut(req.player.discord_id)));
     app.post("/api/picture", auth, handle((req, res) => {
         savePhoto(req.player.discord_id, req.body?.photo);
@@ -171,4 +217,4 @@ function registerPictureRoutes(app, { auth, panelAuth, handle }) {
     });
 }
 
-module.exports = { registerPictureRoutes, saveMemoji, removeMemoji, savePhoto, removePictures, pictureUrl, memojiUrl, memojiOut, pictureOut };
+module.exports = { registerPictureRoutes, saveMemoji, removeMemoji, savePhoto, removePictures, pictureUrl, memojiUrl, memojiOut, pictureOut, bodyPhotoUrl };
