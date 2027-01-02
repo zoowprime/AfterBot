@@ -14,6 +14,7 @@
 //   POST /api/panel/inventory/give      { slotId, quantity, toId }  (MP au receveur)
 //   POST /api/panel/inventory/drop      { slotId, quantity }        (récupérable 10 min)
 //   POST /api/panel/inventory/move      { slotId, to }              (changer de case, échange si occupée)
+//   POST /api/panel/inventory/rename    { from, id, name }          (from : inv | bag | worn ; nom vide : nom d'origine)
 //   POST /api/panel/inventory/use       { slotId }                  (nourriture, boissons…)
 //   POST /api/panel/inventory/recover   { dropId }
 //   POST /api/panel/inventory/show      { slotId, toId }            (papiers montrés, voir panelShows.js)
@@ -126,6 +127,13 @@ function panelMe(discordId, player, grade = null) {
     };
 }
 
+// Nom affiché. Objet renommé : le joueur voit son nom (et realName en petit), le staff voit les deux ensemble
+const naming = (item, short) => ({
+    name: short && item.label ? item.label : item.name,
+    label: item.label || "",
+    realName: item.realName || item.name
+});
+
 // withImages : papiers du joueur connecté (le staff voit l'icône seulement)
 function panelInventory(discordId, { withImages = true } = {}) {
     const data = inv.summary(discordId);
@@ -136,8 +144,9 @@ function panelInventory(discordId, { withImages = true } = {}) {
             // Numéro de la case (0 = en haut à gauche), choisi par le joueur
             cell: s.cell,
             itemId: s.item_id,
+            ...naming(s.item, withImages),
             // Plusieurs téléphones sur soi : on reconnaît le sien
-            name: withImages && (handsets.describeFor(discordId, s.item_id) || tablets.describeFor(discordId, s.item_id))?.own ? `Mon ${s.item.name}` : s.item.name,
+            ...(withImages && !s.item.label && (handsets.describeFor(discordId, s.item_id) || tablets.describeFor(discordId, s.item_id))?.own ? { name: `Mon ${s.item.name}` } : {}),
             quantity: s.quantity,
             // poids de la case en grammes (même calcul que le bot)
             weight: inv.rowWeight(s.item_id, s.quantity),
@@ -189,7 +198,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
                     name: sl.name,
                     item: sl.item ? {
                         itemId: sl.item.id,
-                        name: sl.item.name,
+                        ...naming(sl.item, withImages),
                         icon: iconOf(sl.item.id),
                         category: categoryOf(sl.item).name,
                         description: describe(sl.item),
@@ -205,7 +214,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
             if (!bag) return null;
             return {
                 itemId: bag.item.id,
-                name: bag.item.name,
+                ...naming(bag.item, withImages),
                 weight: bag.weight,
                 maxWeight: bag.maxWeight,
                 maxSlots: bag.maxSlots,
@@ -215,7 +224,7 @@ function panelInventory(discordId, { withImages = true } = {}) {
                     id: s.id,
                     cell: s.cell,
                     itemId: s.item_id,
-                    name: s.item.name,
+                    ...naming(s.item, withImages),
                     quantity: s.quantity,
                     weight: inv.rowWeight(s.item_id, s.quantity),
                     unitWeight: s.item.weight,
@@ -543,6 +552,30 @@ function registerPanelRoutes(app, { panelAuth, client, directory, portalAccess }
         checkMove(req);
         equipment.moveInBag({ discordId: req.discordId, bagSlotId: idOf(req.body?.bagSlotId, "Objet introuvable dans ton sac."), to: cellOf(req.body?.to) });
         res.json({ ok: true, inventory: panelInventory(req.discordId) });
+    }));
+
+    /* ---------- Renommer un objet (src/inventory/labels.js) ---------- */
+
+    app.post("/api/panel/inventory/rename", panelAuth, handle(async (req, res) => {
+        busy(req);
+        const from = String(req.body?.from || "inv");
+        if (!["inv", "bag", "worn"].includes(from)) throw new inv.InventoryError("Objet introuvable.");
+        const { before, item } = inv.rename({ discordId: req.discordId, from, id: req.body?.id, name: req.body?.name });
+        if (before.name !== item.name) {
+            sendLog(client, {
+                title: "✏️ Objet renommé", memberId: req.discordId,
+                fields: [
+                    rpField(req.discordId),
+                    { name: "📦 Avant", value: `${item.emoji} ${before.name}`, inline: true },
+                    { name: "✏️ Après", value: item.name, inline: true }
+                ]
+            });
+        }
+        res.json({
+            ok: true,
+            message: item.label ? `${item.realName} s'appelle maintenant « ${item.label} ».` : `${item.name} a repris son nom d'origine.`,
+            inventory: panelInventory(req.discordId)
+        });
     }));
 
     /* ---------- Silhouette : porter / retirer un objet ---------- */

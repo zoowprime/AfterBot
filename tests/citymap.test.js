@@ -8,6 +8,8 @@ const inv = require("../src/inventory/inventory");
 const company = require("../src/company/company");
 const jobs = require("../src/company/jobs");
 const presence = require("../src/session/presence");
+const factions = require("../src/illegal/factions");
+const { TABLET } = require("../src/illegal/illegal");
 const { createApiServer } = require("../src/api/server");
 
 const client = {
@@ -127,4 +129,43 @@ test("entreprise supprimée : son icône et sa photo partent avec elle", async (
     assert.ok(!after.points.some((p) => p.id === id));
     assert.strictEqual(db.prepare("SELECT COUNT(*) AS n FROM map_photos").get().n, 0);
     await refused(call("BOSS", `/points/${id}`, { description: "x" }), /plus sur la carte/);
+});
+
+test("territoires : dessinés par le staff, invisibles pour un joueur sans groupe", async () => {
+    const ring = [[480, 480], [500.126, 480], [500, 500], [480, 500]];
+    inv.staffAdd({ discordId: "EMP", itemId: TABLET, quantity: 1, staffId: "MODO" });
+    const gang = factions.create({ discordId: "EMP", name: "Los Santeros" });
+    const zone = { name: "  Little   Cuba ", color: "#FF2F7D", factionId: gang.id, ring };
+    await refused(call("EMP", "/territories", zone), /staff/);
+    await refused(call("MODO", "/territories", { ...zone, name: "" }), /nom/);
+    await refused(call("MODO", "/territories", { ...zone, color: "red;" }), /couleur/);
+    await refused(call("MODO", "/territories", { ...zone, factionId: 999 }), /groupe/);
+    await refused(call("MODO", "/territories", { ...zone, ring: ring.slice(0, 2) }), /3 points/);
+    await refused(call("MODO", "/territories", { ...zone, ring: [...ring, [2000, 1]] }), /dehors/);
+    await refused(call("MODO", "/territories", { ...zone, ring: [...ring, ["1", 1]] }), /dehors/);
+    const { id, map } = await ok(call("MODO", "/territories", zone));
+    assert.deepStrictEqual(map.groups, [{ id: gang.id, name: "Los Santeros" }]);
+    assert.deepStrictEqual(map.territories, [{ id, name: "Little Cuba", color: "#ff2f7d", factionId: gang.id, group: "Los Santeros", ring: [[480, 480], [500.13, 480], [500, 500], [480, 500]] }]);
+
+    // Membre d'un groupe : les zones, sans la liste des groupes. Les autres : aucune trace dans la réponse
+    const member = await ok(call("EMP"));
+    assert.deepStrictEqual([member.territories.length, member.groups], [1, undefined]);
+    for (const who of ["BOSS", "OTHER"]) {
+        const seen = await ok(call(who));
+        assert.ok(!("territories" in seen) && !("groups" in seen));
+        assert.doesNotMatch(JSON.stringify(seen), /Little Cuba|Los Santeros/);
+    }
+
+    await refused(call("EMP", `/territories/${id}`, { name: "À nous" }), /staff/);
+    await refused(call("EMP", `/territories/${id}/delete`, {}), /staff/);
+    const renamed = (await ok(call("MODO", `/territories/${id}`, { name: "Cuba" }))).map.territories[0];
+    assert.deepStrictEqual([renamed.name, renamed.color, renamed.group, renamed.ring.length], ["Cuba", "#ff2f7d", "Los Santeros", 4]);
+
+    // Groupe dissous : la zone reste sans groupe, et l'ancien membre ne la voit plus
+    factions.dissolve({ actorId: "EMP", confirmName: "Los Santeros" });
+    assert.ok(!("territories" in (await ok(call("EMP")))));
+    const orphan = (await ok(call("MODO"))).territories[0];
+    assert.deepStrictEqual([orphan.group, orphan.factionId], ["", null]);
+    assert.deepStrictEqual((await ok(call("MODO", `/territories/${id}/delete`, {}))).map.territories, []);
+    await refused(call("MODO", `/territories/${id}`, { name: "Cuba" }), /plus sur la carte/);
 });

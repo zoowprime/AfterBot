@@ -270,6 +270,14 @@ test("panel : donner, jeter, utiliser, récupérer", async () => {
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(inv.countOf("G1", "pain"), 2);
 
+    // Renommer : le joueur voit son nom et le vrai nom à part ; un nom vide remet l'original
+    r = await post(c, "/api/panel/inventory/rename", { from: "inv", id: slotOf("G1", "pain").id, name: "Pain maison" });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const bread = r.body.inventory.items.find((i) => i.itemId === "pain");
+    assert.deepEqual([bread.name, bread.label, bread.realName], ["Pain maison", "Pain maison", inv.getSlots("R1").find((s) => s.item_id === "pain").item.name]);
+    assert.equal((await post(c, "/api/panel/inventory/rename", { from: "inv", id: slotOf("R1", "pain").id, name: "Volé" })).status, 400);
+    assert.equal((await post(c, "/api/panel/inventory/rename", { from: "inv", id: slotOf("G1", "pain").id, name: "" })).body.inventory.items.find((i) => i.itemId === "pain").label, "");
+
     // Jeter puis récupérer
     r = await post(c, "/api/panel/inventory/drop", { slotId: slotOf("G1", "pain").id, quantity: 2 });
     assert.equal(r.status, 200);
@@ -289,13 +297,13 @@ test("staff : onglet et routes selon le grade", async () => {
     const mod = login("MOD");
     const me = (await get(mod, "/api/panel/me")).body;
     assert.equal(me.staff.grade, "moderateur");
-    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, map: true, bank: false, company: false, ban: false });
+    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, map: true, hall: true, bank: false, company: false, ban: false });
     assert.equal((await get(mod, "/api/panel/staff/players/P2")).status, 200);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/bank/buckme", { open: true })).status, 403);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/ban", { reason: "test" })).status, 403);
 
     const adm = login("ADM");
-    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true, true, true]);
+    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true, true, true, true]);
 
     // Staff sans rôle whitelist : entre quand même
     assert.equal((await get(login("STAFF_MOD"), "/api/panel/me")).status, 200);

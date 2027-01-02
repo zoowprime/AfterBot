@@ -21,6 +21,7 @@ const inv = require("../inventory/inventory");
 const invoices = require("../farm/invoices");
 const trade = require("../trade/trade");
 const { baseId, setVariant } = require("../inventory/catalogue");
+const labels = require("../inventory/labels");
 const { TYPES, SEED } = require("./types");
 const { nextFriday, dateText } = require("./calendar");
 
@@ -139,6 +140,7 @@ db.exec(`
         lock_price INTEGER
     );
 `);
+for (const table of ["re_storage", "re_left"]) labels.addColumn(table);
 
 // Nouveaux biens de properties.json. Un bien déjà en base n'est pas touché : le staff a pu le changer.
 // (Une seule requête, sans transaction : ce fichier peut être chargé au milieu d'une autre.)
@@ -310,7 +312,7 @@ function vacate(p, { keep }) {
     if (!who) return;
     if (who.lease) db.prepare("UPDATE re_leases SET ended_at = ? WHERE id = ?").run(Date.now(), who.lease.id);
     if (keep) {
-        db.prepare("INSERT INTO re_left (discord_id, property_id, item_id, quantity, until) SELECT ?, property_id, item_id, quantity, ? FROM re_storage WHERE property_id = ? ORDER BY id")
+        db.prepare("INSERT INTO re_left (discord_id, property_id, item_id, quantity, until, label) SELECT ?, property_id, item_id, quantity, ?, label FROM re_storage WHERE property_id = ? ORDER BY id")
             .run(who.id, Date.now() + getSetting("left_days") * DAY, p.id);
     }
     db.prepare("DELETE FROM re_storage WHERE property_id = ?").run(p.id);

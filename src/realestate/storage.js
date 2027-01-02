@@ -10,6 +10,7 @@ const { db, transaction } = require("../database/db");
 const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { getItem } = require("../inventory/catalogue");
+const labels = require("../inventory/labels");
 const re = require("./realestate");
 const deals = require("./deals");
 
@@ -51,7 +52,7 @@ function mine(discordId) {
     return {
         properties: list.sort((a, b) => rank[a.role] - rank[b.role]), deals: deals.ofClient(id), maxKeys: deals.MAX_KEYS,
         left: db.prepare("SELECT * FROM re_left WHERE discord_id = ? ORDER BY until, id").all(id).filter((r) => getItem(r.item_id))
-            .map((r) => ({ ...r, item: getItem(r.item_id), from: re.getProperty(r.property_id)?.name || "" })),
+            .map((r) => ({ ...r, item: labels.itemOf(r), from: re.getProperty(r.property_id)?.name || "" })),
         agencies: company.listCompanies().filter(re.isAgency).map((c) => ({ id: c.id, name: c.name, open: Boolean(c.is_open), prices: re.servicePrices(c.id) }))
     };
 }
@@ -71,9 +72,9 @@ function view({ discordId, propertyId }) {
 
 function put(p, item, n) {
     const { maxSlots, maxWeight } = re.limitsOf(p);
-    const row = item.stackable ? rowsOf(p.id).find((r) => r.item_id === item.id) : null;
+    const row = labels.stackIn(rowsOf(p.id), item.id, item.label || "");
     if (row) db.prepare("UPDATE re_storage SET quantity = quantity + ? WHERE id = ?").run(n, row.id);
-    else db.prepare("INSERT INTO re_storage (property_id, item_id, quantity) VALUES (?, ?, ?)").run(p.id, item.id, n);
+    else db.prepare("INSERT INTO re_storage (property_id, item_id, quantity, label) VALUES (?, ?, ?, ?)").run(p.id, item.id, n, item.label || "");
     const rows = rowsOf(p.id);
     if (rows.length > maxSlots) throw new InventoryError(`Le stockage est plein (${maxSlots} cases maximum).`);
     const weight = weightOf(rows);
@@ -107,7 +108,7 @@ function move({ discordId, propertyId, from, to, slotId, quantity }) {
         else {
             row = rowsOf(p.id).find((r) => r.id === Number(slotId));
             if (!row) throw new InventoryError("Cet objet n'est plus dans le stockage.");
-            row = { ...row, item: getItem(row.item_id) };
+            row = { ...row, item: labels.itemOf(row) };
         }
         if (row.item.document) throw new InventoryError("Tes papiers restent sur toi.");
         const n = amountOf(row, quantity);
@@ -125,7 +126,7 @@ function move({ discordId, propertyId, from, to, slotId, quantity }) {
         // Arrivée
         if (to === "home") put(p, row.item, n);
         else if (to === "me") {
-            inv.addRaw(discordId, row.item_id, n);
+            inv.addRaw(discordId, row.item_id, n, "Tu", null, row.label);
             inv.logHistory(discordId, "property_out", row.item_id, n, String(p.id));
         } else {
             company.addToStock(m.company.id, row.item_id, n);
@@ -138,11 +139,11 @@ function move({ discordId, propertyId, from, to, slotId, quantity }) {
 function takeLeft({ discordId, id, quantity }) {
     return transaction(() => {
         const row = db.prepare("SELECT * FROM re_left WHERE id = ? AND discord_id = ? AND until > ?").get(Number(id), String(discordId), Date.now());
-        const item = row && getItem(row.item_id);
+        const item = row && labels.itemOf(row);
         if (!item) throw new InventoryError("Cet objet n'est plus là.");
         const n = amountOf({ ...row, item }, quantity);
         takeRow("re_left", row, n);
-        inv.addRaw(discordId, row.item_id, n);
+        inv.addRaw(discordId, row.item_id, n, "Tu", null, row.label);
         inv.logHistory(discordId, "property_out", row.item_id, n, String(row.property_id));
         return { itemName: item.name, quantity: n };
     });
