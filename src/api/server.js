@@ -67,6 +67,7 @@ const { registerPoliceRoutes } = require("./policeRoutes");
 const { registerPanelComaRoutes } = require("./panelComaRoutes");
 const { registerGovernmentRoutes } = require("./governmentRoutes");
 const { registerApplicationRoutes, createPortalAccess } = require("./applicationRoutes");
+const { registerHallRoutes } = require("./hallRoutes");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
 const SESSION_COOKIE = "ap_session";
@@ -785,6 +786,7 @@ function createApiServer(client) {
     registerPanelComaRoutes(app, { panelAuth, client });
     registerGovernmentRoutes(app, { panelAuth, client, directory });
     registerApplicationRoutes(app, { sessionOf, portalAccess, client, directory });
+    registerHallRoutes(app, { sessionOf, client, directory });
     registerPanelSessionRoutes(app, { panelAuth, client });
     registerPanelMapRoutes(app, { panelAuth, client, directory });
 
