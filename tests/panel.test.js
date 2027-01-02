@@ -289,7 +289,7 @@ test("staff : onglet et routes selon le grade", async () => {
     const mod = login("MOD");
     const me = (await get(mod, "/api/panel/me")).body;
     assert.equal(me.staff.grade, "moderateur");
-    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, map: true, bank: false, company: false, ban: false });
+    assert.deepEqual(me.staff.can, { players: true, inventory: true, phone: true, map: true, hall: true, bank: false, company: false, ban: false });
     assert.equal((await get(mod, "/api/panel/staff/players/P2")).status, 200);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/bank/buckme", { open: true })).status, 403);
     assert.equal((await post(mod, "/api/panel/staff/players/P2/ban", { reason: "test" })).status, 403);
