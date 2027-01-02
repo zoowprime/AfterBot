@@ -23,12 +23,14 @@ const gradeRank = (grade) => GRADES.indexOf(grade);
 //   map       : icônes de la carte de Leonida
 //   hall      : fiches du Hall of Fame (wiki)
 //   bank      : banque (comptes Buckme, épargne, dépôts/retraits, Buckme Pro)
+//   laws      : lois de Leonida (ajouter, modifier, annuler)
 //   ban       : bannir / débannir du panel
 const PERMISSIONS = {
     players: "moderateur",
     inventory: "moderateur",
     phone: "moderateur",
     map: "moderateur",
+    laws: "moderateur",
     hall: "moderateur",
     bank: "respStaff",
     // Créer une entreprise RP (même règles que /entreprise creer)

@@ -151,8 +151,8 @@ test("lois : vote perdu, délai dépassé, retrait, staff", async () => {
     await ok(call("AGEN", "POST", `/government/laws/${mine.id}/drop`));
 
     const law = laws.active()[0];
-    await refused(call("MODO", "POST", `/staff/government/laws/${law.id}/repeal`, { motif: "Contraire au règlement" }), /grade/, 403);
-    await ok(call("ADMIN", "POST", `/staff/government/laws/${law.id}/repeal`, { motif: "Contraire au règlement" }));
+    await refused(call("CIVI", "POST", `/staff/government/laws/${law.id}/repeal`, { motif: "Contraire au règlement" }), /grade/, 403);
+    await ok(call("MODO", "POST", `/staff/government/laws/${law.id}/repeal`, { motif: "Contraire au règlement" }));
     assert.strictEqual(laws.active().length, 0);
 });
 
@@ -287,6 +287,38 @@ test("salaires : une paie par semaine, attend si le trésor est trop bas ; bilan
     assert.strictEqual(accounts.balance, invoices.balanceOf(state.id));
 });
 
+test("staff : ajoute, corrige et remplace une loi, à partir de modérateur, sans montrer qui", async () => {
+    const save = (who, body) => call(who, "POST", "/staff/government/laws", { code: "route", title: "Ceinture", body: text, fine: 200, jail: 0, ...body });
+    const law = (view, title) => view.laws.find((l) => l.title === title);
+    await refused(save("GOVE", {}), /grade/, 403);
+    await refused(save("MODO", { code: "rien" }), /Choisis le code/);
+    await refused(save("MODO", { fine: 999_999 }), /Amende/);
+    const before = (await ok(call("CIVI", "GET", "/government/public"))).news.length;
+    const added = law(await ok(save("MODO", { tell: true })), "Ceinture");
+    const view = await ok(call("CIVI", "GET", "/government/public"));
+    const seen = law(view, "Ceinture");
+    assert.ok(seen.official && seen.signedBy === "État de Leonida" && seen.author === "État de Leonida" && seen.signedAt);
+    assert.ok(!JSON.stringify(seen).includes("MODO"));
+    assert.strictEqual(view.news.length, before + 1);
+    assert.ok(laws.articles().some((l) => l.id === added.id));
+
+    // Correction : même loi, rien dans les anciennes
+    const fixed = law(await ok(save("MODO", { lawId: added.id, title: "Ceinture obligatoire" })), "Ceinture obligatoire");
+    assert.deepStrictEqual([fixed.id, fixed.number], [added.id, added.number]);
+    assert.ok(!laws.past().some((l) => l.number === added.number));
+
+    // Nouvelle version pendant un vote du gouvernement : un seul texte en vigueur à la fin
+    const change = laws.propose({ actorId: "GOVE", title: "Ceinture et casque", body: text, replaces: fixed.id });
+    const kept = law(await ok(save("MODO", { lawId: fixed.id, title: "Ceinture v2", keep: true })), "Ceinture v2");
+    assert.strictEqual(kept.number, added.number);
+    assert.ok(laws.past().some((l) => l.id === fixed.id));
+    for (const p of gov.members()) if (laws.pending("GOVE").find((l) => l.id === change.id).status === "voting") laws.vote({ actorId: p, lawId: change.id, yes: true });
+    laws.sign({ actorId: "GOVE", lawId: change.id });
+    assert.deepStrictEqual(laws.active().filter((l) => l.number === added.number).map((l) => l.title), ["Ceinture et casque"]);
+    await refused(save("MODO", { lawId: kept.id }), /plus en vigueur/);
+    await ok(call("MODO", "POST", `/staff/government/laws/${change.id}/repeal`, { motif: "Test" }));
+});
+
 test("gouvernement recréé : il retrouve le trésor, sans nouveau versement", () => {
     const held = invoices.balanceOf(state.id);
     invoices.moveFunds(state.id, -1000, "test", "Dépense", "");
@@ -296,4 +328,11 @@ test("gouvernement recréé : il retrouve le trésor, sans nouveau versement", (
     assert.ok(gov.memberOf("NEXT").can.sign);
     assert.strictEqual(invoices.balanceOf(again.id), held - 1000);
     assert.strictEqual(invoices.balanceOf(state.id), 0);
+});
+
+test("sans gouvernement : le staff écrit quand même les lois", async () => {
+    company.deleteCompany({ companyId: gov.theCompany().id, staffId: "S", reason: "test" });
+    await ok(call("MODO", "POST", "/staff/government/laws", { code: "civil", title: "Voisinage", body: text, fine: 0, jail: 0 }));
+    const view = await ok(call("CIVI", "GET", "/government/public"));
+    assert.ok(view.laws.some((l) => l.title === "Voisinage"));
 });

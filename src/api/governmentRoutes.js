@@ -20,8 +20,9 @@
 //   POST /api/panel/government/budgets               { sector, weekly }          budget versé chaque semaine
 //   POST /api/panel/government/grants                { sector, amount, reason }  versement tout de suite
 //   POST /api/panel/government/salaries              { post, weekly }
-// Staff (lecture : Modérateur ; actions : Resp. staff) :
+// Staff (lecture et lois : Modérateur ; le reste : Resp. staff) :
 //   GET  /api/panel/staff/government
+//   POST /api/panel/staff/government/laws            { lawId?, code, title, body, fine, jail, keep, tell }   ajouter ou modifier
 //   POST /api/panel/staff/government/laws/:id/repeal { motif }
 //   POST /api/panel/staff/government/permits/:companyId  { on, motif }
 //   POST /api/panel/staff/government/settings        { values: { taxMax } }
@@ -250,7 +251,7 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
     const staffView = () => {
         const election = elections.staffView();
         const c = gov.theCompany();
-        return { election, name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), accounts: money.accounts(), settings: money.staffSettings(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
+        return { election, name: c?.name || null, team: c ? gov.team() : [], laws: laws.active(), codes: laws.CODES, limits: { title: laws.TITLE_MAX, body: laws.BODY_MAX, fine: laws.FINE_MAX, jail: laws.JAIL_MAX }, accounts: money.accounts(), settings: money.staffSettings(), permits: permits.list(), requests: permits.requests().filter((r) => r.status === "accepted" && !company.membershipOf(r.applicantId)) };
     };
     async function staffDone(req, { action, title, details }) {
         const m = await directory.member(req.discordId).catch(() => null);
@@ -261,7 +262,15 @@ function registerGovernmentRoutes(app, { panelAuth, client, directory }) {
     app.get("/api/panel/staff/government", panelAuth, need("players"), handle((req, res) => {
         res.json(staffView());
     }));
-    app.post("/api/panel/staff/government/laws/:id/repeal", panelAuth, need("company"), handle(async (req, res) => {
+    // tell : annonce aux joueurs en jeu. keep : garder l'ancien texte (voir laws.staffSave)
+    app.post("/api/panel/staff/government/laws", panelAuth, need("laws"), handle(async (req, res) => {
+        const { lawId, code, title, body, fine, jail, keep, tell } = req.body || {};
+        const law = laws.staffSave({ lawId, code, title, body, fine, jail, keep: Boolean(keep) });
+        if (tell) news.addRaw({ kind: "law", title: lawId ? `Loi ${law.number} modifiée` : `Nouvelle loi ${law.number}`, body: law.title, authorId: "" });
+        await staffDone(req, { action: "gov_law", title: lawId ? "🏛️ Loi modifiée par le staff" : "🏛️ Loi ajoutée par le staff", details: `${law.number} ${law.title} (${law.codeLabel})` });
+        res.json({ ok: true, message: lawId ? `${law.number} est à jour.` : `${law.number} est en vigueur.`, ...staffView() });
+    }));
+    app.post("/api/panel/staff/government/laws/:id/repeal", panelAuth, need("laws"), handle(async (req, res) => {
         const law = laws.staffRepeal({ lawId: req.params.id, reason: req.body?.motif });
         await staffDone(req, { action: "gov_law_repeal", title: "🏛️ Loi annulée par le staff", details: `${law.number} ${law.title} : ${law.endedReason}` });
         res.json({ ok: true, message: `${law.number} est annulée.`, ...staffView() });
