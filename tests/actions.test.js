@@ -222,3 +222,41 @@ test("fouille : accord obligatoire, objets pris, papiers regardés, fin", async 
     await call(pat, "POST", `/api/panel/frisk/${id}/close`);
     assert.equal((await take({ slotId: slot("argent").id, quantity: 1 })).status, 400);
 });
+
+test("objet reçu : annoncé en direct, gardé jusqu'à la croix, même après un rechargement", async () => {
+    const pat = login("PAT");
+    const far = login("FAR");
+    inv.addRaw("FAR", "argent", 500);
+    inv.addRaw("FAR", "pain", 3);
+    const slot = (item) => inv.getSlots("FAR").find((s) => s.item_id === item).id;
+    const give = (item, quantity) => call(far, "POST", "/api/panel/inventory/give", { slotId: slot(item), quantity, toId: "PAT" });
+
+    // Le panel de PAT attend : il l'apprend dès que le don part
+    const first = (await call(pat, "GET", "/api/panel/rp/live")).body;
+    assert.deepEqual(first.received, []);
+    const started = Date.now();
+    const waiting = call(pat, "GET", `/api/panel/rp/live?after=${first.cursor}`);
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal((await give("argent", 150)).status, 200);
+    const got = (await waiting).body;
+    assert.ok(Date.now() - started < 5000);
+    assert.equal(got.received.length, 1);
+    assert.deepEqual([got.received[0].from, got.received[0].cash, got.received[0].quantity], ["Gil Test", true, 150]);
+
+    // Un don refusé n'annonce rien ; un deuxième s'ajoute derrière
+    assert.equal((await give("pain", 99)).status, 400);
+    assert.equal((await give("pain", 2)).status, 200);
+    const list = async (c) => (await call(c, "GET", "/api/panel/rp/live")).body.received;
+    assert.deepEqual((await list(pat)).map((r) => [r.itemId, r.quantity, r.icon]), [["argent", 150, "argent"], ["pain", 2, "pain"]]);
+    assert.deepEqual(await list(far), []);
+
+    // La croix d'un autre joueur ne ferme rien ; la sienne ferme, même menotté
+    const [cash, bread] = await list(pat);
+    await call(far, "POST", `/api/panel/received/${cash.id}/close`, {});
+    assert.equal((await list(pat)).length, 2);
+    await call(pat, "POST", `/api/panel/received/${cash.id}/close`, {});
+    assert.deepEqual((await list(pat)).map((r) => r.id), [bread.id]);
+    db.prepare("INSERT INTO police_cuffs (discord_id, agent_id, at) VALUES ('PAT', 'FAR', ?)").run(Date.now());
+    assert.equal((await call(pat, "POST", `/api/panel/received/${bread.id}/close`, {})).status, 200);
+    assert.deepEqual(await list(pat), []);
+});

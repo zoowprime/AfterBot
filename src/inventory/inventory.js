@@ -13,6 +13,8 @@ const { db, transaction } = require("../database/db");
 const bank = require("../economy/bank");
 const { getItem, ITEMS } = require("./catalogue");
 const cells = require("./cells");
+const receipts = require("./receipts");
+const bus = require("../actions/panelBus");
 
 const MAX_SLOTS = 15;
 const MAX_WEIGHT = 8000;            // grammes
@@ -304,10 +306,16 @@ function give({ fromId, toId, slotId, quantity }) {
     if (String(fromId) === String(toId)) throw new InventoryError("Tu ne peux pas te donner un objet à toi-même.");
     const receiver = getCharacter(toId);
     if (!receiver) throw new InventoryError("Ce joueur n'a pas encore de personnage (à créer sur le panel).");
-    return transaction(() => {
-        if (getSlot(fromId, slotId).item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
-        return { ...transferRaw({ fromId, toId, slotId, quantity, who: fullName(receiver), actions: ["give_out", "give_in"] }), receiver };
+    const giver = getCharacter(fromId);
+    const out = transaction(() => {
+        const slot = getSlot(fromId, slotId);
+        if (slot.item.document) throw new InventoryError("Tes papiers ne se donnent pas : utilise « Utiliser » pour les montrer.");
+        const moved = transferRaw({ fromId, toId, slotId, quantity, who: fullName(receiver), actions: ["give_out", "give_in"] });
+        receipts.add({ toId, fromName: giver && fullName(giver), itemId: slot.item_id, item: moved.item, quantity: moved.quantity });
+        return { ...moved, receiver };
     });
+    bus.notify(toId); // son panel affiche « Un tel t'a donné … » tout de suite
+    return out;
 }
 
 // Prendre un objet à un joueur fouillé (l'accord et la durée sont vérifiés dans src/actions/frisk.js)
@@ -535,6 +543,7 @@ function resetCharacterRaw({ discordId, staffId }) {
     const character = getCharacter(discordId);
     if (!character) throw new InventoryError("Ce joueur n'a pas de personnage : il n'y a rien à réinitialiser.");
     db.prepare("DELETE FROM characters WHERE discord_id = ?").run(String(discordId));
+    receipts.clear(discordId);
     // Tous les papiers partent avec le personnage (identité, permis, licences médicales)
     const docs = ITEMS.filter((i) => i.document).map((i) => i.id);
     db.prepare(`DELETE FROM inventory_items WHERE discord_id = ? AND item_id IN (${docs.map(() => "?").join(", ")})`).run(String(discordId), ...docs);
