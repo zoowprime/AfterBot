@@ -295,7 +295,7 @@ test("staff : onglet et routes selon le grade", async () => {
     assert.equal((await post(mod, "/api/panel/staff/players/P2/ban", { reason: "test" })).status, 403);
 
     const adm = login("ADM");
-    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true, true, true]);
+    assert.deepEqual(Object.values((await get(adm, "/api/panel/me")).body.staff.can), [true, true, true, true, true, true, true, true]);
 
     // Staff sans rôle whitelist : entre quand même
     assert.equal((await get(login("STAFF_MOD"), "/api/panel/me")).status, 200);
