@@ -43,7 +43,7 @@ const NOT_IN_SESSION = {
 };
 
 const JAIL_OPEN = ["/api/panel/me", "/api/panel/session", "/api/panel/icons", "/api/panel/staff", "/api/me", "/api/live"];
-const CUFF_OPEN = ["/api/panel/rp/messages", "/api/panel/invoices", "/api/panel/police/trace"];
+const CUFF_OPEN = ["/api/panel/rp/messages", "/api/panel/invoices", "/api/panel/police/trace", "/api/panel/received"];
 const COMA_OPEN = [...CUFF_OPEN, "/api/panel/theatre"];
 const FRISK_ANSWER = /^\/api\/panel\/frisk\/\d+\/(accept|decline|close)$/;
 

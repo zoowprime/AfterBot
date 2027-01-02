@@ -3,7 +3,8 @@
 // -----------------------------------------
 //   GET  /api/panel/actions                    ce que j'ai le droit de voir (mon entreprise, ma faction)
 //   POST /api/panel/npc-requests/:id/:op       répondre à un PNJ : accept, refuse, counter { price }, finish, drop
-//   GET  /api/panel/rp/live?after=             chat RP + invitations au bloc + alertes du VDPD (attend un changement, 25 s max)
+//   GET  /api/panel/rp/live?after=             chat RP + objets reçus + invitations au bloc + alertes du VDPD (attend un changement, 25 s max)
+//   POST /api/panel/received/:id/close         fermer « Un tel t'a donné … » (la croix)
 //   GET  /api/panel/rp/people                  joueurs en jeu qu'on peut mentionner
 //   POST /api/panel/rp/messages                { kind: me|do, text, targetId? }
 //   POST /api/panel/frisk                      { targetId }  demander à fouiller un joueur
@@ -34,6 +35,7 @@ const evidence = require("../police/evidence");
 const news = require("../government/news");
 const npcRequests = require("../npc/requests");
 const inv = require("../inventory/inventory");
+const receipts = require("../inventory/receipts");
 const { categoryOf } = require("../inventory/catalogue");
 const { formatMoney } = require("../economy/bank");
 const panelShows = require("./panelShows");
@@ -88,7 +90,15 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
             // Annonces du gouvernement et nouvelles lois
             news: news.fresh(),
             // PNJ de Leonida qui ont besoin de mon entreprise
-            requests: npcRequests.liveFor(id) });
+            requests: npcRequests.liveFor(id),
+            // Objets donnés par d'autres joueurs, tant qu'ils n'ont pas appuyé sur la croix
+            received: receipts.pending(id).map((r) => ({ ...r, icon: iconOf(r.itemId) })) });
+    }));
+
+    app.post("/api/panel/received/:id/close", panelAuth, handle(async (req, res) => {
+        // Fermé aussi sur ses autres écrans
+        if (receipts.close(req.discordId, req.params.id)) bus.notify(req.discordId);
+        res.json({ ok: true });
     }));
 
     const REQUEST_OPS = ["accept", "refuse", "counter", "finish", "drop"];
