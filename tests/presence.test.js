@@ -51,6 +51,14 @@ test("verrou RP : tout est fermé hors session, sauf l'accueil, le pointage et l
     assert.equal((await call(ana, "GET", "/api/panel/me")).body.session.active, false);
     assert.equal((await call(ana, "GET", "/api/panel/session")).status, 200);
     assert.equal((await call(ana, "GET", "/api/me")).status, 200);
+    // Carte d'identité et permis : la page « Mes papiers » s'ouvre depuis l'accueil
+    for (const kind of ["carte_identite", "permis"]) {
+        const res = await fetch(`${base}/api/panel/documents/${kind}?v=1`, { headers: { cookie: ana } });
+        assert.equal(res.status, 200, `${kind} devrait s'afficher hors session`);
+        assert.equal(res.headers.get("content-type"), "image/webp");
+        assert.ok((await res.arrayBuffer()).byteLength > 1000);
+    }
+    assert.equal((await call(ana, "GET", "/api/panel/documents/licence_medecin")).status, 423);
     // Fermé : inventaire, Métiers, Actions, hôpital, banque, téléphone
     for (const [method, url] of [
         ["GET", "/api/panel/inventory"], ["POST", "/api/panel/inventory/use"], ["GET", "/api/panel/jobs"],

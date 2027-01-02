@@ -21,12 +21,15 @@ const custody = require("../police/custody");
 const coma = require("../hospital/coma");
 
 const OPEN = [
-    // Panel : profil, pointage, création du personnage, Memoji, icônes, carte de Leonida, onglet Staff
+    // Panel : profil, pointage, création du personnage et ses papiers, Memoji, icônes, carte de Leonida, onglet Staff
     "/api/panel/me",
     "/api/panel/session",
     "/api/panel/character",
     "/api/panel/memoji",
     "/api/panel/icons",
+    // Page « Mes papiers » de l'accueil. Pas tout /documents : cartes grises et licences sont dans l'inventaire
+    "/api/panel/documents/carte_identite",
+    "/api/panel/documents/permis",
     "/api/panel/map",
     "/api/panel/staff",
     // Téléphone : profil et temps réel (pour se déverrouiller tout seul au pointage)
