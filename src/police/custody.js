@@ -40,6 +40,12 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_police_jail ON police_jail(discord_id, ends_at);
 `);
+// Numéro du jugement (src/justice/judgments.js) quand c'est une peine du tribunal, sinon 0
+try {
+    db.exec("ALTER TABLE police_jail ADD COLUMN judgment INTEGER NOT NULL DEFAULT 0");
+} catch {
+    // colonne déjà là
+}
 
 const nameOf = (id) => company.nameOf(id) || "Ce joueur";
 const jailLimit = (agent) => JAIL_MAX[agent.rank] || JAIL_TOP;
@@ -142,11 +148,25 @@ function jail({ actorId, targetId, minutes, reason, now = Date.now() }) {
     return out;
 }
 
-// staffId : libération par le staff, sans être de la police
+// Peine de prison d'un jugement : elle remplace une garde à vue en cours. Droits et durée vérifiés par le tribunal. Sans transaction.
+function sentenceRaw({ judgeId, targetId, minutes, reason, judgment, now = Date.now() }) {
+    const id = String(targetId);
+    // Une autre peine du tribunal en cours : ce qu'il en reste s'ajoute
+    const current = jailOf(id, now);
+    const rest = current?.judgment ? current.ends_at - now : 0;
+    removeCuffsRaw(id, cuffsOf(id, now)?.agent_id || "");
+    db.prepare("UPDATE police_jail SET ends_at = ?, released_by = ? WHERE discord_id = ? AND ends_at > ?").run(now, String(judgeId), id, now);
+    db.prepare("INSERT INTO police_jail (discord_id, agent_id, reason, started_at, ends_at, judgment) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(id, String(judgeId), reason, now, now + minutes * 60_000 + rest, judgment);
+    bus.notify(id);
+}
+
+// staffId : libération sans être de la police (staff, juge ou caution payée)
 function release({ actorId, targetId, staffId = "", now = Date.now() }) {
     if (!staffId) police.requireAgent(actorId, "jail");
     const row = jailOf(targetId, now);
     if (!row) throw new CompanyError(`${nameOf(targetId)} n'est pas en cellule.`);
+    if (!staffId && row.judgment) throw new CompanyError(`${nameOf(targetId)} purge une peine du tribunal : seul un juge peut libérer.`);
     db.prepare("UPDATE police_jail SET ends_at = ?, released_by = ? WHERE id = ?").run(now, String(staffId || actorId), row.id);
     bus.notify(row.discord_id, String(actorId || ""));
     return { id: row.discord_id, name: nameOf(row.discord_id) };
@@ -163,4 +183,4 @@ function forgetRaw(discordId) {
     db.prepare("DELETE FROM police_jail WHERE discord_id = ?").run(String(discordId));
 }
 
-module.exports = { CUFFS, CUFF_MS, JAIL_MIN, JAIL_TOP, jailLimit, cuffsOf, jailOf, stateOf, cuff, uncuff, uncuffByStaff, jail, release, cells, cuffed, forgetRaw };
+module.exports = { CUFFS, CUFF_MS, JAIL_MIN, JAIL_TOP, jailLimit, cuffsOf, jailOf, stateOf, cuff, uncuff, uncuffByStaff, jail, sentenceRaw, release, cells, cuffed, forgetRaw };

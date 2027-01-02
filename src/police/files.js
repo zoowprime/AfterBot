@@ -17,7 +17,7 @@ const police = require("./police");
 const custody = require("./custody");
 
 const { CompanyError } = company;
-const KINDS = { arrest: "Arrestation", fine: "Amende", jail: "Cellule", warning: "Avertissement", note: "Note d'enquête" };
+const KINDS = { arrest: "Arrestation", fine: "Amende", jail: "Cellule", warning: "Avertissement", note: "Note d'enquête", judgment: "Jugement" };
 const WRITABLE = ["arrest", "warning", "note"]; // les autres s'écrivent toutes seules
 const TITLE_MAX = 120;
 const DETAIL_MAX = 1000;
@@ -130,14 +130,19 @@ function add({ actorId, targetId, kind, title, detail }) {
     return { name: inv.fullName(c), kindLabel: KINDS[kind] };
 }
 
+function eraseRaw(r, byId) {
+    db.prepare("UPDATE police_records SET erased_by = ? WHERE id = ?").run(String(byId), r.id);
+    if (r.invoice_id) invoices.cancelRaw(r.invoice_id); // amende pas encore payée : annulée
+}
+// Ce que la personne (ou la cour) voit de son casier : sans les notes d'enquête
+const recordsOf = (id) => db.prepare("SELECT * FROM police_records WHERE suspect_id = ? AND erased_by = '' AND kind != 'note' ORDER BY id DESC LIMIT 60").all(String(id)).map(recordOut);
+
 function erase({ actorId, recordId }) {
     police.requireAgent(actorId, "erase");
     const r = db.prepare("SELECT * FROM police_records WHERE id = ? AND erased_by = ''").get(Number(recordId));
     if (!r) throw new CompanyError("Cette ligne n'est plus au casier.");
-    transaction(() => {
-        db.prepare("UPDATE police_records SET erased_by = ? WHERE id = ?").run(String(actorId), r.id);
-        if (r.invoice_id) invoices.cancelRaw(r.invoice_id); // amende pas encore payée : annulée
-    });
+    if (r.kind === "judgment") throw new CompanyError("Une condamnation du tribunal : seul un juge peut l'effacer.");
+    transaction(() => eraseRaw(r, actorId));
     return { targetId: r.suspect_id, name: nameOf(r.suspect_id), title: r.title };
 }
 
@@ -163,12 +168,18 @@ function fine({ actorId, targetId, amount, reason }) {
 
 /* ---------- Avis de recherche ---------- */
 
+const wantedRaw = (id, byId, reason) => db.prepare("INSERT OR REPLACE INTO police_wanted (discord_id, agent_id, reason, at) VALUES (?, ?, ?, ?)").run(String(id), String(byId), reason, Date.now());
+// Le tribunal retire SON avis (mandat exécuté, peine commencée), pas celui d'un agent
+const unwantedRaw = (id, start) => {
+    if (wantedOf(id)?.reason.startsWith(start)) db.prepare("DELETE FROM police_wanted WHERE discord_id = ?").run(String(id));
+};
+
 function setWanted({ actorId, targetId, reason, on }) {
     police.requireAgent(actorId, "wanted");
     const c = person(targetId);
     const text = clean(reason, 200);
     if (on && !text) throw new CompanyError("Écris pourquoi cette personne est recherchée.");
-    if (on) db.prepare("INSERT OR REPLACE INTO police_wanted (discord_id, agent_id, reason, at) VALUES (?, ?, ?, ?)").run(c.discord_id, String(actorId), text, Date.now());
+    if (on) wantedRaw(c.discord_id, actorId, text);
     else db.prepare("DELETE FROM police_wanted WHERE discord_id = ?").run(c.discord_id);
     return { name: inv.fullName(c), on: Boolean(on) };
 }
@@ -180,4 +191,4 @@ function forgetRaw(discordId) {
     db.prepare("DELETE FROM police_wanted WHERE discord_id = ?").run(String(discordId));
 }
 
-module.exports = { KINDS, WRITABLE, FINE_MAX, addRaw, search, profile, photoOf, add, erase, fine, setWanted, wanted, forgetRaw };
+module.exports = { KINDS, WRITABLE, FINE_MAX, addRaw, eraseRaw, recordsOf, wantedRaw, unwantedRaw, search, profile, photoOf, add, erase, fine, setWanted, wanted, forgetRaw };

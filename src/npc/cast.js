@@ -33,13 +33,13 @@ const COMPANIES = [
 const SHOP_JOBS = {
     farm: ["Ouvrier agricole", "Ouvrière agricole", 95], metallurgy: ["Manœuvre à la fonderie", "Manœuvre à la fonderie", 115], garage: ["Laveur de voitures", "Laveuse de voitures", 90],
     fastfood: ["Équipier", "Équipière", 85], store247: ["Caissier", "Caissière", 85], liquor: ["Caissier", "Caissière", 85], gunshop: ["Magasinier", "Magasinière", 95],
-    dealership: ["Préparateur de véhicules", "Préparatrice de véhicules", 100], realestate: ["Agent d'entretien", "Agente d'entretien", 85], taxi: ["Standardiste", "Standardiste", 90],
+    dealership: ["Préparateur de véhicules", "Préparatrice de véhicules", 100], lawfirm: ["Secrétaire juridique", "Secrétaire juridique", 105], realestate: ["Agent d'entretien", "Agente d'entretien", 85], taxi: ["Standardiste", "Standardiste", 90],
     hospital: ["Agent d'accueil", "Agente d'accueil", 95], government: ["Agent administratif", "Agente administrative", 105]
 };
 
 // Services demandés aux joueurs en jeu (requests.js) : un habitant n'en utilise que certains, toujours les mêmes.
 // La police, l'hôpital et le gouvernement s'occupent de tout le monde.
-const SERVICES = ["garage", "taxi", "realestate", "dealership", "metallurgy", "gunshop"];
+const SERVICES = ["garage", "taxi", "realestate", "dealership", "metallurgy", "gunshop", "lawfirm"];
 const PUBLIC = ["police", "hospital", "government"];
 const servicesOf = (p) => SERVICES.filter((s, i) => ((p.id * 7 + i * 13) % 20) < (s === "garage" || s === "taxi" ? 13 : 6));
 

@@ -45,16 +45,16 @@ test.before(async () => {
 });
 test.after(() => server.close());
 
-test("secteurs : les 12 sont proposés, les institutions sont uniques", async () => {
+test("secteurs : les 14 sont proposés, les institutions sont uniques", async () => {
     const resp = login("RESP");
     const { body } = await call(resp, "GET", "/api/panel/staff/sectors");
     const ids = body.sectors.map((s) => s.id);
-    for (const id of ["hospital", "government", "police", "bank", "liquor", "store247", "fastfood", "gunshop", "garage", "dealership", "realestate", "taxi"]) {
+    for (const id of ["hospital", "government", "police", "bank", "liquor", "store247", "fastfood", "gunshop", "garage", "dealership", "realestate", "taxi", "justice", "lawfirm"]) {
         assert.ok(ids.includes(id), id);
     }
     assert.ok(body.sectors.every((s) => s.icon && s.name && s.description));
     const unique = SECTORS.filter((s) => s.unique).map((s) => s.id).sort();
-    assert.deepEqual(unique, ["bank", "government", "hospital", "police", "taxi"]);
+    assert.deepEqual(unique, ["bank", "government", "hospital", "justice", "police", "taxi"]);
 
     // Un secteur simple se crée comme une entreprise classique
     const garage = await call(resp, "POST", "/api/panel/staff/players/GARA/company/create", { name: "Garage Ocean", sector: "garage" });

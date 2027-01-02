@@ -45,6 +45,15 @@ const SECTORS = [
         activity: "Police de Vice Dale."
     },
     {
+        id: "justice",
+        name: "Cour de justice de Leonida",
+        emoji: "⚖️",
+        icon: "gavel",
+        unique: true,
+        description: "Le tribunal : juges, procureurs et greffiers. Plaintes, audiences, jugements, mandats et barreau. Outils dans la tablette.",
+        activity: "Tribunal de Leonida : plaintes, audiences et jugements."
+    },
+    {
         id: "bank",
         name: "Banque Winchester",
         emoji: "🏦",
@@ -124,6 +133,14 @@ const SECTORS = [
         icon: "key",
         description: "Vente et location de biens, clés et serrures. Les biens s'achètent au gouvernement. Outils dans l'onglet « Agence ».",
         activity: "Vente et location de biens immobiliers."
+    },
+    {
+        id: "lawfirm",
+        name: "Cabinet d'avocats",
+        emoji: "💼",
+        icon: "briefcase",
+        description: "Avocats inscrits au barreau : défense des accusés, plaintes, gardes à vue et conseils. Outils dans la tablette.",
+        activity: "Défense, conseil et plaintes."
     },
     {
         id: "taxi",
