@@ -69,6 +69,11 @@ const NEEDS = {
         ["Leçon de tir", "Je n'ai jamais tenu une arme. Vous donnez des cours ?", 70, 160, 5],
         ["Arme à réviser", "Elle vient de mon grand-père, elle s'enraye.", 60, 140, 4]
     ],
+    lawfirm: [
+        ["Bail à relire", "Mon propriétaire veut que je signe demain et je n'y comprends rien.", 80, 190, 5],
+        ["Litige avec un garage", "On m'a facturé une réparation jamais faite. J'ai un recours ?", 100, 240, 5],
+        ["Lettre de mise en demeure", "Un ami me doit de l'argent depuis six mois.", 70, 160, 4]
+    ],
     hospital: [
         ["Forte fièvre", "Je grelotte depuis hier soir et je tiens à peine debout.", 90, 220, 5, "sick"],
         ["Mal au ventre", "Ça ne passe pas depuis deux jours, je m'inquiète.", 90, 200, 5, "sick"],

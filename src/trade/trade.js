@@ -30,6 +30,7 @@ const dealership = require("../dealership/dealership");
 const hospital = require("../hospital/hospital");
 const police = require("../police/police");
 const government = require("../government/government");
+const court = require("../justice/court");
 const hospitalFunds = require("../hospital/finance");
 const market = require("./market");
 const npcFund = require("../npc/fund");
@@ -142,6 +143,7 @@ function isLeadOf(actorId, c, isBoss) {
     if (c.sector === HOSPITAL) return Boolean(hospital.accessOf(actorId)?.can.manage);
     if (c.sector === police.SECTOR) return Boolean(police.agentOf(actorId)?.can.manage);
     if (c.sector === government.SECTOR) return Boolean(government.memberOf(actorId)?.can.manage);
+    if (c.sector === court.SECTOR) return Boolean(court.memberOf(actorId)?.can.manage);
     return managers(c).includes(String(actorId));
 }
 
@@ -166,6 +168,7 @@ function setManager({ actorId, companyId, memberId, on }) {
     if (a.company.sector === HOSPITAL) throw new CompanyError("À l'hôpital, la direction dépend des postes (onglet Hôpital).");
     if (a.company.sector === police.SECTOR) throw new CompanyError("Au VDPD, la direction dépend des grades (app Équipe du VDPD).");
     if (a.company.sector === government.SECTOR) throw new CompanyError("Au gouvernement, la direction dépend des postes (app Membres).");
+    if (a.company.sector === court.SECTOR) throw new CompanyError("À la cour, la direction dépend des postes (app La cour).");
     const own = OWN_MANAGERS[a.company.sector];
     if (own) return own.set({ actorId, companyId, memberId, on });
     const id = String(memberId || "");
@@ -476,7 +479,7 @@ function workView(actorId, companyId) {
     const stock = company.stockSummary(c.id);
     const count = new Map(stock.slots.map((s) => [s.item_id, s.quantity]));
     const items = entries(c).map((e) => ({ ...e, stock: count.get(e.id) || 0 }));
-    const byRole = [HOSPITAL, police.SECTOR, government.SECTOR].includes(c.sector);     // direction selon les postes ou les grades
+    const byRole = [HOSPITAL, police.SECTOR, government.SECTOR, court.SECTOR].includes(c.sector);     // direction selon les postes ou les grades
     const chosen = byRole ? [] : managers(c);
     return {
         company: { id: c.id, name: c.name, sector: c.sector || "", open: Boolean(c.is_open) },

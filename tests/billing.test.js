@@ -77,7 +77,7 @@ test("chaque métier facture un service, le client paie et l'argent arrive dans 
         const before = money(sector);
         await ok(call("CIV", "POST", `/invoices/${i.id}/pay`, { method: "cash" }));
         // Les entreprises paient 5 % de taxe au gouvernement, pas les services publics
-        assert.strictEqual(money(sector), before + (["government", "police", "hospital", "bank"].includes(sector) ? 100 : 95), sector);
+        assert.strictEqual(money(sector), before + (["government", "police", "hospital", "justice", "bank"].includes(sector) ? 100 : 95), sector);
         assert.strictEqual((await ok(api(bossOf(sector), sector, "GET"))).invoices[0].status, "paid", sector);
         await refused(api(bossOf(sector), sector, "POST", `/${i.id}/cancel`), /plus à payer/);
     }

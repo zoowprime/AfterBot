@@ -25,7 +25,7 @@ const invoices = require("../farm/invoices");
 const trade = require("./trade");
 
 const { BankError } = bank;
-const PUBLIC = ["hospital", "police", "government", "bank"];
+const PUBLIC = ["hospital", "police", "government", "justice", "bank"];
 const MAX_TILL = 1_000_000;         // $ par passage caisse <-> compte
 const HISTORY = 60;
 const PLAN_LABELS = { pro: "Buckme Pro", corporate: "Buck Me Imperial" };

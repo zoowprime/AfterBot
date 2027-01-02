@@ -98,6 +98,8 @@ const MARKET = {
     police: {},
     government: {},
     bank: {},
+    justice: {},
+    lawfirm: {},
     realestate: {},
     taxi: {},                           // vend des courses : src/taxi/
     "": {}

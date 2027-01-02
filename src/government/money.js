@@ -36,7 +36,7 @@ const SWEEP_MS = 10 * 60_000;
 const INCOME_DEFAULT = 5;       // % du salaire des habitants
 const INCOME_MAX = 20;
 const CITIZENS = "citizens";
-const SERVICES = [{ sector: "police", label: "Police" }, { sector: "hospital", label: "Hôpital" }, { sector: CITIZENS, label: "Aides aux habitants" }];
+const SERVICES = [{ sector: "police", label: "Police" }, { sector: "hospital", label: "Hôpital" }, { sector: "justice", label: "Justice" }, { sector: CITIZENS, label: "Aides aux habitants" }];
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS gov_settings (
@@ -144,7 +144,7 @@ const targetOf = (sector) => sector === CITIZENS ? { id: 0, name: "Habitants de 
 
 function requireService(sector) {
     const s = serviceOf(String(sector));
-    if (!s) throw new CompanyError("Choisis la police, l'hôpital ou les habitants.");
+    if (!s) throw new CompanyError("Choisis la police, l'hôpital, la justice ou les habitants.");
     const c = targetOf(s.sector);
     if (!c) throw new CompanyError(`${s.label} : ce service n'existe pas encore en ville.`);
     return c;
@@ -258,7 +258,7 @@ function startSweep() {
 
 const LINES = [
     { id: "tax", label: "Taxes et impôts" }, { id: "other_in", label: "Autres recettes" },
-    { id: "budget", label: "Police, hôpital et aides aux habitants" }, { id: "salary", label: "Salaires du gouvernement" }, { id: "other_out", label: "Commandes et autres dépenses" }
+    { id: "budget", label: "Police, hôpital, justice et aides aux habitants" }, { id: "salary", label: "Salaires du gouvernement" }, { id: "other_out", label: "Commandes et autres dépenses" }
 ];
 const lineOf = (r) => (r.kind === "tax" ? "tax" : r.kind === "budget" || r.kind === "subsidy" ? "budget" : r.kind === "salary" ? "salary" : r.sign > 0 ? "other_in" : "other_out");
 

@@ -66,6 +66,7 @@ const rpGate = require("./rpGate");
 const { registerPoliceRoutes } = require("./policeRoutes");
 const { registerPanelComaRoutes } = require("./panelComaRoutes");
 const { registerGovernmentRoutes } = require("./governmentRoutes");
+const { registerJusticeRoutes } = require("./justiceRoutes");
 const { registerApplicationRoutes, createPortalAccess } = require("./applicationRoutes");
 const { registerPanelSessionRoutes, startPresenceSweep } = require("./panelSessionRoutes");
 
@@ -784,6 +785,7 @@ function createApiServer(client) {
     registerPoliceRoutes(app, { panelAuth, client });
     registerPanelComaRoutes(app, { panelAuth, client });
     registerGovernmentRoutes(app, { panelAuth, client, directory });
+    registerJusticeRoutes(app, { panelAuth, client, directory });
     registerApplicationRoutes(app, { sessionOf, portalAccess, client, directory });
     registerPanelSessionRoutes(app, { panelAuth, client });
     registerPanelMapRoutes(app, { panelAuth, client, directory });

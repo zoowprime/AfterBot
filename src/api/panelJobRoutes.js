@@ -39,6 +39,8 @@ const taxi = require("../taxi/taxi");
 const police = require("../police/police");
 const government = require("../government/government");
 const governmentRoutes = require("./governmentRoutes");
+const court = require("../justice/court");
+const justiceRoutes = require("./justiceRoutes");
 const ui = require("../utils/embeds").themed("metiers");
 const { sendDm } = require("./panelLog");
 
@@ -89,8 +91,8 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
         return c;
     }
 
-    // Grade affiché : VDPD et banque
-    const rankOf = (c, id) => (c.sector === "bank" ? bankOffice.accessOf(id)?.label : (police.agentOf(id) || government.memberOf(id))?.label) || "";
+    // Grade affiché : VDPD, gouvernement, cour et banque
+    const rankOf = (c, id) => (c.sector === "bank" ? bankOffice.accessOf(id)?.label : (police.agentOf(id) || government.memberOf(id) || court.memberOf(id))?.label) || "";
 
     // Fiche d'une entreprise : l'équipe voit tout, les autres l'essentiel
     function companyOut(c, viewerId) {
@@ -121,7 +123,7 @@ function registerPanelJobRoutes(app, { panelAuth, client }) {
             boss: { id: c.boss_id, name: rpName(c.boss_id) },
             openChangedBy: rpName(c.open_changed_by),
             withdrawOpen: Boolean(c.withdraw_open),
-            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id) + (c.sector === "government" ? governmentRoutes.waitingFor(viewerId) : 0),   // commandes à préparer, courses à prendre, lois et licences (tablette)
+            requests: trade.pendingRequests(c.id) + vitrine.waitingFor(c.id) + deals.waitingFor(c.id) + taxi.waitingFor(c.id) + (c.sector === "government" ? governmentRoutes.waitingFor(viewerId) : 0) + justiceRoutes.waitingFor(c, viewerId),   // commandes à préparer, courses à prendre, lois et licences (tablette)
             makes: Object.keys(market.recipesOf(c.sector)).length > 0,
             maxEmployees: company.MAX_EMPLOYEES,
             employees: employees.map((e) => ({ id: e.discord_id, name: rpName(e.discord_id), hiredAt: e.hired_at, rank: c.sector === "bank" ? rankOf(c, e.discord_id) : "" })),

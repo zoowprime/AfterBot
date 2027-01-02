@@ -14,7 +14,7 @@ const company = require("../company/company");
 const { SECTORS, getSector, sectorLabel } = require("../company/sectors");
 
 const { CompanyError } = company;
-const EXEMPT = ["government", "police", "hospital", "bank"];
+const EXEMPT = ["government", "police", "hospital", "bank", "justice"];
 const PROJECT_MAX = 600;
 const REASON_MAX = 200;
 

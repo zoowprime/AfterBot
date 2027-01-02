@@ -213,6 +213,7 @@ function payout({ actorId, companyId, amount }) {
     const a = requireSeller(actorId, companyId);
     if (!a.isBoss) throw new CompanyError("Seul le patron peut reprendre l'argent de la caisse.");
     if (a.company.sector === "government") throw new CompanyError("Le trésor public ne se verse pas sur un compte personnel.");
+    if (a.company.sector === "justice") throw new CompanyError("L'argent de la cour ne se verse pas sur un compte personnel.");
     const n = Math.round(Number(amount) * 100);
     if (!Number.isInteger(n) || n < 100 || n > MAX_TOTAL * 100) throw new CompanyError(`Montant invalide (entre 1 $ et ${formatMoney(MAX_TOTAL * 100)}).`);
     return transaction(() => {
