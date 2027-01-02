@@ -10,11 +10,15 @@
 //   POST /api/panel/map/points/:id/photo/remove
 //   POST /api/panel/map/points/:id/delete
 //   POST /api/panel/map/hidden                 { id, on }   staff : retirer ou remettre un lieu du jeu
-// Les règles sont dans src/citymap/citymap.js.
+//   POST /api/panel/map/territories            { name, color, factionId, ring }   staff : nouvelle zone en couleur
+//   POST /api/panel/map/territories/:id        les champs à changer
+//   POST /api/panel/map/territories/:id/delete
+// Les règles sont dans src/citymap/citymap.js et src/citymap/territories.js.
 // =========================================
 
 const express = require("express");
 const map = require("../citymap/citymap");
+const territories = require("../citymap/territories");
 const { CompanyError } = require("../company/company");
 const panelStaff = require("../staff/panelStaff");
 const { can } = require("./panelAccess");
@@ -90,6 +94,24 @@ function registerPanelMapRoutes(app, { panelAuth, client, directory }) {
         const name = String(req.body?.name || req.body?.id).slice(0, 80);
         await trace(who, on ? "Lieu du jeu retiré de la carte" : "Lieu du jeu remis sur la carte", name);
         answer(res, who, on ? `${name} n'est plus sur la carte.` : `${name} est de retour sur la carte.`);
+    }));
+
+    app.post("/api/panel/map/territories", panelAuth, handle(async (req, res, who) => {
+        const zone = territories.create(who, req.body || {});
+        await trace(who, "Territoire ajouté sur la carte", zone.name);
+        answer(res, who, `${zone.name} est sur la carte.`, { id: zone.id });
+    }));
+
+    app.post("/api/panel/map/territories/:id", panelAuth, handle(async (req, res, who) => {
+        const zone = territories.edit(who, req.params.id, req.body || {});
+        await trace(who, "Territoire modifié sur la carte", zone.name);
+        answer(res, who, `${zone.name} : modifié.`, { id: zone.id });
+    }));
+
+    app.post("/api/panel/map/territories/:id/delete", panelAuth, handle(async (req, res, who) => {
+        const zone = territories.remove(who, req.params.id);
+        await trace(who, "Territoire retiré de la carte", zone.name);
+        answer(res, who, `${zone.name} n'est plus sur la carte.`);
     }));
 }
 
