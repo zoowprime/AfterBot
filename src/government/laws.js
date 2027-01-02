@@ -8,6 +8,9 @@
 // repealed abrogée, ou remplacée par une nouvelle version (elle reste lisible)
 //
 // Le vote se ferme quand la majorité est sûre, que tout le monde a voté, ou après VOTE_MS.
+// Le staff peut aussi écrire une loi en vigueur tout de suite, même sans gouvernement (staffSave). Elle n'a ni auteur
+// ni signataire : les joueurs lisent « État de Leonida », et l'historique du staff garde qui l'a écrite.
+//
 // À égalité ou sans vote, la loi est rejetée. Le résultat se calcule à la lecture : pas de minuterie.
 // =========================================
 
@@ -18,7 +21,7 @@ const gov = require("./government");
 const { CompanyError } = company;
 const VOTE_MS = 24 * 3600_000;
 const TITLE_MAX = 80;
-const BODY_MAX = 3000;
+const BODY_MAX = 6000;
 const REASON_MAX = 200;
 const FINE_MAX = 50_000;    // comme une amende du VDPD
 const JAIL_MAX = 180;       // minutes, comme la cellule
@@ -31,6 +34,7 @@ const CODES = [
     { id: "sante", label: "Code de la santé", prefix: "S" },
     { id: "civil", label: "Code civil", prefix: "V" }
 ];
+const STATE = "État de Leonida";
 const CODE = new Map(CODES.map((c) => [c.id, c]));
 const STATUS = { voting: "Vote en cours", passed: "À signer", active: "En vigueur", rejected: "Rejetée", repealed: "Abrogée" };
 
@@ -69,8 +73,9 @@ function lawOut(r) {
     return {
         id: r.id, code: r.code, codeLabel: CODE.get(r.code)?.label || r.code, number: numberOf(r), title: r.title, body: r.body,
         fine: r.fine, jail: r.jail, status: r.status, statusLabel: STATUS[r.status] || r.status, replaces: r.replaces || null,
-        author: company.nameOf(r.author_id) || "Inconnu", createdAt: r.created_at,
-        signedBy: r.signed_by ? company.nameOf(r.signed_by) || "Inconnu" : "", signedAt: r.signed_at || null,
+        official: !r.author_id, // écrite par le staff
+        author: r.author_id ? company.nameOf(r.author_id) || "Inconnu" : STATE, createdAt: r.created_at,
+        signedBy: r.signed_by ? company.nameOf(r.signed_by) || "Inconnu" : r.author_id ? "" : STATE, signedAt: r.signed_at || null,
         endedAt: r.ended_at || null, endedReason: r.ended_reason
     };
 }
@@ -121,25 +126,34 @@ function whole(value, max, what) {
     return n;
 }
 
-function propose({ actorId, code, title, body, fine, jail, replaces }) {
-    const a = gov.requireMember(actorId);
-    settle();
+// Vérifie ce qui est écrit, pareil pour le gouvernement et le staff. old : la loi en vigueur à modifier
+function checkText({ code, title, body, fine, jail, old }) {
     const t = String(title ?? "").replace(/\s+/g, " ").trim();
     const text = String(body ?? "").replace(/\r/g, "").trim();
     if (t.length < 3 || t.length > TITLE_MAX) throw new CompanyError(`Titre : 3 à ${TITLE_MAX} caractères.`);
     if (text.length < 10 || text.length > BODY_MAX) throw new CompanyError(`Texte de la loi : 10 à ${BODY_MAX} caractères.`);
-    const old = replaces ? rowOf(replaces) : null;
-    if (replaces && old?.status !== "active") throw new CompanyError("La loi à modifier n'est plus en vigueur.");
     const c = CODE.get(old ? old.code : String(code));
     if (!c) throw new CompanyError("Choisis le code où ranger la loi.");
-    const amount = whole(fine, FINE_MAX, "Amende");
-    const minutes = whole(jail, JAIL_MAX, "Cellule (minutes)");
+    return { code: c.id, title: t, body: text, fine: whole(fine, FINE_MAX, "Amende"), jail: whole(jail, JAIL_MAX, "Cellule (minutes)") };
+}
+function toModify(replaces) {
+    const old = replaces ? rowOf(replaces) : null;
+    if (replaces && old?.status !== "active") throw new CompanyError("La loi à modifier n'est plus en vigueur.");
+    return old;
+}
+const nextNumber = (code) => db.prepare("SELECT COALESCE(MAX(number), 0) + 1 AS n FROM gov_laws WHERE code = ?").get(code).n;
+
+function propose({ actorId, code, title, body, fine, jail, replaces }) {
+    const a = gov.requireMember(actorId);
+    settle();
+    const old = toModify(replaces);
+    const law = checkText({ code, title, body, fine, jail, old });
     if (old && db.prepare("SELECT 1 FROM gov_laws WHERE replaces = ? AND status IN ('voting', 'passed')").get(old.id)) throw new CompanyError("Une modification de cette loi est déjà en cours.");
     if (db.prepare("SELECT COUNT(*) AS n FROM gov_laws WHERE status IN ('voting', 'passed')").get().n >= OPEN_MAX) throw new CompanyError(`${OPEN_MAX} lois en cours au plus : finis d'abord les votes et les signatures.`);
     return transaction(() => {
         const now = Date.now();
         const id = Number(db.prepare("INSERT INTO gov_laws (code, title, body, fine, jail, replaces, author_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            .run(c.id, t, text, amount, minutes, old?.id || 0, a.id, now).lastInsertRowid);
+            .run(law.code, law.title, law.body, law.fine, law.jail, old?.id || 0, a.id, now).lastInsertRowid);
         db.prepare("INSERT INTO gov_votes (law_id, discord_id, yes, at) VALUES (?, ?, 1, ?)").run(id, a.id, now); // l'auteur est pour
         settle(now);
         return lawOut(rowOf(id));
@@ -178,7 +192,7 @@ function sign({ actorId, lawId }) {
         const now = Date.now();
         const old = r.replaces ? rowOf(r.replaces) : null;
         const replacing = old?.status === "active";
-        const number = old?.number || db.prepare("SELECT COALESCE(MAX(number), 0) + 1 AS n FROM gov_laws WHERE code = ?").get(r.code).n;
+        const number = old?.number || nextNumber(r.code);
         if (replacing) db.prepare("UPDATE gov_laws SET status = 'repealed', ended_at = ?, ended_reason = 'Remplacée par une nouvelle version' WHERE id = ?").run(now, old.id);
         db.prepare("UPDATE gov_laws SET status = 'active', number = ?, signed_by = ?, signed_at = ? WHERE id = ?").run(number, a.id, now, r.id);
         const law = lawOut(rowOf(r.id));
@@ -215,9 +229,31 @@ function repeal({ actorId, lawId, reason }) {
 // Staff : une loi contraire au règlement du serveur
 const staffRepeal = ({ lawId, reason }) => endRaw(lawId, `Annulée par le staff : ${reasonOf(reason)}`);
 
+// Staff : ajouter une loi (sans lawId) ou en modifier une. keep : l'ancien texte reste lisible dans les anciennes lois
+function staffSave({ lawId, keep, ...input }) {
+    settle();
+    const old = toModify(lawId);
+    const law = checkText({ ...input, old });
+    return transaction(() => {
+        const now = Date.now();
+        if (old && !keep) {
+            db.prepare("UPDATE gov_laws SET title = ?, body = ?, fine = ?, jail = ? WHERE id = ?").run(law.title, law.body, law.fine, law.jail, old.id);
+            return lawOut(rowOf(old.id));
+        }
+        const id = Number(db.prepare("INSERT INTO gov_laws (code, number, title, body, fine, jail, status, replaces, author_id, created_at, signed_at) VALUES (?, ?, ?, ?, ?, ?, 'active', ?, '', ?, ?)")
+            .run(law.code, old?.number || nextNumber(law.code), law.title, law.body, law.fine, law.jail, old?.id || 0, now, now).lastInsertRowid);
+        if (old) {
+            db.prepare("UPDATE gov_laws SET status = 'repealed', ended_at = ?, ended_reason = 'Remplacée par une nouvelle version' WHERE id = ?").run(now, old.id);
+            // Une modification déjà au vote remplacera la nouvelle version, sinon deux lois auraient le même numéro
+            db.prepare("UPDATE gov_laws SET replaces = ? WHERE replaces = ? AND status IN ('voting', 'passed')").run(id, old.id);
+        }
+        return lawOut(rowOf(id));
+    });
+}
+
 // Pastille de la tablette : mes votes à donner, et mes signatures
 function waiting(a) {
     return pending(a.id).filter((l) => (l.status === "voting" ? l.mine === null : a.can.sign)).length;
 }
 
-module.exports = { VOTE_MS, TITLE_MAX, BODY_MAX, FINE_MAX, JAIL_MAX, CODES, active, past, articles, pending, rejected, propose, vote, drop, sign, refuse, repeal, staffRepeal, waiting, settle };
+module.exports = { VOTE_MS, TITLE_MAX, BODY_MAX, FINE_MAX, JAIL_MAX, CODES, active, past, articles, pending, rejected, propose, vote, drop, sign, refuse, repeal, staffRepeal, staffSave, waiting, settle };

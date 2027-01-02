@@ -22,12 +22,14 @@ const gradeRank = (grade) => GRADES.indexOf(grade);
 //   phone     : reset du téléphone
 //   map       : icônes de la carte de Leonida
 //   bank      : banque (comptes Buckme, épargne, dépôts/retraits, Buckme Pro)
+//   laws      : lois de Leonida (ajouter, modifier, annuler)
 //   ban       : bannir / débannir du panel
 const PERMISSIONS = {
     players: "moderateur",
     inventory: "moderateur",
     phone: "moderateur",
     map: "moderateur",
+    laws: "moderateur",
     bank: "respStaff",
     // Créer une entreprise RP (même règles que /entreprise creer)
     company: "respStaff",
