@@ -49,9 +49,10 @@ const out = (w) => ({
     id: w.id, number: numberOf(w), kind: w.kind, kindLabel: KINDS[w.kind], targetId: w.target_id, target: court.nameOf(w.target_id), place: w.place, reason: w.reason, status: w.status, statusLabel: STATUS[w.status],
     askedBy: court.nameOf(w.asked_by), askedAt: w.asked_at, judge: court.nameOf(w.judge_id), decidedAt: w.decided_at || null, answer: w.answer, until: w.status === "signed" ? w.decided_at + VALID_MS : null, doneBy: court.nameOf(w.done_by)
 });
-function list() {
+// Un membre de la cour ou du VDPD visé par un mandat ne le voit pas avant la fin
+function list(viewerId = "") {
     expire();
-    return db.prepare("SELECT * FROM court_warrants ORDER BY status = 'asked' DESC, status = 'signed' DESC, id DESC LIMIT 50").all().map(out);
+    return db.prepare("SELECT * FROM court_warrants WHERE target_id != ? OR status NOT IN ('asked', 'signed') ORDER BY status = 'asked' DESC, status = 'signed' DESC, id DESC LIMIT 50").all(String(viewerId)).map(out);
 }
 const waiting = () => db.prepare("SELECT COUNT(*) AS n FROM court_warrants WHERE status = 'asked'").get().n;
 const row = (id, status) => {

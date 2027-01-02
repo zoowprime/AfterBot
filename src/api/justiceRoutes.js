@@ -263,7 +263,7 @@ function registerJusticeRoutes(app, { panelAuth, client, directory }) {
             now: Date.now(), me: { id: a.id, name: company.nameOf(a.id) || "", post: a.post, label: a.label, isBoss: a.isBoss, can: a.can }, posts: court.POSTS, team: court.team(),
             judges: court.withRight("judge").map((j) => ({ id: j, name: company.nameOf(j) || "" })), cases: cases.list(id), appeals: judgments.appeals(), judgments: judgments.list(),
             laws: laws.articles(), limits: { ...cases.LIMITS, ...judgments.TEXT, fine: judgments.FINE_MAX, damages: judgments.DAMAGES_MAX, jail: judgments.JAIL_MAX, bail: custody.BAIL_MAX, fee: court.FEE_MAX }, verdicts: judgments.VERDICTS,
-            warrants: warrants.list(), held: custody.held(), bails: custody.bails(), pending: judgments.pending(), erasures: erasures.asked(), bar: bar.list(),
+            warrants: warrants.list(id), held: custody.held(), bails: custody.bails(), pending: judgments.pending(), erasures: erasures.asked(), bar: bar.list(),
             money: a.can.desk ? { balance: invoices.balanceOf(c.id), ledger: invoices.ledger(c.id, 30), due: payouts.due(), fee: court.officeFee() } : null
         };
     }
@@ -381,7 +381,7 @@ function registerJusticeRoutes(app, { panelAuth, client, directory }) {
 
     function policeView(id) {
         const a = police.requireAgent(id);
-        return { now: Date.now(), court: court.theCompany()?.name || null, warrants: warrants.list(), pending: judgments.pending(), sent: cases.sentBy(id), can: { transmit: a.can.record, warrant: a.can.wanted, serve: a.can.jail }, limits: cases.LIMITS };
+        return { now: Date.now(), court: court.theCompany()?.name || null, warrants: warrants.list(id), pending: judgments.pending(), sent: cases.sentBy(id), can: { transmit: a.can.record, warrant: a.can.wanted, serve: a.can.jail }, limits: cases.LIMITS };
     }
     app.get(`${root}/police`, panelAuth, handle((req, res, id) => res.json(policeView(id))));
     app.post(`${root}/police/:op`, panelAuth, handle((req, res, id) => {

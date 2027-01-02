@@ -147,7 +147,8 @@ function view(actorId, caseId) {
     const plea = pleaOf(r);
     const side = r.defendant_id === me ? "defense" : r.plaintiff_id === me ? "plaintiff" : "";
     return {
-        ...caseOut(r), facts: r.facts, charges: JSON.parse(r.charges), plea, role: roleIn(r, me), stages: STAGES[r.kind],
+        ...caseOut(r), facts: r.facts, charges: JSON.parse(r.charges), plea, role: roleIn(r, me), stages: STAGES[r.kind], again: r.instance > 1,
+        judges: working && member.desk ? judgesFor(r).map((id) => ({ id, name: nameOf(id) })) : [],
         counsel: bar.counselOf(r.id).map(bar.counselOut), pieces: notesOf(r, "piece").map(noteOut), minutes: notesOf(r, "minute", "event").map(noteOut),
         judgments: require("./judgments").ofCase(r.id), appeal: require("./judgments").appealOf(r, me),
         can: {
