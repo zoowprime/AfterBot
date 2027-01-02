@@ -11,7 +11,7 @@ const { db, transaction } = require("../database/db");
 const company = require("../company/company");
 const inv = require("../inventory/inventory");
 const invoices = require("../farm/invoices");
-const { getItem } = require("../inventory/catalogue");
+const labels = require("../inventory/labels");
 const presence = require("../session/presence");
 const police = require("./police");
 
@@ -42,6 +42,7 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_police_lockers ON police_lockers(discord_id);
 `);
+for (const table of ["police_evidence", "police_lockers"]) labels.addColumn(table);
 
 const nameOf = (id) => company.nameOf(id) || "Inconnu";
 
@@ -52,13 +53,13 @@ function fromPocketsRaw(actorId, slotId, quantity) {
     const n = slot.item.stackable ? Number(quantity) : 1;
     if (!Number.isSafeInteger(n) || n < 1) throw new CompanyError("Quantité invalide.");
     inv.removeFromSlot(slot, n);
-    return { itemId: slot.item_id, item: slot.item, quantity: n };
+    return { itemId: slot.item_id, item: slot.item, quantity: n, label: slot.label };
 }
 
 /* ---------- Saisies ---------- */
 
 const evidenceOut = (e) => {
-    const item = getItem(e.item_id);
+    const item = labels.itemOf(e);
     return {
         id: e.id, itemId: e.item_id, name: item?.name || e.item_id, emoji: item?.emoji || "", quantity: e.quantity, cash: Boolean(item?.cash),
         suspectId: e.suspect_id, suspect: e.suspect_id ? nameOf(e.suspect_id) : "", agent: nameOf(e.agent_id), note: e.note, at: e.at,
@@ -72,16 +73,16 @@ function deposit({ actorId, slotId, quantity, suspectId = "", note = "" }) {
     if (suspect && !inv.getCharacter(suspect)) throw new CompanyError("Choisis le suspect dans la liste.");
     return transaction(() => {
         const out = fromPocketsRaw(actorId, slotId, quantity);
-        db.prepare("INSERT INTO police_evidence (item_id, quantity, suspect_id, agent_id, note, at) VALUES (?, ?, ?, ?, ?, ?)")
-            .run(out.itemId, out.quantity, suspect, String(actorId), String(note || "").trim().slice(0, 200), Date.now());
+        db.prepare("INSERT INTO police_evidence (item_id, quantity, suspect_id, agent_id, note, at, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .run(out.itemId, out.quantity, suspect, String(actorId), String(note || "").trim().slice(0, 200), Date.now(), out.label);
         inv.logHistory(actorId, "evidence_in", out.itemId, out.quantity, suspect);
         return out;
     });
 }
 
 // Saisie pendant une fouille : ce que l'agent vient de prendre part directement au dépôt
-function depositSeized({ actorId, itemId, quantity, suspectId }) {
-    const slot = inv.getSlots(actorId).find((s) => s.item_id === itemId && s.quantity >= quantity);
+function depositSeized({ actorId, itemId, label = "", quantity, suspectId }) {
+    const slot = inv.getSlots(actorId).find((s) => s.item_id === itemId && (s.item.cash || s.label === label) && s.quantity >= quantity);
     return slot ? deposit({ actorId, slotId: slot.id, quantity, suspectId, note: "Saisi pendant une fouille" }) : null;
 }
 
@@ -90,7 +91,7 @@ function settle({ actorId, evidenceId, op }) {
     const a = police.requireAgent(actorId, op === "destroy" || op === "bank" ? "evidence_destroy" : "evidence_out");
     const e = db.prepare("SELECT * FROM police_evidence WHERE id = ? AND fate = ''").get(Number(evidenceId));
     if (!e) throw new CompanyError("Cette saisie n'est plus au dépôt.");
-    const item = getItem(e.item_id);
+    const item = labels.itemOf(e);
     const fate = { take: "taken", return: "returned", destroy: "destroyed", bank: "banked" }[op];
     if (!fate) throw new CompanyError("Action inconnue.");
     if (op === "bank" && !item?.cash) throw new CompanyError("Seul l'argent se verse sur le compte du VDPD.");
@@ -101,7 +102,7 @@ function settle({ actorId, evidenceId, op }) {
     return transaction(() => {
         const to = op === "take" ? String(actorId) : op === "return" ? e.suspect_id : "";
         if (to) {
-            inv.addRaw(to, e.item_id, e.quantity, op === "take" ? "Tu" : nameOf(to));
+            inv.addRaw(to, e.item_id, e.quantity, op === "take" ? "Tu" : nameOf(to), null, e.label);
             inv.logHistory(to, "evidence_out", e.item_id, e.quantity, String(actorId));
         }
         if (op === "bank") invoices.moveFunds(a.company.id, e.quantity * 100, "seized", `Argent saisi${e.suspect_id ? ` (${nameOf(e.suspect_id)})` : ""}`, actorId);
@@ -115,7 +116,7 @@ const history = () => db.prepare("SELECT * FROM police_evidence WHERE fate != ''
 
 /* ---------- Casier d'un agent ---------- */
 
-const lockerRows = (id) => db.prepare("SELECT * FROM police_lockers WHERE discord_id = ? ORDER BY id").all(String(id)).map((r) => ({ ...r, item: getItem(r.item_id) })).filter((r) => r.item);
+const lockerRows = (id) => db.prepare("SELECT * FROM police_lockers WHERE discord_id = ? ORDER BY id").all(String(id)).map((r) => ({ ...r, item: labels.itemOf(r) })).filter((r) => r.item);
 
 function locker(actorId) {
     police.requireAgent(actorId, "evidence");
@@ -132,18 +133,18 @@ function lockerMove({ actorId, op, id, quantity }) {
         if (op === "in") {
             const out = fromPocketsRaw(actorId, id, quantity);
             const rows = lockerRows(actorId);
-            const same = out.item.stackable ? rows.find((r) => r.item_id === out.itemId) : null;
+            const same = labels.stackIn(rows, out.itemId, out.label);
             if (!same && rows.length >= LOCKER_SLOTS) throw new CompanyError("Ton casier est plein.");
             if (inv.totalWeight(rows) + inv.rowWeight(out.itemId, out.quantity) > LOCKER_WEIGHT) throw new CompanyError("Ton casier est trop lourd.");
             if (same) db.prepare("UPDATE police_lockers SET quantity = quantity + ? WHERE id = ?").run(out.quantity, same.id);
-            else db.prepare("INSERT INTO police_lockers (discord_id, item_id, quantity) VALUES (?, ?, ?)").run(String(actorId), out.itemId, out.quantity);
+            else db.prepare("INSERT INTO police_lockers (discord_id, item_id, quantity, label) VALUES (?, ?, ?, ?)").run(String(actorId), out.itemId, out.quantity, out.label);
             return out;
         }
         const row = lockerRows(actorId).find((r) => r.id === Number(id));
         if (!row) throw new CompanyError("Cet objet n'est plus dans ton casier.");
         const n = row.item.stackable ? Number(quantity) : 1;
         if (!Number.isSafeInteger(n) || n < 1 || n > row.quantity) throw new CompanyError("Quantité invalide.");
-        inv.addRaw(actorId, row.item_id, n, "Tu");
+        inv.addRaw(actorId, row.item_id, n, "Tu", null, row.label);
         if (n === row.quantity) db.prepare("DELETE FROM police_lockers WHERE id = ?").run(row.id);
         else db.prepare("UPDATE police_lockers SET quantity = quantity - ? WHERE id = ?").run(n, row.id);
         return { item: row.item, quantity: n };

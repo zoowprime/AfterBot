@@ -15,6 +15,7 @@ const { db, transaction } = require("../database/db");
 const inv = require("../inventory/inventory");
 const company = require("../company/company");
 const { getItem, baseId, setVariant } = require("../inventory/catalogue");
+const labels = require("../inventory/labels");
 const { getModel, trunkOf, modelOut } = require("./models");
 
 const { InventoryError } = inv;
@@ -48,6 +49,7 @@ db.exec(`
     );
     CREATE INDEX IF NOT EXISTS idx_vehicle_trunk ON vehicle_trunk(vehicle_id, id);
 `);
+labels.addColumn("vehicle_trunk");
 
 const plateKey = (plate) => String(plate || "").replace(/ /g, "");
 const getVehicle = (id) => db.prepare("SELECT * FROM rp_vehicles WHERE id = ?").get(Number(id)) || null;
@@ -166,14 +168,15 @@ function view({ discordId, vehicleId }) {
 }
 
 function addToTrunk(v, item, n) {
-    const row = item.stackable ? trunkRows(v.id).find((r) => r.item_id === item.id) : null;
+    const label = item.label || "";
+    const row = labels.stackIn(trunkRows(v.id), item.id, label);
     if (row) db.prepare("UPDATE vehicle_trunk SET quantity = quantity + ? WHERE id = ?").run(n, row.id);
     else {
-        const insert = db.prepare("INSERT INTO vehicle_trunk (vehicle_id, item_id, quantity) VALUES (?, ?, ?)");
-        if (item.stackable) insert.run(v.id, item.id, n);
+        const insert = db.prepare("INSERT INTO vehicle_trunk (vehicle_id, item_id, quantity, label) VALUES (?, ?, ?, ?)");
+        if (item.stackable) insert.run(v.id, item.id, n, label);
         else {
             if (n > limitsOf(v).maxSlots) throw new InventoryError(`Le coffre est plein (${limitsOf(v).maxSlots} cases maximum).`);
-            for (let i = 0; i < n; i++) insert.run(v.id, item.id, 1);
+            for (let i = 0; i < n; i++) insert.run(v.id, item.id, 1, label);
         }
     }
     const rows = trunkRows(v.id);
@@ -200,7 +203,7 @@ function move({ discordId, vehicleId, from, to, slotId, quantity }) {
         else {
             row = trunkRows(v.id).find((r) => r.id === Number(slotId));
             if (!row) throw new InventoryError("Cet objet n'est plus dans le coffre.");
-            row = { ...row, item: getItem(row.item_id) };
+            row = { ...row, item: labels.itemOf(row) };
         }
         if (row.item.document) throw new InventoryError("Tes papiers restent sur toi.");
         const n = row.item.stackable ? Number(quantity) : 1;
@@ -221,7 +224,7 @@ function move({ discordId, vehicleId, from, to, slotId, quantity }) {
         // Arrivée
         if (to === "trunk") addToTrunk(v, row.item, n);
         else if (to === "me") {
-            inv.addRaw(discordId, row.item_id, n);
+            inv.addRaw(discordId, row.item_id, n, "Tu", null, row.label);
             inv.logHistory(discordId, "trunk_out", row.item_id, n, String(v.id));
         } else {
             company.addToStock(m.company.id, row.item_id, n);

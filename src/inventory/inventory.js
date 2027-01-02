@@ -13,6 +13,7 @@ const { db, transaction } = require("../database/db");
 const bank = require("../economy/bank");
 const { getItem, ITEMS } = require("./catalogue");
 const cells = require("./cells");
+const labels = require("./labels");
 
 const MAX_SLOTS = 15;
 const MAX_WEIGHT = 8000;            // grammes
@@ -102,6 +103,7 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_invhist_owner ON inventory_history(discord_id, at DESC);
 `);
 cells.setup(); // place de chaque objet (colonne « cell »)
+for (const table of ["inventory_items", "bag_items", "dropped_items", "inventory_equipment"]) labels.addColumn(table); // nom donné par le joueur
 
 // ---------- Outils ----------
 
@@ -153,7 +155,7 @@ const phoneMoved = (itemId) => {
 function getSlots(discordId) {
     return db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? ORDER BY id")
         .all(String(discordId))
-        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .map((row) => ({ ...row, item: labels.itemOf(row) }))
         .filter((row) => row.item); // un objet retiré du catalogue n'apparaît plus
 }
 
@@ -161,7 +163,7 @@ function getSlot(discordId, slotId) {
     const row = db.prepare("SELECT * FROM inventory_items WHERE id = ? AND discord_id = ?")
         .get(Number(slotId), String(discordId));
     if (!row || !getItem(row.item_id)) throw new InventoryError("Cet objet n'est plus dans ton inventaire.");
-    return { ...row, item: getItem(row.item_id) };
+    return { ...row, item: labels.itemOf(row) };
 }
 
 function totalWeight(slots) {
@@ -172,7 +174,7 @@ function totalWeight(slots) {
 function getWorn(discordId) {
     return db.prepare("SELECT * FROM inventory_equipment WHERE discord_id = ?")
         .all(String(discordId))
-        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .map((row) => ({ ...row, item: labels.itemOf(row) }))
         .filter((row) => row.item);
 }
 
@@ -197,8 +199,8 @@ function countOf(discordId, itemId) {
 // ---------- Ajouter / retirer (sans transaction : à appeler dans une transaction) ----------
 
 // Ajoute un objet en vérifiant la place et le poids. who = « Tu » ou le nom du joueur (messages d'erreur)
-// cell : case voulue (facultatif ; sinon la première libre)
-function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
+// cell : case voulue (facultatif ; sinon la première libre) ; label : nom donné par un joueur (labels.js)
+function addRaw(discordId, itemId, quantity, who = "Tu", cell = null, label = "") {
     const item = requireItem(itemId);
     checkQuantity(quantity);
     if (itemId === "afterphone") throw new InventoryError("Un téléphone appartient toujours à un joueur.");
@@ -206,7 +208,7 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     if (item.serial && !itemId.includes(":")) throw new InventoryError("Cet objet va avec un véhicule ou un logement : il est remis à la vente.");
     phoneMoved(itemId);
     const slots = getSlots(discordId);
-    const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
+    const stack = labels.stackIn(slots, itemId, label);
 
     const { maxWeight, maxSlots } = limitsOf(discordId);
 
@@ -231,11 +233,11 @@ function addRaw(discordId, itemId, quantity, who = "Tu", cell = null) {
     if (stack) {
         db.prepare("UPDATE inventory_items SET quantity = quantity + ? WHERE id = ?").run(quantity, stack.id);
     } else if (item.stackable) {
-        db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, ?, ?, ?)")
-            .run(String(discordId), itemId, quantity, now, cells.freeCell("inventory_items", discordId, cell, maxSlots));
+        db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell, label) VALUES (?, ?, ?, ?, ?, ?)")
+            .run(String(discordId), itemId, quantity, now, cells.freeCell("inventory_items", discordId, cell, maxSlots), label);
     } else {
-        const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)");
-        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now, cells.freeCell("inventory_items", discordId, cell, maxSlots));
+        const insert = db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell, label) VALUES (?, ?, 1, ?, ?, ?)");
+        for (let i = 0; i < quantity; i++) insert.run(String(discordId), itemId, now, cells.freeCell("inventory_items", discordId, cell, maxSlots), label);
     }
 }
 
@@ -260,13 +262,13 @@ function removeFromSlot(slot, quantity) {
     }
 }
 
-// Retire une quantité d'un objet, toutes cases confondues (staff, argent)
+// Retire une quantité d'un objet, toutes cases confondues (staff, argent). Ceux qui ont un nom partent en dernier
 function removeByItem(discordId, itemId, quantity, message) {
     checkQuantity(quantity);
     const have = countOf(discordId, itemId);
     if (have < quantity) throw new InventoryError(message || `Il n'y a que ${formatCount(have)} × ${getItem(itemId)?.name || itemId}.`);
     let left = quantity;
-    const rows = db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? AND item_id = ? ORDER BY id DESC")
+    const rows = db.prepare("SELECT * FROM inventory_items WHERE discord_id = ? AND item_id = ? ORDER BY label != '', id DESC")
         .all(String(discordId), itemId);
     for (const row of rows) {
         if (left <= 0) break;
@@ -288,13 +290,39 @@ function move({ discordId, slotId, to }) {
     });
 }
 
+// Renomme un objet à soi (name vide : il reprend son vrai nom). Une pile est renommée en entier.
+// from : « inv » (id = la case), « bag » (id = la case du sac) ou « worn » (id = l'emplacement : sac, gilet…)
+function rename({ discordId, from = "inv", id, name }) {
+    const label = labels.cleanLabel(name, (message) => new InventoryError(message));
+    const who = String(discordId);
+    return transaction(() => {
+        const row = from === "worn"
+            ? db.prepare("SELECT * FROM inventory_equipment WHERE discord_id = ? AND slot = ?").get(who, String(id))
+            : db.prepare(`SELECT * FROM ${from === "bag" ? "bag_items" : "inventory_items"} WHERE discord_id = ? AND id = ?`).get(who, Number(id));
+        const before = row && labels.itemOf(row);
+        if (!before) throw new InventoryError("Cet objet n'est plus sur toi.");
+        if (from === "worn") {
+            db.prepare("UPDATE inventory_equipment SET label = ? WHERE discord_id = ? AND slot = ?").run(label, who, row.slot);
+        } else {
+            const table = from === "bag" ? "bag_items" : "inventory_items";
+            // Une autre pile du même objet porte déjà ce nom : les deux n'en font plus qu'une
+            const others = db.prepare(`SELECT * FROM ${table} WHERE discord_id = ? AND id != ?`).all(who, row.id);
+            const same = labels.stackIn(others, row.item_id, label);
+            if (same) db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(same.id);
+            db.prepare(`UPDATE ${table} SET label = ?, quantity = quantity + ? WHERE id = ?`).run(label, same?.quantity || 0, row.id);
+        }
+        log(who, "rename", row.item_id, row.quantity || 1);
+        return { before, item: labels.itemOf({ ...row, label }) };
+    });
+}
+
 // Passe un objet d'un joueur à un autre (sans transaction). who : « Tu » si c'est celui qui
 // reçoit qui agit (fouille), sinon son nom ; actions : lignes d'historique [qui perd, qui reçoit]
 function transferRaw({ fromId, toId, slotId, quantity, who, actions }) {
     const slot = getSlot(fromId, slotId);
     const qty = slot.item.stackable ? quantity : 1;
     removeFromSlot(slot, qty);
-    addRaw(toId, slot.item_id, qty, who);
+    addRaw(toId, slot.item_id, qty, who, null, slot.label);
     log(fromId, actions[0], slot.item_id, qty, toId);
     log(toId, actions[1], slot.item_id, qty, fromId);
     return { item: slot.item, quantity: qty };
@@ -326,8 +354,8 @@ function drop({ discordId, slotId, quantity }) {
         removeFromSlot(slot, qty);
         const now = Date.now();
         const expiresAt = now + DROP_MINUTES * 60_000;
-        db.prepare("INSERT INTO dropped_items (discord_id, item_id, quantity, dropped_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-            .run(String(discordId), slot.item_id, qty, now, expiresAt);
+        db.prepare("INSERT INTO dropped_items (discord_id, item_id, quantity, dropped_at, expires_at, label) VALUES (?, ?, ?, ?, ?, ?)")
+            .run(String(discordId), slot.item_id, qty, now, expiresAt, slot.label);
         log(discordId, "drop", slot.item_id, qty);
         return { item: slot.item, quantity: qty, expiresAt };
     });
@@ -342,7 +370,7 @@ function getDrops(discordId) {
     cleanupDrops();
     return db.prepare("SELECT * FROM dropped_items WHERE discord_id = ? ORDER BY dropped_at DESC")
         .all(String(discordId))
-        .map((row) => ({ ...row, item: getItem(row.item_id) }))
+        .map((row) => ({ ...row, item: labels.itemOf(row) }))
         .filter((row) => row.item);
 }
 
@@ -351,10 +379,10 @@ function recover({ discordId, dropId }) {
         cleanupDrops();
         const row = db.prepare("SELECT * FROM dropped_items WHERE id = ? AND discord_id = ?").get(Number(dropId), String(discordId));
         if (!row) throw new InventoryError("Trop tard : cet objet a disparu.");
-        addRaw(discordId, row.item_id, row.quantity);
+        addRaw(discordId, row.item_id, row.quantity, "Tu", null, row.label);
         db.prepare("DELETE FROM dropped_items WHERE id = ?").run(row.id);
         log(discordId, "recover", row.item_id, row.quantity);
-        return { item: getItem(row.item_id), quantity: row.quantity };
+        return { item: labels.itemOf(row), quantity: row.quantity };
     });
 }
 
@@ -477,11 +505,11 @@ function staffClear({ discordId, staffId }) {
         for (const s of slots) db.prepare("DELETE FROM inventory_items WHERE id = ?").run(s.id);
         const worn = getWorn(discordId).map((w) => ({ item_id: w.item_id, quantity: 1, item: w.item }));
         const bag = db.prepare("SELECT * FROM bag_items WHERE discord_id = ?").all(String(discordId))
-            .map((r) => ({ ...r, item: getItem(r.item_id) })).filter((r) => r.item);
+            .map((r) => ({ ...r, item: labels.itemOf(r) })).filter((r) => r.item);
         // Son téléphone était dans le sac : il revient dans l'inventaire
         for (const r of bag.filter((b) => ownPhone(b.item_id))) {
-            db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell) VALUES (?, ?, 1, ?, ?)")
-                .run(String(discordId), r.item_id, Date.now(), cells.freeCell("inventory_items", discordId));
+            db.prepare("INSERT INTO inventory_items (discord_id, item_id, quantity, added_at, cell, label) VALUES (?, ?, 1, ?, ?, ?)")
+                .run(String(discordId), r.item_id, Date.now(), cells.freeCell("inventory_items", discordId), r.label);
         }
         worn.push(...bag.filter((b) => !ownPhone(b.item_id)));
         db.prepare("DELETE FROM inventory_equipment WHERE discord_id = ?").run(String(discordId));
@@ -571,6 +599,7 @@ module.exports = {
     phoneMoved,
     logHistory: log,
     move,
+    rename,
     give,
     takeFrom,
     drop,
