@@ -12,7 +12,8 @@ const company = require("../company/company");
 const inv = require("../inventory/inventory");
 const vehicles = require("../dealership/vehicles");
 const garage = require("../garage/garage");
-const { baseId, getItem } = require("../inventory/catalogue");
+const { baseId } = require("../inventory/catalogue");
+const { itemOf } = require("../inventory/labels");
 
 function registerPanelVehicleRoutes(app, { panelAuth }) {
     const handle = (fn) => async (req, res) => {
@@ -38,7 +39,7 @@ function registerPanelVehicleRoutes(app, { panelAuth }) {
         return {
             vehicle: v.vehicle,
             customs: garage.mounted(v.vehicle.id),
-            trunk: v.trunk ? { ...v.trunk, rows: undefined, slots: v.trunk.rows.map((r) => slotOut({ ...r, item: getItem(r.item_id) })) } : null,
+            trunk: v.trunk ? { ...v.trunk, rows: undefined, slots: v.trunk.rows.map((r) => slotOut({ ...r, item: itemOf(r) })) } : null,
             // Les papiers restent sur soi : on ne les propose pas
             me: { weight: me.weight, maxWeight: me.maxWeight, maxSlots: me.maxSlots, used: me.slots.length, slots: me.slots.filter((s) => !s.item.document).map(slotOut) },
             company: v.company ? { ...v.company, slots: v.company.slots.map(slotOut) } : null

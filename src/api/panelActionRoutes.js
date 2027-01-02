@@ -159,7 +159,7 @@ function registerPanelActionRoutes(app, { panelAuth, client }) {
         if (op !== "take") return res.status(404).json({ error: "Adresse inconnue." });
         const out = frisk.take({ ...args, from: b.from, slotId: b.slotId, quantity: b.quantity });
         const seized = b.seize && police.isPolice(req.discordId)
-            ? evidence.depositSeized({ actorId: req.discordId, itemId: out.itemId, quantity: out.quantity, suspectId: out.frisk.target }) : null;
+            ? evidence.depositSeized({ actorId: req.discordId, itemId: out.itemId, label: out.item.label, quantity: out.quantity, suspectId: out.frisk.target }) : null;
         const what = out.item.cash ? formatMoney(out.quantity * 100) : `${inv.formatCount(out.quantity)} × ${out.item.name}`;
         sendLog(client, {
             title: "🖐️ Objet pris pendant une fouille", memberId: req.discordId,

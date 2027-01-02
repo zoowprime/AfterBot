@@ -36,7 +36,8 @@ const re = require("../realestate/realestate");
 const deals = require("../realestate/deals");
 const storage = require("../realestate/storage");
 const { dateText } = require("../realestate/calendar");
-const { baseId, getItem } = require("../inventory/catalogue");
+const { baseId } = require("../inventory/catalogue");
+const { itemOf } = require("../inventory/labels");
 const ui = require("../utils/embeds").themed("logement");
 const { sendDm } = require("./panelLog");
 
@@ -145,7 +146,7 @@ function registerPanelRealestateRoutes(app, { panelAuth, client }) {
         const me = inv.summary(who.discordId);
         return {
             property: v.property,
-            storage: { ...v.storage, rows: undefined, slots: v.storage.rows.map((r) => slotOut({ ...r, item: getItem(r.item_id) })) },
+            storage: { ...v.storage, rows: undefined, slots: v.storage.rows.map((r) => slotOut({ ...r, item: itemOf(r) })) },
             // Les papiers restent sur soi : on ne les propose pas
             me: { weight: me.weight, maxWeight: me.maxWeight, slots: me.slots.filter((s) => !s.item.document).map(slotOut) },
             company: v.company ? { ...v.company, slots: v.company.slots.map(slotOut) } : null

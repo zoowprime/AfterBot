@@ -16,6 +16,7 @@ const {
 } = require("discord.js");
 const inv = require("./inventory");
 const { ITEMS, CATEGORIES, GROUPS, getItem, categoryOf } = require("./catalogue");
+const { stackIn } = require("./labels");
 const ui = require("../utils/embeds");
 
 const SESSION_MINUTES = 15;
@@ -72,7 +73,7 @@ function preview(discordId, itemId, quantity) {
     const item = getItem(itemId);
     const slots = inv.getSlots(discordId);
     const before = slots.reduce((sum, s) => sum + inv.rowWeight(s.item_id, s.quantity), 0);
-    const stack = item.stackable ? slots.find((s) => s.item_id === itemId) : null;
+    const stack = stackIn(slots, itemId);
     const after = stack
         ? before - inv.rowWeight(itemId, stack.quantity) + inv.rowWeight(itemId, stack.quantity + quantity)
         : before + inv.rowWeight(itemId, quantity);
