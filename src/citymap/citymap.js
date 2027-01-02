@@ -14,6 +14,7 @@
 
 const { db, transaction } = require("../database/db");
 const company = require("../company/company");
+const territories = require("./territories");
 
 const { CompanyError } = company;
 const SIZE = 1024;
@@ -119,7 +120,9 @@ function view(who) {
         mine: mine ? { ...option(`company:${mine.id}`), pointId: points.find((p) => p.companyId === mine.id)?.id ?? null } : null,
         // Le staff : les entreprises qui n'ont pas encore d'icône
         companies: who.staff ? company.listCompanies().map((c) => `company:${c.id}`).filter((l) => !placed.has(l)).map(option) : [],
-        limits: { name: NAME_MAX, description: DESCRIPTION_MAX }
+        limits: { name: NAME_MAX, description: DESCRIPTION_MAX },
+        // Territoires : présents seulement pour le staff et les membres d'un groupe illégal
+        ...territories.viewFor(who)
     };
 }
 
